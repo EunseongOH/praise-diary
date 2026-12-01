@@ -1,0 +1,365 @@
+/** Server-only draft and diary-save API. NOT deployed; tested only with local emulators.
+ *
+ * `db` is firebase-admin Firestore, which bypasses Security Rules, so this file checks everything itself. The owner
+ * is always the verified ID token's user. All times come from the server clock. No text is ever logged.
+ *
+ *   userLifecycle/{uid}                   ownerEpoch, contentEpoch, status. Outside users/{uid}, so deleting a user's
+ *                                         data cannot reset the epochs. Missing = { 1, 1, 'active' }.
+ *   users/{uid}/writingSessions/{draftId} no text. Proves the server checked the date. Once closed it stays closed,
+ *                                         so a late request cannot bring that draft back. Keep closed sessions longer
+ *                                         than any device could still retry them.
+ *   users/{uid}/drafts/{slot}             the only copy of draft text: new-current or edit-{entryId}
+ *   users/{uid}/operations/{mutationId}   no text. Receipt of a saved diary, for retries after a lost response.
+ *
+ * A new diary's ID is its draftId, so one draft can become only one diary.
+ */
+import { randomUUID } from 'node:crypto';
+
+const HOUR = 3_600_000;
+const DRAFT_TTL_MS = 12 * HOUR;
+const MAX_BODY_BYTES = 128 * 1024;
+
+class ApiError extends Error {
+  constructor(status, code, details = {}) { super(code); this.status = status; this.code = code; this.details = details; }
+}
+const gone = (code, details) => new ApiError(410, code, details);
+const conflict = (code, details) => new ApiError(409, code, details);
+const invalid = (code = 'invalid') => new ApiError(422, code);
+
+// ---- request validation ----
+const isId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) && !/^__.*__$/.test(value);
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
+const isDate = value => typeof value === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+const isText = max => value => typeof value === 'string' && value.length <= max;
+const EPOCHS = { ownerEpoch: isCount, contentEpoch: isCount };
+const CONTENT = { entryDate: isDate, title: isText(500), body: isText(12_000), 'referencePrompt?': isText(500) };
+const COPY = { draftId: isId, sessionId: isId, writerId: isId, mutationId: isId, clientChangeSeq: isCount };
+const SCHEMAS = {
+  begin: { draftId: isId, mode: v => v === 'new' || v === 'edit', entryDate: isDate, 'entryId?': isId, 'baseRevision?': isCount,
+    'continuesDraftId?': isId, ...EPOCHS },
+  put: { ...COPY, expectedServerVersion: isCount, ...CONTENT, ...EPOCHS },
+  close: { draftId: isId, reason: v => v === 'discard' || v === 'replace', ...EPOCHS },
+  commit: { ...COPY, knownServerVersion: isCount, ...CONTENT, ...EPOCHS },
+};
+/** Unknown fields are refused, so a uid, time or status sent by the client can never be used by mistake. */
+function parse(input, schema) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid();
+  const known = Object.entries(schema).map(([key, check]) => [key.replace('?', ''), key.endsWith('?'), check]);
+  for (const key of Object.keys(input)) if (!known.some(([name]) => name === key)) throw invalid();
+  for (const [key, optional, check] of known) {
+    if (input[key] === undefined ? !optional : !check(input[key])) throw invalid();
+  }
+  // Firestore cannot store half of an emoji.
+  return Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? v.toWellFormed() : v]));
+}
+function slotParts(slot) {
+  if (slot === 'new-current') return { mode: 'new' };
+  const entryId = /^edit-(.+)$/.exec(slot)?.[1];
+  if (!isId(entryId)) throw invalid();
+  return { mode: 'edit', entryId };
+}
+
+// ---- stored data ----
+const millis = value => value.toMillis();
+const contentOf = ({ entryDate, title = '', body = '', referencePrompt }) =>
+  ({ entryDate, title, body, ...(referencePrompt ? { referencePrompt } : {}) });
+const sameContent = (a, b) => JSON.stringify(contentOf(a)) === JSON.stringify(contentOf(b));
+const sameEpochs = (a, b) => a.ownerEpoch === b.ownerEpoch && a.contentEpoch === b.contentEpoch;
+const epochsOf = ({ ownerEpoch, contentEpoch }) => ({ ownerEpoch, contentEpoch });
+/** A finished draft keeps no text. */
+const withoutText = ({ title: _title, body: _body, referencePrompt: _prompt, ...rest }, status) => ({ ...rest, status });
+const isLive = (draft, account, now) =>
+  draft?.status === 'active' && sameEpochs(draft, account) && now < millis(draft.expiresAt);
+/** The last edit the server accepted decides. Before the first one, the time the session started does. */
+const validUntil = (session, draft) =>
+  millis(draft?.draftId === session.draftId && draft.status === 'active' ? draft.expiresAt : session.expiresAt);
+
+function readAccount(snapshot) {
+  const account = { ownerEpoch: 1, contentEpoch: 1, status: 'active', ...snapshot.data() };
+  if (account.status !== 'active') throw gone('epoch_changed');
+  return account;
+}
+function assertEpochs(account, request) {
+  if (!sameEpochs(account, request)) throw gone('epoch_changed');
+}
+function assertUsable(session, draft, account, now) {
+  if (!session || session.status === 'closed') throw gone('closed');
+  if (!sameEpochs(session, account)) throw gone('epoch_changed');
+  if (session.status === 'committed') throw gone('committed', { commit: session.commit });
+  if (now >= validUntil(session, draft)) throw gone('expired');
+}
+function assertSession(session, request) {
+  if (session.sessionId !== request.sessionId) throw gone('closed');
+  if (session.entryDate !== request.entryDate) throw invalid('date_not_allowed');
+}
+/** An entry in the trash cannot be edited. (The trash itself is a later stage.) */
+const isEditable = entry => entry.exists && !entry.data().deletedAt && (entry.data().status ?? 'active') === 'active';
+
+/** maxSessionMs is PROPOSED, not approved. Without a limit, small edits could keep an old date open forever. */
+export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now, maxSessionMs = 48 * HOUR, minPutIntervalMs = 5_000 }) {
+  if (!db || typeof verifyIdToken !== 'function' || !Array.isArray(allowedOrigins) || !allowedOrigins.length ||
+      allowedOrigins.some(origin => !/^https:\/\/[^*]+$|^http:\/\/127\.0\.0\.1:\d+$/.test(origin))) {
+    throw Error('Firestore, verified ID tokens and exact origins are required');
+  }
+  const paths = uid => {
+    const user = db.collection('users').doc(uid);
+    return {
+      account: db.collection('userLifecycle').doc(uid),
+      session: id => user.collection('writingSessions').doc(id),
+      draft: slot => user.collection('drafts').doc(slot),
+      operation: id => user.collection('operations').doc(id),
+      entry: id => user.collection('entries').doc(id),
+      index: id => user.collection('entryIndex').doc(id),
+      preferences: user.collection('preferences').doc('current'),
+    };
+  };
+
+  async function getAccount(ref) {
+    return { ...epochsOf(readAccount(await ref.account.get())), serverNow: now() };
+  }
+
+  /** Also used when the user picks another date: the server checks the new date again. */
+  function beginDraft(ref, input) {
+    const request = parse(input, SCHEMAS.begin), { draftId, mode, entryDate, entryId, baseRevision, continuesDraftId } = request;
+    const isEdit = mode === 'edit';
+    if (isEdit !== (entryId !== undefined) || isEdit !== (baseRevision !== undefined)) throw invalid();
+    const slotKey = isEdit ? `edit-${entryId}` : 'new-current';
+    return db.runTransaction(async tx => {
+      const [accountDoc, sessionDoc, draftDoc, checkDoc, continuedDoc] = await tx.getAll(ref.account, ref.session(draftId),
+        ref.draft(slotKey), isEdit ? ref.entry(entryId) : ref.preferences, ref.session(continuesDraftId ?? draftId));
+      const at = now(), account = readAccount(accountDoc), draft = draftDoc.data();
+      assertEpochs(account, request);
+      let session = sessionDoc.data();
+      if (session) {
+        assertUsable(session, draft, account, at);
+        if (session.slotKey !== slotKey) throw invalid();
+      }
+      if (isEdit) {
+        if (!isEditable(checkDoc)) throw new ApiError(404, 'entry_missing');
+        const entry = checkDoc.data();
+        if (entry.entryDate !== entryDate) throw invalid('date_not_allowed');
+        if (entry.revision !== baseRevision) throw conflict('revision_changed');
+      }
+      if (session?.entryDate === entryDate && session.baseRevision === baseRevision) return { sessionId: session.sessionId };
+
+      // A copy split off after a conflict keeps the date and deadline that the server already checked.
+      const old = continuesDraftId && continuesDraftId !== draftId ? continuedDoc.data() : undefined;
+      const continued = !session && old?.status === 'active' && old.slotKey === slotKey && old.entryDate === entryDate &&
+        sameEpochs(old, account) && at < validUntil(old, draft) ? old : undefined;
+      if (!isEdit && !continued) {
+        const boundaryHour = checkDoc.data()?.boundaryHour ?? 0;
+        const serviceDate = daysAgo => new Date(at + (9 - boundaryHour - 24 * daysAgo) * HOUR).toISOString().slice(0, 10);
+        if (entryDate !== serviceDate(0) && entryDate !== serviceDate(1)) throw invalid('date_not_allowed');
+      }
+      session = {
+        draftId, slotKey, mode, entryDate, ...(isEdit ? { entryId, baseRevision } : {}), ...epochsOf(account), status: 'active',
+        sessionId: session?.sessionId ?? randomUUID(),
+        serverStartedAt: session?.serverStartedAt ?? continued?.serverStartedAt ?? new Date(at),
+        expiresAt: session?.expiresAt ?? (continued ? new Date(validUntil(continued, draft)) : new Date(at + DRAFT_TTL_MS)),
+      };
+      tx.set(ref.session(draftId), session);
+      return { sessionId: session.sessionId };
+    });
+  }
+
+  async function getDraft(ref, slot, draftId) {
+    const { mode, entryId } = slotParts(slot);
+    if (draftId !== null && !isId(draftId)) throw invalid();
+    const [accountDoc, draftDoc, entryDoc, sessionDoc] = await db.getAll(ref.account, ref.draft(slot),
+      entryId ? ref.entry(entryId) : ref.account, draftId ? ref.session(draftId) : ref.account);
+    const at = now(), account = readAccount(accountDoc), draft = draftDoc.data();
+    const readable = isLive(draft, account, at) && (mode === 'new' || isEditable(entryDoc));
+    let session = null;
+    if (draftId && sessionDoc.exists) {
+      const stored = sessionDoc.data();
+      session = !sameEpochs(stored, account) || stored.slotKey !== slot ? { status: 'closed' }
+        : stored.status === 'committed' ? { status: 'committed', commit: stored.commit }
+        : { status: stored.status === 'active' && at >= validUntil(stored, draft) ? 'expired' : stored.status };
+    }
+    return {
+      ...epochsOf(account), serverNow: at, session,
+      draft: readable ? {
+        ...contentOf(draft), draftId: draft.draftId, sessionId: draft.sessionId, mode,
+        ...(entryId ? { entryId, baseRevision: draft.baseRevision } : {}),
+        serverVersion: draft.serverVersion, lastWriterId: draft.lastWriterId, lastChangeSeq: draft.lastChangeSeq,
+        startedAt: millis(draft.serverStartedAt), acceptedEditAt: millis(draft.serverAcceptedEditAt), expiresAt: millis(draft.expiresAt),
+      } : null,
+    };
+  }
+
+  function putDraft(ref, slot, input) {
+    slotParts(slot);
+    const request = parse(input, SCHEMAS.put), { draftId, writerId, mutationId, clientChangeSeq } = request;
+    return db.runTransaction(async tx => {
+      const [accountDoc, sessionDoc, draftDoc] = await tx.getAll(ref.account, ref.session(draftId), ref.draft(slot));
+      const at = now(), account = readAccount(accountDoc), session = sessionDoc.data(), draft = draftDoc.data();
+      assertEpochs(account, request);
+      assertUsable(session, draft, account, at);
+      assertSession(session, request);
+      if (session.slotKey !== slot) throw invalid();
+      const answer = (saved, ackedChangeSeq) =>
+        ({ serverVersion: saved.serverVersion, ackedChangeSeq, expiresAt: millis(saved.expiresAt), serverNow: at });
+
+      const mine = isLive(draft, account, at) && draft.draftId === draftId ? draft : undefined;
+      if (!mine && isLive(draft, account, at)) throw conflict('slot_conflict'); // another device's draft stays untouched
+      if (mine) {
+        const sameWriter = mine.lastWriterId === writerId, unchanged = sameContent(mine, request);
+        // A retry, or an older request that arrived late. Nothing is written, so the deadline does not move either.
+        if (sameWriter && clientChangeSeq < mine.lastChangeSeq) return answer(mine, mine.lastChangeSeq);
+        if (unchanged) return answer(mine, clientChangeSeq);
+        if (mutationId === mine.lastMutationId || (sameWriter && clientChangeSeq === mine.lastChangeSeq)) throw conflict('version_conflict');
+        // If this same copy wrote last, the server text is only an older version of it, even if that response was lost.
+        if (!sameWriter && request.expectedServerVersion !== mine.serverVersion) throw conflict('version_conflict');
+        // ponytail: limits each draft, not each account. Add a per-user limit at the host before release.
+        const waitMs = millis(mine.serverSavedAt) + minPutIntervalMs - at;
+        if (waitMs > 0) throw new ApiError(429, 'rate_limited', { retryAfterMs: waitMs });
+      }
+      const expiresAt = new Date(Math.min(at + DRAFT_TTL_MS, millis(session.serverStartedAt) + maxSessionMs));
+      if (at >= expiresAt.getTime()) throw gone('expired');
+      const saved = {
+        schemaVersion: 2, draftId, slotKey: slot, mode: session.mode, sessionId: session.sessionId,
+        ...(session.mode === 'edit' ? { entryId: session.entryId, baseRevision: session.baseRevision } : {}),
+        ...contentOf(request), ...epochsOf(account), status: 'active',
+        serverStartedAt: session.serverStartedAt, serverAcceptedEditAt: new Date(at), serverSavedAt: new Date(at), expiresAt,
+        serverVersion: (mine?.serverVersion ?? 0) + 1, lastMutationId: mutationId, lastWriterId: writerId, lastChangeSeq: clientChangeSeq,
+      };
+      tx.set(ref.draft(slot), saved);
+      return { serverVersion: saved.serverVersion, ackedChangeSeq: clientChangeSeq, expiresAt: expiresAt.getTime(), serverNow: at };
+    });
+  }
+
+  /** Safe to repeat. It also blocks a draft whose begin request is still on its way. */
+  function closeDraft(ref, slot, input) {
+    slotParts(slot);
+    const request = parse(input, SCHEMAS.close), { draftId, reason } = request;
+    return db.runTransaction(async tx => {
+      const [accountDoc, sessionDoc, draftDoc] = await tx.getAll(ref.account, ref.session(draftId), ref.draft(slot));
+      const account = readAccount(accountDoc), session = sessionDoc.data(), draft = draftDoc.data();
+      // After "delete all", every older draft is already invalid.
+      if (!sameEpochs(account, request)) return { status: 'closed' };
+      if (session && session.slotKey !== slot) throw invalid();
+      if (session && session.status !== 'active') return { status: session.status };
+      const at = new Date(now());
+      tx.set(ref.session(draftId), { draftId, slotKey: slot, ...epochsOf(account), expiresAt: at, ...session, status: 'closed', reason, closedAt: at });
+      if (draft?.draftId === draftId) tx.set(ref.draft(slot), withoutText(draft, 'closed'));
+      return { status: 'closed' };
+    });
+  }
+
+  /** Saves the text on the user's screen, not the last autosave, and finishes the draft in the same transaction. */
+  function commitEntry(ref, input) {
+    const request = parse(input, SCHEMAS.commit), { draftId, writerId, mutationId } = request;
+    if (!request.body.trim()) throw invalid();
+    return db.runTransaction(async tx => {
+      const [accountDoc, operationDoc, sessionDoc] = await tx.getAll(ref.account, ref.operation(mutationId), ref.session(draftId));
+      const at = now(), account = readAccount(accountDoc), session = sessionDoc.data();
+      assertEpochs(account, request);
+      if (operationDoc.exists) {
+        const { contentEpoch: _epoch, ownerEpoch: _owner, draftId: savedDraftId, ...receipt } = operationDoc.data();
+        const saved = (await tx.get(ref.entry(receipt.entryId))).data();
+        const changed = saved?.revision === receipt.revision && !sameContent(saved, request);
+        if (savedDraftId !== draftId || !sameEpochs(operationDoc.data(), account) || changed) throw conflict('conflict');
+        return receipt;
+      }
+      const draft = session && (await tx.get(ref.draft(session.slotKey))).data();
+      assertUsable(session, draft, account, at);
+      assertSession(session, request);
+      const mine = draft?.draftId === draftId && draft.status === 'active' ? draft : undefined;
+      // Finishing the draft removes its server text. Never remove another device's text that this one has not seen.
+      if (mine && mine.lastWriterId !== writerId && mine.serverVersion !== request.knownServerVersion && !sameContent(mine, request)) {
+        throw conflict('version_conflict');
+      }
+
+      const isEdit = session.mode === 'edit', entryId = isEdit ? session.entryId : draftId;
+      const [entryDoc, indexDoc] = await tx.getAll(ref.entry(entryId), ref.index(entryId));
+      const updatedAt = new Date(at).toISOString();
+      let meta, reflectionCount = 0;
+      if (isEdit) {
+        if (!isEditable(entryDoc) || !indexDoc.exists) throw new ApiError(404, 'entry_missing');
+        const old = entryDoc.data();
+        if (old.revision !== session.baseRevision) throw conflict('revision_changed');
+        meta = { ownerId: old.ownerId, entryDate: old.entryDate, createdAt: old.createdAt, updatedAt, revision: old.revision + 1 };
+        reflectionCount = indexDoc.data().reflectionCount;
+      } else {
+        if (entryDoc.exists) throw conflict('conflict');
+        meta = { ownerId: ref.entry(entryId).parent.parent.id, entryDate: session.entryDate, createdAt: updatedAt, updatedAt, revision: 1 };
+      }
+      const { title, body, referencePrompt } = request;
+      const { ownerId: _owner, ...savedMeta } = meta;
+      const receipt = { ...savedMeta, entryId, mutationId, writerId, changeSeq: request.clientChangeSeq };
+      tx.set(ref.entry(entryId), { ...meta, body, ...(title ? { title } : {}), ...(referencePrompt ? { referencePrompt } : {}) });
+      tx.set(ref.index(entryId), { ...meta, reflectionCount });
+      tx.set(ref.operation(mutationId), { ...receipt, draftId, ...epochsOf(account) });
+      tx.set(ref.session(draftId), { ...session, status: 'committed', commit: receipt });
+      if (mine) tx.set(ref.draft(session.slotKey), withoutText(mine, 'committed'));
+      return receipt;
+    });
+  }
+
+  async function getCommitStatus(ref, mutationId) {
+    if (!isId(mutationId)) throw invalid();
+    const [accountDoc, operationDoc] = await db.getAll(ref.account, ref.operation(mutationId));
+    const account = readAccount(accountDoc);
+    if (!operationDoc.exists) return { commit: null };
+    const { draftId: _draftId, ownerEpoch, contentEpoch, ...receipt } = operationDoc.data();
+    assertEpochs(account, { ownerEpoch, contentEpoch });
+    return { commit: receipt };
+  }
+
+  // ---- HTTP ----
+  async function owner(request) {
+    const token = /^Bearer (\S+)$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+    if (!token) throw new ApiError(401, 'unauthorized');
+    let user;
+    try { user = await verifyIdToken(token); } catch (error) {
+      // Google's public keys could not be loaded: the user's token was not rejected.
+      throw error?.code === 'auth/internal-error' ? new ApiError(503, 'unavailable') : new ApiError(401, 'unauthorized');
+    }
+    // As in the Security Rules, only the verified Toss sign-in (custom token) is accepted.
+    if (!isId(user?.uid) || user.firebase?.sign_in_provider !== 'custom') throw new ApiError(401, 'unauthorized');
+    return paths(user.uid);
+  }
+  async function readJson(request) {
+    if (!(request.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/json')) throw new ApiError(415, 'invalid');
+    if (Number(request.headers.get('Content-Length')) > MAX_BODY_BYTES) throw new ApiError(413, 'invalid');
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength > MAX_BODY_BYTES) throw new ApiError(413, 'invalid');
+    try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { throw invalid(); }
+  }
+  async function route(request) {
+    const url = new URL(request.url), ref = await owner(request);
+    let parts;
+    try { parts = url.pathname.split('/').slice(1).map(decodeURIComponent); } catch { throw invalid(); }
+    const [first, second, third] = parts;
+    switch (`${request.method} ${first} ${parts.length}`) {
+      case 'GET account 1': return getAccount(ref);
+      case 'POST draft-sessions 1': return beginDraft(ref, await readJson(request));
+      case 'GET drafts 2': return getDraft(ref, second, url.searchParams.get('draftId'));
+      case 'PUT drafts 2': return putDraft(ref, second, await readJson(request));
+      case 'POST drafts 3': if (third === 'close') return closeDraft(ref, second, await readJson(request)); break;
+      case 'POST entries 2': if (second === 'commit') return commitEntry(ref, await readJson(request)); break;
+      case 'GET entries 3': if (second === 'operations') return getCommitStatus(ref, third); break;
+    }
+    throw new ApiError(404, 'invalid');
+  }
+
+  return async function handle(request) {
+    const origin = request.headers.get('Origin');
+    const allowed = origin !== null && allowedOrigins.includes(origin);
+    const headers = {
+      'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin',
+      ...(allowed ? { 'Access-Control-Allow-Origin': origin } : {}),
+    };
+    const respond = (status, payload) => new Response(JSON.stringify(payload), {
+      status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' } });
+    if (!allowed) return respond(403, { error: 'unauthorized' });
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...headers,
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Max-Age': '300' } });
+    try { return respond(200, await route(request)); } catch (error) {
+      // Provider errors can quote paths or text, so they are never returned or logged.
+      return error instanceof ApiError ? respond(error.status, { error: error.code, ...error.details }) : respond(503, { error: 'unavailable' });
+    }
+  };
+}

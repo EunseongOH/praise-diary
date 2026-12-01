@@ -7,13 +7,13 @@ import type { DocumentData, Firestore, QueryConstraint, Transaction } from 'fire
 import type { DiaryReflection, MonthId } from '../types.ts';
 import { DiaryAccessError } from './contract.ts';
 import type {
-  CursorPage, DiaryRepository, EntryDraft, EntryEdit, EntryIndex, EntryRecord, PageRequest, PreferencesEdit,
+  CursorPage, DiaryRepository, EntryEdit, EntryIndex, EntryRecord, PageRequest, PreferencesEdit,
   ReflectionRecord, UserPreferences,
 } from './contract.ts';
 import { fromFirestoreDocument, toFirestoreDocument } from './providerCodecs.ts';
 import {
   DEFAULT_PREFERENCES, assertArtworkKey, assertDate, assertId, assertText, assertYear, cursorAfter, editReflection,
-  isSameCreate, nextPreferences, parsePage,
+  nextPreferences, parsePage,
 } from './validation.ts';
 
 /** Firestore adapter. NOT connected to the app: real Toss sign-in is still unverified.
@@ -23,6 +23,9 @@ import {
  *                                  so a delete and a concurrent new reflection cannot both succeed.
  *   users/{uid}/reflections/{id}   1:N, linked by entryId
  *   users/{uid}/preferences/current, users/{uid}/artworkSeen/{key}
+ *
+ * New diaries are saved only by the server (DraftSyncGateway.commitEntry). It checks the date, which these rules cannot,
+ * and finishes the draft in the same transaction.
  *
  * Reads always ask the server (CachedDiaryRepository is the only cache). Writes are always transactions: a plain
  * setDoc would be queued offline and could look saved before the server accepted it.
@@ -72,21 +75,8 @@ export class FirestoreDiaryRepository implements DiaryRepository {
       return found.exists() ? fromFirestoreDocument(id, found.data(), this.uid) : null;
     });
   }
-  createEntry(draft: EntryDraft) {
-    return this.write(async tx => {
-      assertId(draft.id); assertDate(draft.entryDate); assertText(draft.body);
-      const entryRef = this.ref('entries', draft.id);
-      const found = await tx.get(entryRef);
-      if (found.exists()) {
-        const saved = fromFirestoreDocument(draft.id, found.data(), this.uid);
-        if (isSameCreate(saved, draft)) return saved;
-        throw new DiaryAccessError('conflict', '이미 존재하는 일기입니다.');
-      }
-      const entry: EntryRecord = { ...draft, updatedAt: this.now(), revision: 1 };
-      tx.set(entryRef, toFirestoreDocument(entry, this.uid));
-      tx.set(this.ref('entryIndex', entry.id), this.indexOf(entry, 0));
-      return entry;
-    });
+  async createEntry(): Promise<never> {
+    throw new DiaryAccessError('unauthorized', '새 일기는 작성 화면에서 저장해 주세요.');
   }
   updateEntry({ id, expectedRevision, body, title, referencePrompt }: EntryEdit) {
     return this.write(async tx => {

@@ -5,51 +5,34 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
-import { connectAuthEmulator, inMemoryPersistence, initializeAuth, signInAnonymously, signInWithCustomToken, signOut } from 'firebase/auth';
-import {
-  collection, collectionGroup, connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocs, getFirestore,
-  setDoc, setLogLevel, updateDoc, writeBatch, type Firestore,
-} from 'firebase/firestore';
+import { signInAnonymously, signInWithCustomToken, signOut } from 'firebase/auth';
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, type Firestore } from 'firebase/firestore';
+import type { DiaryEntry } from '../../src/data/types';
 import { CachedDiaryRepository } from '../../src/data/access/cachedRepository';
 import { FirestoreDiaryRepository } from '../../src/data/access/firestoreRepository';
 import { toEngine } from '../../src/graphics/snowflake/sourceAdapter';
 import { buildSnap } from '../../src/graphics/snowflake/core/snowflakeGrowthReplay/snapshots';
-
-const PROJECT = 'demo-dajeongrok-local';
-const FIRESTORE = process.env.FIRESTORE_EMULATOR_HOST, AUTH = process.env.FIREBASE_AUTH_EMULATOR_HOST;
-if (!FIRESTORE || !AUTH || process.env.GCLOUD_PROJECT !== PROJECT) {
-  throw new Error(`Refusing to run: start with "npm run test:firebase" (emulators, project ${PROJECT}).`);
-}
-const [host = '', port = ''] = FIRESTORE.split(':');
-setLogLevel('silent'); // expected permission errors would print document paths
+import { PROJECT, adminDb, client, closeClients, code, device, host, port } from './support';
 
 let env: RulesTestEnvironment;
-const apps: FirebaseApp[] = [];
 test.beforeAll(async () => {
   env = await initializeTestEnvironment({ projectId: PROJECT,
     firestore: { host, port: Number(port), rules: fs.readFileSync('backend/firebase/firestore.rules', 'utf8') } });
 });
 test.beforeEach(() => env.clearFirestore());
-test.afterEach(async () => { await Promise.all(apps.splice(0).map(app => deleteApp(app))); });
+test.afterEach(closeClients);
 test.afterAll(() => env.cleanup());
 
-function client(firestorePort = Number(port)) {
-  const app = initializeApp({ projectId: PROJECT, apiKey: 'demo-key' }, `app-${Math.random()}`);
-  apps.push(app);
-  const auth = initializeAuth(app, { persistence: inMemoryPersistence });
-  connectAuthEmulator(auth, `http://${AUTH}`, { disableWarnings: true });
-  const db = getFirestore(app);
-  connectFirestoreEmulator(db, host, firestorePort);
-  return { auth, db };
+/** Saved diaries, written the way the server writes them. Creating one through the API is tested in draft-api.spec.ts. */
+async function seed(uid: string, ...entries: DiaryEntry[]) {
+  const batch = adminDb.batch(), user = adminDb.collection('users').doc(uid);
+  for (const { id, body, title, referencePrompt, entryDate, createdAt } of entries) {
+    const meta = { ownerId: uid, entryDate, createdAt, updatedAt: createdAt, revision: 1 };
+    batch.set(user.collection('entries').doc(id), { ...meta, body, ...(title ? { title } : {}), ...(referencePrompt ? { referencePrompt } : {}) });
+    batch.set(user.collection('entryIndex').doc(id), { ...meta, reflectionCount: 0 });
+  }
+  await batch.commit();
 }
-/** one device: emulator custom token -> Firebase ID token -> Security Rules */
-async function device(uid: string, firestorePort?: number) {
-  const c = client(firestorePort);
-  await signInWithCustomToken(c.auth, JSON.stringify({ uid }));
-  return { ...c, repo: new FirestoreDiaryRepository(c.db, c.auth) };
-}
-const code = (p: Promise<unknown>) => p.then(() => 'resolved', e => (e as { code?: string }).code ?? String(e));
 const day = (n: number) => `2026-11-${String(n).padStart(2, '0')}`;
 const draft = (id: string, n: number, body = '가상 칭찬을 남겼다.') => ({ id, entryDate: day(n), createdAt: `${day(n)}T12:00:00.000Z`, body });
 const note = (id: string, entryId: string, body = '가상 마음') =>
@@ -58,9 +41,7 @@ const note = (id: string, entryId: string, body = '가상 마음') =>
 test.describe('adapter with emulator sign-in', () => {
   test('create, edit, conflict and restore on a new device', async () => {
     const a = await device('A');
-    await a.repo.createEntry({ ...draft('one', 2), title: '제목', referencePrompt: '질문' });
-    await a.repo.createEntry(draft('two', 2));
-    await a.repo.createEntry(draft('other-month', 3));
+    await seed('A', { ...draft('one', 2), title: '제목', referencePrompt: '질문' }, draft('two', 2), draft('other-month', 3));
     expect((await a.repo.updateEntry({ id: 'one', expectedRevision: 1, body: '고친 칭찬' })).revision).toBe(2);
     expect(await code(a.repo.updateEntry({ id: 'one', expectedRevision: 1, body: '늦은 수정' }))).toBe('conflict');
     const restored = await (await device('A')).repo.listMonth('2026-11');
@@ -70,16 +51,15 @@ test.describe('adapter with emulator sign-in', () => {
     expect(await a.repo.listMonth('2026-10')).toEqual([]);
   });
 
-  test('an identical retry is one diary; a different body with the same ID conflicts', async () => {
-    const { repo } = await device('A'), entry = draft('same', 2);
-    expect(await repo.createEntry(entry)).toEqual(await repo.createEntry(entry));
-    expect(await repo.listMonth('2026-11')).toHaveLength(1);
-    expect(await code(repo.createEntry({ ...entry, body: '다른 내용' }))).toBe('conflict');
+  test('a new diary cannot skip the server: the adapter refuses to create one', async () => {
+    const { repo } = await device('A');
+    expect(await code(repo.createEntry())).toBe('unauthorized');
+    expect(await repo.listMonth('2026-11')).toEqual([]);
   });
 
   test('archive pages never repeat or skip, including several diaries with the same time', async () => {
     const { repo } = await device('A');
-    for (const [id, n] of [['a', 1], ['b', 1], ['c', 1], ['d', 2], ['e', 3]] as const) await repo.createEntry(draft(id, n));
+    await seed('A', draft('a', 1), draft('b', 1), draft('c', 1), draft('d', 2), draft('e', 3));
     const ids: string[] = [];
     let cursor: string | null = null, pages = 0;
     do {
@@ -91,7 +71,7 @@ test.describe('adapter with emulator sign-in', () => {
 
   test('the year index has counts and dates but no text, in the result and in the stored document', async () => {
     const { repo, db } = await device('A');
-    await repo.createEntry({ ...draft('one', 2, '색인에없는본문'), title: '색인에없는제목' });
+    await seed('A', { ...draft('one', 2, '색인에없는본문'), title: '색인에없는제목' });
     await repo.saveReflection(note('n1', 'one', '색인에없는마음'));
     const stored = (await getDoc(doc(db, 'users/A/entryIndex/one'))).data();
     expect(Object.keys(stored!).sort()).toEqual(['createdAt', 'entryDate', 'ownerId', 'reflectionCount', 'revision', 'updatedAt']);
@@ -103,7 +83,7 @@ test.describe('adapter with emulator sign-in', () => {
 
   test('reflections: linked to an existing diary, history kept, never change the diary revision', async () => {
     const { repo } = await device('A');
-    await repo.createEntry(draft('one', 2)); await repo.createEntry(draft('two', 3));
+    await seed('A', draft('one', 2)); await seed('A', draft('two', 3));
     expect(await code(repo.saveReflection(note('n', 'missing')))).toBe('not_found');
     await repo.saveReflection(note('n', 'one'));
     expect(await code(repo.saveReflection(note('n', 'two'), 1))).toBe('conflict');
@@ -118,7 +98,7 @@ test.describe('adapter with emulator sign-in', () => {
 
   test('deleting a diary removes its index and all 30 reflections, and nothing else', async () => {
     const { repo } = await device('A');
-    await repo.createEntry(draft('gone', 2)); await repo.createEntry(draft('kept', 2));
+    await seed('A', draft('gone', 2)); await seed('A', draft('kept', 2));
     for (let i = 0; i < 30; i++) await repo.saveReflection(note(`n${i}`, 'gone'));
     await repo.saveReflection(note('kept-note', 'kept'));
     expect(await code(repo.deleteEntry('gone', 9))).toBe('conflict');
@@ -144,12 +124,12 @@ test.describe('adapter with emulator sign-in', () => {
 
   test('two devices: one edit wins; a delete racing a new reflection leaves no orphan', async () => {
     const one = (await device('A')).repo, two = (await device('A')).repo;
-    await one.createEntry(draft('edit', 2));
+    await seed('A', draft('edit', 2));
     const edits = await Promise.all([one, two].map((r, i) => code(r.updateEntry({ id: 'edit', expectedRevision: 1, body: `기기 ${i}` }))));
     expect(edits.sort()).toEqual(['conflict', 'resolved']);
     for (let i = 0; i < 5; i++) {
       const id = `race${i}`;
-      await one.createEntry(draft(id, 3));
+      await seed('A', draft(id, 3));
       const results = await Promise.all([code(one.deleteEntry(id, 1)), code(two.saveReflection(note(`note${i}`, id)))]);
       for (const r of results) expect(['resolved', 'conflict', 'not_found']).toContain(r);
       const entry = await one.getEntry(id), notes = await one.listReflections(id);
@@ -161,7 +141,7 @@ test.describe('adapter with emulator sign-in', () => {
   test('sign-out and account switch: the old repository stops, and late results are discarded', async () => {
     expect(() => { const c = client(); return new FirestoreDiaryRepository(c.db, c.auth); }).toThrow('로그인이 필요합니다.');
     const a = await device('A');
-    await a.repo.createEntry(draft('private-A', 2));
+    await seed('A', draft('private-A', 2));
     const late = code(a.repo.listMonth('2026-11'));
     await signInWithCustomToken(a.auth, JSON.stringify({ uid: 'B' }));
     expect(['resolved', 'unauthorized']).toContain(await late); // resolved only if it finished before the switch
@@ -175,8 +155,9 @@ test.describe('adapter with emulator sign-in', () => {
     // disableNetwork() does not stop transactions, so use a port where nothing listens.
     const a = await device('A', 9);
     expect(await code(a.repo.listMonth('2026-11'))).toBe('unavailable');
-    expect(await code(a.repo.createEntry(draft('offline', 2)))).toBe('unavailable');
-    expect(await (await device('A')).repo.getEntry('offline')).toBeNull();
+    await seed('A', draft('one', 2));
+    expect(await code(a.repo.updateEntry({ id: 'one', expectedRevision: 1, body: '오프라인 수정' }))).toBe('unavailable');
+    expect((await (await device('A')).repo.getEntry('one'))!.revision).toBe(1);
   });
 
   test('an anonymous Firebase account cannot use its own path', async () => {
@@ -184,7 +165,7 @@ test.describe('adapter with emulator sign-in', () => {
     await signInAnonymously(c.auth);
     const repo = new FirestoreDiaryRepository(c.db, c.auth);
     expect(await code(repo.listMonth('2026-11'))).toBe('unauthorized');
-    expect(await code(repo.createEntry(draft('anon', 2)))).toBe('unauthorized');
+    expect(await code(repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 1 } }))).toBe('unauthorized');
   });
 
   test('stored diaries drive the real artwork: add, same day, edit, delete, reflection', async () => {
@@ -195,11 +176,12 @@ test.describe('adapter with emulator sign-in', () => {
       const s = buildSnap(input, dates.length, dates.at(-1)!, { still: true, seed: 'v1' });
       return { days: s.U, glyphs: s.is.rs.st.active.map(g => `${g.entryId}:${g.glyph}`), key: s.sig };
     };
-    await repo.createEntry({ ...draft('one', 1, '연두구름'), title: '쀍', referencePrompt: '뷁' });
-    await repo.createEntry(draft('two', 2, '분홍종이'));
+    await seed('A', { ...draft('one', 1, '연두구름'), title: '쀍', referencePrompt: '뷁' });
+    await seed('A', draft('two', 2, '분홍종이'));
     const before = await art();
     expect(before.days).toBe(2);
-    await repo.createEntry({ ...draft('same', 2, '파란우산'), createdAt: `${day(2)}T13:00:00.000Z` });
+    await seed('A', { ...draft('same', 2, '파란우산'), createdAt: `${day(2)}T13:00:00.000Z` });
+    repo.invalidateMonth('2026-11'); // the app does this after the server confirms a new diary
     const sameDay = await art();
     expect(sameDay.days).toBe(2);
     expect(sameDay.glyphs.some(g => g.startsWith('same:'))).toBe(true);
@@ -265,27 +247,34 @@ test.describe('security rules against direct SDK calls', () => {
     await assertFails(setDoc(doc(db, 'artworkCatalog/x'), { a: 1 }));
   });
 
-  test('a diary needs its matching index, a real non-future date, valid text and no extra fields', async () => {
-    const db = as('A');
-    await assertSucceeds(pair(db, entry, index, 'valid'));
-    await assertFails(setDoc(doc(db, 'users/A/entries/alone'), entry));
-    await assertFails(setDoc(doc(db, 'users/A/entryIndex/alone'), index));
-    await assertFails(pair(db, entry, { ...index, entryDate: day(3) }));
-    await assertFails(pair(db, entry, { ...index, reflectionCount: 4 }));
-    await assertFails(pair(db, entry, { ...index, body: '본문' }));
-    for (const entryDate of ['2099-01-01', '2026-02-31', '2026-13-01', '20261102']) {
-      await assertFails(pair(db, { ...entry, entryDate }, { ...index, entryDate }));
+  test('only the server can create a diary: not even a valid one, dated today or six months ago', async () => {
+    const db = as('A'), today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    for (const entryDate of [today, day(2), '2026-06-01']) await assertFails(pair(db, { ...entry, entryDate }, { ...index, entryDate }));
+  });
+
+  test('drafts, sessions, receipts and account epochs are closed to every client, including the owner', async () => {
+    const paths = ['users/A/drafts/new-current', 'users/A/drafts/edit-e', 'users/A/writingSessions/d', 'users/A/operations/m', 'userLifecycle/A'];
+    await env.withSecurityRulesDisabled(async context => {
+      for (const path of paths) await setDoc(doc(context.firestore() as unknown as Firestore, path), { body: '가상 초안' });
+    });
+    for (const db of [as('A'), as('B'), env.unauthenticatedContext().firestore() as unknown as Firestore]) {
+      for (const path of paths) {
+        await assertFails(getDoc(doc(db, path)));
+        await assertFails(getDocs(collection(db, path.slice(0, path.lastIndexOf('/')))));
+        await assertFails(setDoc(doc(db, path), { body: '덮어쓰기' }));
+        await assertFails(deleteDoc(doc(db, path)));
+      }
+      await assertFails(getDocs(collectionGroup(db, 'drafts')));
     }
-    for (const bad of [{ body: '' }, { body: 'a'.repeat(12001) }, { body: 1 }, { ownerId: 'B' }, { reflections: [] }, { title: 1 }]) {
-      await assertFails(pair(db, { ...entry, ...bad }, index));
-    }
-    await assertFails(pair(db, { ...entry, revision: 2 }, { ...index, revision: 2 }));
   });
 
   test('an edit cannot move the date, rewrite history or skip a revision; a delete needs both documents', async () => {
     const db = as('A'), stored = DOCS['entryIndex/e']!;
     const edit = (change: object) => pair(db, { ...entry, revision: 2, ...change }, { ...stored, revision: 2, ...change }, 'e');
     for (const bad of [{ entryDate: day(1) }, { createdAt: 'x' }, { revision: 3 }, { revision: 1 }]) await assertFails(edit(bad));
+    const editText = (change: object) => pair(db, { ...entry, revision: 2, ...change }, { ...stored, revision: 2 }, 'e');
+    for (const bad of [{ body: '' }, { body: 'a'.repeat(12001) }, { body: 1 }, { ownerId: 'B' }, { reflections: [] }, { title: 1 }]) await assertFails(editText(bad));
+    await assertFails(pair(db, { ...entry, revision: 2 }, { ...stored, revision: 2, body: '본문' }, 'e'));
     await assertFails(updateDoc(doc(db, 'users/A/entries/e'), { body: '색인 없이', revision: 2 }));
     await assertFails(deleteDoc(doc(db, 'users/A/entries/e')));
     await assertFails(deleteDoc(doc(db, 'users/A/entryIndex/e')));
