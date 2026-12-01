@@ -296,6 +296,21 @@ test('DATEWIN-04/18: the join time is set once by the server, even with two devi
   expect(await joinedAt('new')).toBe(at);
 });
 
+test('DATEWIN-18: devices that join at the same moment, just before and after a new month, all get the same month', async () => {
+  const times = [kst('2027-01-31T23:59:59'), kst('2027-02-01T00:00:00')];
+  let calls = 0;
+  const handle = makeDraftApi({ db: adminDb, verifyIdToken: (t: string) => adminAuth.verifyIdToken(t), allowedOrigins: [ORIGIN], now: () => times[calls++ % 2]! });
+  for (const uid of ['r1', 'r2', 'r3', 'r4', 'r5']) {
+    const devices = await Promise.all([1, 2, 3, 4].map(() => device(uid)));
+    const results = await Promise.all(devices.map(({ auth }) => createDraftGateway({
+      baseUrl: 'https://api.example.test', isCurrentUser: () => true, getIdToken: () => auth.currentUser!.getIdToken(),
+      request: (url, init) => handle(new Request(String(url), { headers: { ...(init!.headers as Record<string, string>), Origin: ORIGIN } })),
+    }).getAccount()));
+    const stored = new Date((await joinedAt(uid))! + 9 * HOUR).toISOString().slice(0, 8) + '01';
+    expect(results.map(r => r.earliestEntryDate), uid).toEqual(Array(4).fill(stored));
+  }
+});
+
 test('an account that was never joined, or lost its join time, gets no guessed date and cannot write a new diary', async () => {
   // Not joined yet. Nothing here may count as old data and block joining.
   const { gateway, repo } = await device('late');
