@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
-import { createDraftAutosaver, DRAFT_TTL_MS, formatDraftExpiry, isRecoverableDraft, type WritingDraft } from '../data/draftRecovery';
+import { createDraftAutosaver, formatDraftExpiry, isRecoverableDraft, type WritingDraft } from '../data/draftRecovery';
 import { AppBar, BottomNavigation, Button, Dialog, EmptyState, SegmentedChoice, SettingRow, Stack, TextAction, TextInput, Toast, Toggle } from '../components/ui';
 import type { MainTab } from '../components/ui';
 import { DiaryList, type DiaryListVariant } from '../components/content';
