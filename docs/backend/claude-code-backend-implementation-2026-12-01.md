@@ -146,9 +146,9 @@ WritingDraft 추가:
 - Native Storage 계정 식별은 사용자 로그인 검증 후에만 접근. SDK getAnonymousKey는 로컬 namespace를 구분하는 데만 사용 가능, 서버 권한 증명으로 사용 금지.
 - 보관 완료 여부를 사용자에게 확정적으로 표시할 기능은 저장 성공 ACK 검증 후에만. 12시간은 '일반적으로 복원 가능 기간'이지 앱 삭제/기기 분실에 대한 복구 보장이 아님.
 
-### 신규·수정 초안의 서버 이중 저장 [추가 구현 권장; 운영 비용/개인정보 승인 전]
+### 신규·수정 초안의 서버 이중 저장 [구현 범위 확정; 운영 비용/개인정보 별도 승인]
 
-- 최신 정책은 **docs/spec/45_Dual_Device_Server_Draft_Sync_2026-12-01.md**를 우선. PR #18은 아직 **기기 저장 신규 초안만** 구현한 상태이고 신규·수정 서버 저장은 아직 없다.
+- 최신 정책은 **docs/spec/45_Dual_Device_Server_Draft_Sync_2026-12-01.md**와 **docs/backend/dual-draft-sync-implementation-v1-2026-12-01.md**를 우선. PR #18은 아직 **기기 저장 신규 초안만** 구현한 상태이고 신규·수정 서버 저장은 아직 없다.
 - Auth가 증명된 동일 UID에 대해서만 `users/{uid}/drafts/{draftKey}` 읽기/쓰기 허용. 신규는 `new-current`, 수정은 `edit-{entryId}`. 각 키는 sourceRevision/ownerEpoch/contentEpoch를 가진다.
 - 기기 스냅샷은 idle 800ms, 지속 입력 max 4초. 서버는 **첫 입력 후 짧은 idle 때 첫 저장(권장 2~3초)**, 이후 변경이 있을 때만 **약 20~30초 쓰기 제한**. 서버 오류/통신 끊김에서 입력을 멈추거나 작성 완료 상태로 위장하지 않는다.
 - 서버로 보내는 초안의 원문은 정식 `entries`가 아니며 달력·도감·작품·인정 일수에 반영되지 않는다. 임시 초안의 원문 필드는 단일 필드 인덱스에서 제외하고 분석/에러 로그로 전송 금지.
