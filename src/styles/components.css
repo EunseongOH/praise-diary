@@ -402,7 +402,7 @@
    bottom-to-top; keep idle animation alive once the reveal finishes. */
 .snowflake-first-grow {
   width: 100%;
-  animation: snowflake-first-grow 1.8s cubic-bezier(.2,.64,.22,1) both;
+  animation: snowflake-first-grow 1.8s linear both;
   will-change: clip-path, opacity;
 }
 .snowflake-first-grow--settled {
@@ -412,8 +412,10 @@
   will-change: auto;
 }
 @keyframes snowflake-first-grow {
-  from { clip-path: inset(100% 0 0 0); opacity: .35; }
-  to { clip-path: inset(0 0 0 0); opacity: 1; }
+  /* The snowflake grows from its centre. The day-1 seed is about 5% in radius: open that slowly, then its glow. */
+  from { clip-path: circle(0 at 50% 50%); opacity: .35; animation-timing-function: cubic-bezier(.33,0,.4,1); }
+  85% { clip-path: circle(8% at 50% 50%); opacity: 1; }
+  to { clip-path: circle(75% at 50% 50%); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .snowflake-first-grow { animation: none; clip-path: none; opacity: 1; }
