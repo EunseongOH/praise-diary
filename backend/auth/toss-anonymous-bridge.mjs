@@ -1,9 +1,9 @@
 /** Server-only authentication boundary, NOT a deployed or credentialed Toss integration.
  *
  * To assemble in production:
- *   - exchangeCodeWithToss must be implemented via the official server-to-server
- *     Apps-in-Toss anonymous code exchange with mTLS, with certificate secrets
- *     inaccessible to the WebView.
+ *   - exchangeCodeWithToss must be the official server-to-server Apps-in-Toss
+ *     anonymous code exchange with mTLS (toss-mtls-exchange.mjs), with certificate
+ *     secrets inaccessible to the WebView. auth-service.mjs connects all the parts.
  *   - issueSession must sign a Firebase Custom Token (or issue a verified server
  *     session for a later provider). Never use client getAnonymousKey() as proof.
  *   - enable upstream one-use code validation, rate limiting and origin allowlist.
@@ -15,7 +15,7 @@ export function makeTossAnonymousBridge({ exchangeCodeWithToss, issueSession, al
       allowedOrigins.some(origin => typeof origin !== 'string' || !origin.startsWith('https://'))) {
     throw Error('Verified Toss exchange, signed session issuer and exact HTTPS origins are required');
   }
-  const response = (status, payload, origin) => new Response(JSON.stringify(payload), {
+  const response = (status, payload, origin, headers = {}) => new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
@@ -24,6 +24,7 @@ export function makeTossAnonymousBridge({ exchangeCodeWithToss, issueSession, al
       'X-Content-Type-Options': 'nosniff',
       'Vary': 'Origin',
       ...(origin ? { 'Access-Control-Allow-Origin': origin } : {}),
+      ...headers,
     },
   });
   return async function handle(request) {
@@ -57,11 +58,23 @@ export function makeTossAnonymousBridge({ exchangeCodeWithToss, issueSession, al
       // Deliberately reject userId/anonKey fields; client-supplied identity is NOT proof.
       return response(400, { error: 'invalid_request' }, origin);
     }
-    try {
-      const verified = await exchangeCodeWithToss(body.code);
-      if (!verified || typeof verified.subject !== 'string' || !verified.subject) {
-        return response(502, { error: 'verification_unavailable' }, origin);
+    // Do not log auth code, mTLS data, raw Toss subject, JWT, or exception contents.
+    let verified;
+    try { verified = await exchangeCodeWithToss(body.code); } catch (error) {
+      if (error?.code === 'rate_limited') {
+        return response(429, { error: 'rate_limited' }, origin,
+          error.retryAfterSeconds ? { 'Retry-After': String(error.retryAfterSeconds) } : {});
       }
+      // Our certificate or Toss is failing: the user's identity was not rejected.
+      if (error?.code === 'unavailable' || String(error?.code).startsWith('config_')) {
+        return response(503, { error: 'verification_unavailable' }, origin);
+      }
+      return response(401, { error: 'verification_failed' }, origin);
+    }
+    if (!verified || typeof verified.subject !== 'string' || !verified.subject) {
+      return response(502, { error: 'verification_unavailable' }, origin);
+    }
+    try {
       // Never send a raw Toss subject/anonKey to the client.
       const token = await issueSession({ provider: 'toss_verified_anonymous', subject: verified.subject });
       if (!token || typeof token.token !== 'string' || !token.token ||
@@ -70,9 +83,6 @@ export function makeTossAnonymousBridge({ exchangeCodeWithToss, issueSession, al
       // Firebase custom token is NOT a Firestore ID token. The WebView must
       // exchange it with Firebase Auth signInWithCustomToken() before DB access.
       return response(200, { token: token.token, tokenType: token.tokenType, expiresAt: token.expiresAt }, origin);
-    } catch {
-      // Do not log auth code, mTLS data, raw Toss subject, JWT, or exception contents.
-      return response(401, { error: 'verification_failed' }, origin);
-    }
+    } catch { return response(502, { error: 'session_unavailable' }, origin); }
   };
 }

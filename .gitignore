@@ -11,11 +11,18 @@ artifacts/snowflake-service-review/
 
 # Apps-in-Toss bundle outputs and server auth/crypto credentials (never commit)
 *.ait
+*.p8
 *.p12
 *.pfx
 *.pem
 *.key
+*.crt
+*.cer
+*.der
+*.jks
 *.keystore
+# Toss console download (zip or extracted folder). Keep it outside the repository.
+mTLS_인증서*
 .ait/
 .granite/
 
@@ -24,6 +31,8 @@ artifacts/snowflake-service-review/
 .firebaserc
 *firebase-adminsdk*.json
 *service-account*.json
+*service_account*.json
+*serviceaccount*.json
 *serviceAccount*.json
 *.credentials.json
 .gcloud/

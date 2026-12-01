@@ -12,7 +12,9 @@
     "check:syntax": "node scripts-verify-syntax.mjs",
     "test:logic": "node tests/logic.mjs",
     "test:drafts": "node --experimental-strip-types --test \"tests/draft-*.test.ts\"",
-    "check": "npm run check:syntax && npm run check:contrast && npm run check:design && npm run check:popups && npm run test:logic && npm run test:drafts && npm run test:archive && npm run test:glyph && npm run test:motion && npm run build",
+    "check": "npm run check:syntax && npm run check:contrast && npm run check:design && npm run check:popups && npm run test:logic && npm run test:drafts && npm run test:archive && npm run test:glyph && npm run test:motion && npm run build && npm run check:secrets",
+    "check:secrets": "node --test tests/check-secrets.test.mjs && node scripts/check-secrets.mjs",
+    "test:auth": "node --test \"backend/auth/*.test.mjs\"",
     "test:glyph": "node tests/glyph-layout.mjs",
     "check:design": "node tests/design-contract.mjs",
     "test:e2e": "playwright test",
@@ -39,6 +41,7 @@
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.4.1",
+    "firebase-admin": "^14.5.1",
     "typescript": "^5.8.3",
     "vite": "^6.0.0"
   }
