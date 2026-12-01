@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { DiaryAccessError } from '../src/data/access/contract.ts';
 import { MemoryRepositoryTestDatabase } from '../src/data/access/memoryRepository.ts';
 import { CachedDiaryRepository } from '../src/data/access/cachedRepository.ts';
 import { fromFirestoreDocument, fromPostgresRow, toFirestoreDocument, toPostgresRow } from '../src/data/access/providerCodecs.ts';
@@ -122,4 +123,33 @@ test('rediscovery stays unlocked: the unlock time cannot be cleared or replaced'
   for (const rediscoverUnlockedAt of [null, '2026-12-11T00:00:00.000Z']) {
     await assert.rejects(a.updatePreferences({ expectedRevision: 2, patch: { rediscoverUnlockedAt } }), { code: 'invalid' });
   }
+});
+test('cache: a write whose response was lost is read again; a delete costs no extra read', async () => {
+  const base = db().forTestUser('A');
+  let lost = false, reads = 0;
+  const source = new Proxy(base, { get: (target, name) => {
+    const method = target[name as keyof typeof target] as (...args: unknown[]) => Promise<unknown>;
+    return async (...args: unknown[]) => {
+      if (name === 'getEntry') reads++;
+      const result = await method.apply(target, args);
+      if (lost && /^(create|update|delete)Entry$/.test(String(name))) throw new DiaryAccessError('unavailable', 'response lost');
+      return result;
+    };
+  } });
+  const cached = new CachedDiaryRepository(source);
+  const bodies = async () => (await cached.listMonth('2026-12')).map(e => e.body);
+  assert.deepEqual(await bodies(), []);
+  lost = true;
+  await assert.rejects(cached.createEntry(draft('one', '2026-12-04', '처음')), { code: 'unavailable' });
+  assert.deepEqual(await bodies(), ['처음']);
+  await assert.rejects(cached.updateEntry({ id: 'one', expectedRevision: 1, body: '수정' }), { code: 'unavailable' });
+  assert.deepEqual(await bodies(), ['수정']);
+  await assert.rejects(cached.deleteEntry('one', 2), { code: 'unavailable' });
+  assert.deepEqual(await bodies(), []);
+  lost = false;
+  await cached.createEntry(draft('two', '2026-12-05'));
+  assert.equal((await bodies()).length, 1);
+  assert.equal(await cached.deleteEntry('two', 1), true);
+  assert.deepEqual(await bodies(), []);
+  assert.equal(reads, 0);
 });
