@@ -46,6 +46,20 @@ export function todayAndYesterday(now: Date, boundaryHour: number) {
   return { today, yesterday: shiftDate(today, -1) };
 }
 
+/** Dates a NEW diary may have. With an account, `earliest` comes from the server, which checks every save again.
+ * null = unknown, so no date may be used. `latest` is today's calendar date in Korea, not the user's diary day. */
+export type EntryWindow = { earliest: string | null; latest: string };
+/** Only for the demo, which has no account. */
+export const SERVICE_START = '2026-12-01';
+export const isWritable = (date: string, { earliest, latest }: EntryWindow) =>
+  earliest !== null && date >= earliest && date <= latest;
+/** The suggested "today": the user's diary day, unless that is before the window (for example, they joined after midnight).
+ * Never used to change the date of text that was already started. */
+export const defaultEntryDate = (diaryDay: string, { earliest, latest }: EntryWindow) =>
+  earliest === null || earliest > latest ? latest : diaryDay < earliest ? earliest : diaryDay;
+export const relativeDay = (date: string, today: string) =>
+  date >= today ? 'today' : date === shiftDate(today, -1) ? 'yesterday' : 'past';
+
 export function currentPreviewTime(): Date {
   const configured = import.meta.env.VITE_DEMO_DATE as string | undefined;
   return configured && !Number.isNaN(Date.parse(configured)) ? new Date(configured) : new Date();

@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes, CSSProperties } from 'react';
+import type { ReactNode, RefObject, ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes, CSSProperties } from 'react';
 import { Icon, type IconName } from './icons';
 
 /** Shared icon control, v0.5: 44px target, 20px SVG, internal focus. */
@@ -179,17 +179,16 @@ export function SettingRow({ title, detail, onClick }: { title: string; detail?:
   </button>;
 }
 
-export function Dialog({ title, description, children, confirmLabel, cancelLabel = '취소', confirmDisabled, onConfirm, onCancel, onDismiss, danger = false }: {
-  title: string; description?: string; children?: ReactNode; confirmLabel: string; cancelLabel?: string; confirmDisabled?: boolean;
-  onConfirm: () => void; onCancel: () => void; onDismiss?: () => void; danger?: boolean;
-}) {
-  const dialogRef = useRef<HTMLElement>(null);
-  const dismissRef = useRef(onDismiss ?? onCancel);
-  dismissRef.current = onDismiss ?? onCancel;
+/** Focus stays inside the open dialog and then returns to where it was. Escape closes it.
+ * @param first selectors for the first focus, best one first
+ */
+export function useModal(dialogRef: RefObject<HTMLElement>, onDismiss: () => void, first: string[] = []) {
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const initial = dialogRef.current?.querySelector<HTMLInputElement>('input:not([disabled])')
-      ?? dialogRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])');
+    const initial = [...first, 'input:not([disabled])', 'button:not([disabled])']
+      .map(selector => dialogRef.current?.querySelector<HTMLElement>(selector)).find(Boolean);
     initial?.focus();
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); dismissRef.current(); return; }
@@ -205,6 +204,14 @@ export function Dialog({ title, description, children, confirmLabel, cancelLabel
     document.addEventListener('keydown', handleKey);
     return () => { document.removeEventListener('keydown', handleKey); previouslyFocused?.focus(); };
   }, []);
+}
+
+export function Dialog({ title, description, children, confirmLabel, cancelLabel = '취소', confirmDisabled, onConfirm, onCancel, onDismiss, danger = false }: {
+  title: string; description?: string; children?: ReactNode; confirmLabel: string; cancelLabel?: string; confirmDisabled?: boolean;
+  onConfirm: () => void; onCancel: () => void; onDismiss?: () => void; danger?: boolean;
+}) {
+  const dialogRef = useRef<HTMLElement>(null);
+  useModal(dialogRef, onDismiss ?? onCancel);
   return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) (onDismiss ?? onCancel)(); }}>
     <section ref={dialogRef} className="dialog" role="alertdialog" aria-modal="true" aria-label={title}>
       <Stack gap="component">
