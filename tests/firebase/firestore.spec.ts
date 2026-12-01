@@ -282,7 +282,8 @@ test.describe('security rules against direct SDK calls', () => {
     }
     for (const change of [{ body: '본문' }, { title: '제목' }, { artworkExcluded: true }, { artworkBody: '본문' }, { ownerId: 'B' }, { revision: 2 }]) {
       await assertFails(updateDoc(doc(db, 'users/A/entries/e'), change));
-      await assertFails(updateDoc(doc(db, 'users/A/entryIndex/e'), change));
+      // With a valid count change. Otherwise the count rule alone would refuse it.
+      await assertFails(updateDoc(doc(db, 'users/A/entryIndex/e'), { ...change, reflectionCount: 2 }));
     }
     for (const reflectionCount of [3, -1, '2', 1.5]) await assertFails(updateDoc(doc(db, 'users/A/entryIndex/e'), { reflectionCount }));
     await assertFails(deleteDoc(doc(db, 'users/A/entries/e')));
