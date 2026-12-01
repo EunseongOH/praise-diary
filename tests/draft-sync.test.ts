@@ -16,7 +16,7 @@ const text = (body: string, more: Partial<DraftContent> = {}): DraftContent => (
 const settle = async () => { for (let i = 0; i < 200; i++) await Promise.resolve(); };
 const fail = (code: DraftErrorCode, commit?: CommitReceipt) => new DraftSyncError(code, commit);
 const receiptFor = (r: CommitEntryRequest, entryId = r.draftId, revision = 1): CommitReceipt => ({ entryId, revision, entryDate: r.entryDate,
-  createdAt: 'c', updatedAt: 'u', mutationId: r.mutationId, writerId: r.writerId, changeSeq: r.clientChangeSeq });
+  createdAt: 'c', updatedAt: 'u', mutationId: r.mutationId, writerId: r.writerId, changeSeq: r.clientChangeSeq, artworkClosed: false });
 
 function setup(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
@@ -331,7 +331,7 @@ const localDraft = (more: Partial<LocalDraftV2> = {}): LocalDraftV2 => ({
   lastEditedAtClient: START - 60_000, clientChangeSeq: 7, lastAckedChangeSeq: 5, serverVersion: 3, ...more });
 const lookup = (more: Partial<DraftLookup> = {}): DraftLookup => ({ ...EPOCHS, serverNow: START, draft: null, session: { status: 'active' }, ...more });
 const saved = (writerId: string, changeSeq: number): DraftLookup['session'] => ({ status: 'committed', commit: {
-  entryId: 'd1', revision: 1, entryDate: TODAY, createdAt: 'c', updatedAt: 'u', mutationId: 'm', writerId, changeSeq } });
+  entryId: 'd1', revision: 1, entryDate: TODAY, createdAt: 'c', updatedAt: 'u', mutationId: 'm', writerId, changeSeq, artworkClosed: false } });
 
 test('restore decisions follow the specification table', () => {
   const run = (local: LocalDraftV2 | null, found: DraftLookup, closing: string[] = []) => {

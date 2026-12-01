@@ -57,6 +57,8 @@ export const isWritable = (date: string, { earliest, latest }: EntryWindow) =>
  * Never used to change the date of text that was already started. */
 export const defaultEntryDate = (diaryDay: string, { earliest, latest }: EntryWindow) =>
   earliest === null || earliest > latest ? latest : diaryDay < earliest ? earliest : diaryDay;
+/** A month's artwork is final once the user's diary day is in a later month. With an account, the server decides this. */
+export const isMonthClosed = (entryDate: string, diaryDay: string) => monthOf(entryDate) < monthOf(diaryDay);
 export const relativeDay = (date: string, today: string) =>
   date >= today ? 'today' : date === shiftDate(today, -1) ? 'yesterday' : 'past';
 

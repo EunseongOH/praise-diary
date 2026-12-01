@@ -133,3 +133,24 @@ for(let i=0;i<20;i++)for(const p of prompts.pickPrompts()){
 }
 assert.equal(prompts.findPrompt('직접 쓴 질문'),undefined);assert.equal(prompts.findPrompt(undefined),undefined);
 console.log('PASS — entry date window, suggested date, and question wording for past dates');
+
+// Closed months: records and the artwork are counted separately, and the artwork keeps the text it was made of.
+assert.deepEqual([['2026-12-31','2026-12-31'],['2026-12-31','2027-01-01'],['2027-01-01','2026-12-31']].map(([d,now])=>dates.isMonthClosed(d,now)).join(),'false,true,false');
+const inTime={...a,body:'마감 때의 글'},late={...c,...store.artworkFields(undefined,c.body,true)};
+assert.equal(late.artworkExcluded,true);
+assert.equal(store.artworkFields(undefined,'글',false).artworkExcluded,undefined,'this month counts');
+assert.equal(store.artworkFields(late,'고침',true).artworkExcluded,true,'an edit never adds a record to the artwork');
+assert.equal(store.artworkFields(late,'고침',false).artworkExcluded,true);
+assert.equal(store.artworkFields(inTime,'고침',false).artworkBody,undefined,'an open month follows the edit');
+const editedLater={...inTime,body:'고친 글',...store.artworkFields(inTime,'고친 글',true)};
+assert.equal(editedLater.artworkBody,'마감 때의 글');
+assert.equal(store.artworkFields(editedLater,'또 고친 글',true).artworkBody,'마감 때의 글');
+assert.equal(store.artworkFields(editedLater,'또 고친 글',false).artworkBody,'마감 때의 글','stays final');
+assert.equal(store.artworkFields(editedLater,'마감 때의 글',true).artworkBody,undefined,'old text is not kept when it is not needed');
+const closedMonth=[editedLater,late];
+assert.equal(store.monthEntries(closedMonth,'2026-12').map(e=>e.body).join(),'고친 글,세 번째 칭찬','records show the newest text');
+assert.equal(store.artworkEntries(closedMonth,'2026-12').map(e=>e.body).join(),'마감 때의 글','the artwork does not change');
+assert.equal(store.writtenDays(closedMonth,'2026-12'),1);
+assert.equal(store.writtenDays([late],'2026-12'),0);
+assert.equal(store.artworkEntries([late],'2026-12').length,0);
+console.log('PASS — closed months keep their artwork while records can still be added and edited');

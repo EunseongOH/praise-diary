@@ -7,10 +7,10 @@ import type { DocumentData, Firestore, QueryConstraint, Transaction } from 'fire
 import type { DiaryReflection, MonthId } from '../types.ts';
 import { DiaryAccessError } from './contract.ts';
 import type {
-  CursorPage, DiaryRepository, EntryEdit, EntryIndex, EntryRecord, PageRequest, PreferencesEdit,
+  CursorPage, DiaryRepository, EntryIndex, EntryRecord, PageRequest, PreferencesEdit,
   ReflectionRecord, UserPreferences,
 } from './contract.ts';
-import { fromFirestoreDocument, toFirestoreDocument } from './providerCodecs.ts';
+import { fromFirestoreDocument } from './providerCodecs.ts';
 import {
   DEFAULT_PREFERENCES, assertArtworkKey, assertDate, assertId, assertText, assertYear, cursorAfter, editReflection,
   nextPreferences, parsePage,
@@ -24,8 +24,8 @@ import {
  *   users/{uid}/reflections/{id}   1:N, linked by entryId
  *   users/{uid}/preferences/current, users/{uid}/artworkSeen/{key}
  *
- * New diaries are saved only by the server (DraftSyncGateway.commitEntry). It checks the date, which these rules cannot,
- * and finishes the draft in the same transaction.
+ * New diaries and edits are saved only by the server (DraftSyncGateway.commitEntry). It checks the date, decides whether
+ * the month's artwork may still change, and finishes the draft in the same transaction.
  *
  * Reads always ask the server (CachedDiaryRepository is the only cache). Writes are always transactions: a plain
  * setDoc would be queued offline and could look saved before the server accepted it.
@@ -63,8 +63,8 @@ export class FirestoreDiaryRepository implements DiaryRepository {
       const found = await getDocsFromServer(query(this.path('entryIndex'),
         where('entryDate', '>=', `${year}-01-01`), where('entryDate', '<=', `${year}-12-31`), ...newestFirst));
       return found.docs.map((d): EntryIndex => {
-        const { entryDate, createdAt, updatedAt, revision, reflectionCount } = this.owned(d.data());
-        return { id: d.id, entryDate, createdAt, updatedAt, revision, reflectionCount };
+        const { entryDate, createdAt, updatedAt, revision, reflectionCount, artworkExcluded } = this.owned(d.data());
+        return { id: d.id, entryDate, createdAt, updatedAt, revision, reflectionCount, ...(artworkExcluded === true ? { artworkExcluded } : {}) };
       });
     });
   }
@@ -78,19 +78,8 @@ export class FirestoreDiaryRepository implements DiaryRepository {
   async createEntry(): Promise<never> {
     throw new DiaryAccessError('unauthorized', '새 일기는 작성 화면에서 저장해 주세요.');
   }
-  updateEntry({ id, expectedRevision, body, title, referencePrompt }: EntryEdit) {
-    return this.write(async tx => {
-      assertId(id); assertText(body);
-      const entryRef = this.ref('entries', id), indexRef = this.ref('entryIndex', id);
-      const found = await tx.get(entryRef), index = await tx.get(indexRef);
-      if (!found.exists() || !index.exists()) throw new DiaryAccessError('not_found', '일기를 찾을 수 없습니다.');
-      const old = fromFirestoreDocument(id, found.data(), this.uid);
-      assertRevision(old.revision, expectedRevision);
-      const entry: EntryRecord = { ...old, body, title, referencePrompt, updatedAt: this.now(), revision: old.revision + 1 };
-      tx.set(entryRef, toFirestoreDocument(entry, this.uid));
-      tx.set(indexRef, this.indexOf(entry, this.owned(index.data()).reflectionCount));
-      return entry;
-    });
+  async updateEntry(): Promise<never> {
+    throw new DiaryAccessError('unauthorized', '일기는 수정 화면에서 저장해 주세요.');
   }
   async deleteEntry(id: string, expectedRevision: number) {
     // Transactions cannot run queries: find the linked reflections first, then verify inside that none changed.
@@ -177,9 +166,6 @@ export class FirestoreDiaryRepository implements DiaryRepository {
   private owned(data: DocumentData): DocumentData {
     if (data.ownerId !== this.uid) throw new DiaryAccessError('unauthorized', '이 기록에 접근할 수 없습니다.');
     return data;
-  }
-  private indexOf({ entryDate, createdAt, updatedAt, revision }: EntryRecord, reflectionCount: number) {
-    return { ownerId: this.uid, entryDate, createdAt, updatedAt, revision, reflectionCount };
   }
   private toReflection(id: string, data: DocumentData): ReflectionRecord {
     const { entryId, body, reflectionDate, createdAt, updatedAt, revision } = this.owned(data);

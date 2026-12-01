@@ -166,7 +166,7 @@ test('DD-17: saving stores the text on screen, not the autosave, and finishes th
   await draft.put('자동 저장된 글', 1, 0);
   const receipt = await draft.commit('마지막 글자까지 쓴 글', 2, 1, { title: '제목', referencePrompt: '질문' });
   expect(receipt).toEqual({ entryId: 'd1', revision: 1, entryDate: YESTERDAY, createdAt: '2026-12-10T03:00:00.000Z',
-    updatedAt: '2026-12-10T03:00:00.000Z', mutationId: 'phone_commit_2', writerId: 'phone', changeSeq: 2 });
+    updatedAt: '2026-12-10T03:00:00.000Z', mutationId: 'phone_commit_2', writerId: 'phone', changeSeq: 2, artworkClosed: false });
   expect(await repo.listMonth('2026-12')).toEqual([{ id: 'd1', entryDate: YESTERDAY, createdAt: receipt.createdAt, updatedAt: receipt.updatedAt,
     revision: 1, title: '제목', body: '마지막 글자까지 쓴 글', referencePrompt: '질문' }]);
   expect(await repo.listYearIndex(2026)).toMatchObject([{ id: 'd1', entryDate: YESTERDAY, revision: 1, reflectionCount: 0 }]);
@@ -399,7 +399,8 @@ test('DD-12: the server refuses forged dates, times, owners and other users\' se
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
   const good = { draftId: 'z', mode: 'new', entryDate: TODAY, ...EPOCHS };
   for (const extra of [{ uid: 'B' }, { ownerId: 'B' }, { serverStartedAt: 0 }, { expiresAt: 9e15 }, { status: 'active' },
-    { joinedAt: 0 }, { createdAt: '2020-01-01' }, { earliestEntryDate: '2020-01-01' }, { continuesDraftId: 'd1' }]) {
+    { joinedAt: 0 }, { createdAt: '2020-01-01' }, { earliestEntryDate: '2020-01-01' }, { continuesDraftId: 'd1' },
+    { artworkExcluded: false }, { artworkClosed: false }, { activeArtworkMonth: '2026-06' }]) {
     expect((await call({ ...good, ...extra })).status, JSON.stringify(extra)).toBe(422);
   }
   for (const bad of [{ draftId: '../B' }, { draftId: '__x__' }, { mode: 'edit' }, { mode: 'edit', entryId: 'a/b', baseRevision: 1 }, { ownerEpoch: -1 }]) {
@@ -437,6 +438,118 @@ test('DATEWIN-21: only 12 hours without an edit ends a draft; there is no 48-hou
   await idle.put('그대로 둔 글', 1, 0);
   clock.now += 12 * HOUR;
   expect(await codes(idle.put('늦은 글', 2, 1), idle.commit('늦은 글', 2, 1))).toEqual(['expired', 'expired']);
+});
+
+/** Saves one new diary and returns its receipt. */
+async function saveNew(gateway: DraftSyncGateway, id: string, entryDate: string, body: string) {
+  return (await copy(gateway, id, { entryDate, writer: `w-${id}` })).commit(body, 1, 0);
+}
+async function saveEdit(gateway: DraftSyncGateway, id: string, entryDate: string, body: string, revision: number, more = {}) {
+  return (await copy(gateway, `edit-${id}-${revision}`, { entryDate, edit: [id, revision], writer: `e-${id}-${revision}` })).commit(body, 1, 0, more);
+}
+/** What the server stored about the artwork, in the diary and in its index. */
+const artworkOf = async (id: string) => {
+  const { artworkExcluded, artworkBody } = (await stored(`entries/${id}`))!;
+  expect((await stored(`entryIndex/${id}`))!.artworkExcluded).toBe(artworkExcluded);
+  return [artworkExcluded, artworkBody];
+};
+
+test('FREEZE-06/07: a diary saved after its month closed is only a record; this month, including its past dates, still counts', async () => {
+  const { gateway, repo } = await device('A');
+  clock.now = kst('2026-12-20T12:00:00');
+  expect((await saveNew(gateway, 'in-time', '2026-12-18', '12월에 쓴 글')).artworkClosed).toBe(false);
+  clock.now = kst('2027-01-08T12:00:00');
+  const late = await saveNew(gateway, 'late', '2026-12-27', '1월에 쓴 12월 글');
+  expect(late).toMatchObject({ entryId: 'late', entryDate: '2026-12-27', artworkClosed: true });
+  expect((await saveNew(gateway, 'january', '2027-01-02', '1월 글')).artworkClosed).toBe(false);
+  expect([await artworkOf('in-time'), await artworkOf('late'), await artworkOf('january')])
+    .toEqual([[undefined, undefined], [true, undefined], [undefined, undefined]]);
+  // Both are in the month's list, and the year index can count records and artwork days separately without any text.
+  expect((await repo.listMonth('2026-12')).map(e => [e.id, e.artworkExcluded])).toEqual([['late', true], ['in-time', undefined]]);
+  expect((await repo.listYearIndex(2026)).map(e => [e.id, e.artworkExcluded])).toEqual([['late', true], ['in-time', undefined]]);
+  expect(await gateway.getCommitStatus('w-late_commit_1')).toEqual(late);
+});
+
+test('FREEZE: a month closes with the user\'s diary day (00:00 or 03:00), by the server clock when the diary is saved', async () => {
+  const { gateway, repo } = await device('A');
+  for (const [id, at, date, closed] of [
+    ['before-0', '2026-12-31T23:59:59', '2026-12-31', false],
+    ['after-0', '2027-01-01T00:00:00', '2026-12-31', true],
+  ] as const) {
+    clock.now = kst(at);
+    expect((await saveNew(gateway, id, date, id)).artworkClosed, id).toBe(closed);
+  }
+  // Started and autosaved before midnight, but saved as a diary after the month closed: the date stays, the artwork is final.
+  clock.now = kst('2027-01-31T23:50:00');
+  const open = await copy(gateway, 'across', { entryDate: '2027-01-31', writer: 'w-across' });
+  await open.put('자정 전에 쓴 글', 1, 0);
+  clock.now = kst('2027-02-01T00:10:00');
+  expect(await open.commit('자정 뒤에 저장한 글', 2, 1)).toMatchObject({ entryDate: '2027-01-31', artworkClosed: true });
+
+  await repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } });
+  for (const [id, at, date, closed] of [
+    ['before-3', '2027-03-01T02:59:59', '2027-02-28', false],
+    ['next-month', '2027-03-01T02:59:59', '2027-03-01', false], // already allowed, and not a closed month
+    ['after-3', '2027-03-01T03:00:00', '2027-02-28', true],
+  ] as const) {
+    clock.now = kst(at);
+    expect((await saveNew(gateway, id, date, id)).artworkClosed, id).toBe(closed);
+  }
+  // A broken setting never keeps an old month open.
+  await user().collection('preferences').doc('current').update({ boundaryHour: 9_999 });
+  expect((await saveNew(gateway, 'broken-setting', '2027-02-27', '글')).artworkClosed).toBe(true);
+});
+
+test('FREEZE-08: editing a diary after its month closed keeps the text its artwork uses; records show the new text', async () => {
+  const { gateway, repo } = await device('A');
+  await saveNew(gateway, 'one', TODAY, '처음 쓴 글');
+  await saveNew(gateway, 'two', TODAY, '그대로인 글');
+  expect((await saveEdit(gateway, 'one', TODAY, '12월에 고친 글', 1)).artworkClosed).toBe(false);
+  expect(await artworkOf('one')).toEqual([undefined, undefined]); // the month was still open
+
+  clock.now = kst('2027-01-08T12:00:00');
+  expect((await saveEdit(gateway, 'one', TODAY, '1월에 고친 글', 2)).artworkClosed).toBe(true);
+  await saveEdit(gateway, 'one', TODAY, '1월에 또 고친 글', 3);
+  expect(await artworkOf('one')).toEqual([undefined, '12월에 고친 글']);
+  expect(await repo.getEntry('one')).toMatchObject({ body: '1월에 또 고친 글', artworkBody: '12월에 고친 글', revision: 4 });
+  await saveEdit(gateway, 'two', TODAY, '그대로인 글', 1, { title: '제목만 추가' });
+  expect(await artworkOf('two')).toEqual([undefined, undefined]); // the same text is not stored twice
+  // Even if a later boundary change puts the diary day back into December for a while.
+  clock.now = kst('2027-01-01T01:00:00');
+  await repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } });
+  await saveEdit(gateway, 'one', TODAY, '경계를 바꾼 뒤 고친 글', 4);
+  expect(await artworkOf('one')).toEqual([undefined, '12월에 고친 글']);
+  await saveEdit(gateway, 'one', TODAY, '12월에 고친 글', 5);
+  expect(await artworkOf('one')).toEqual([undefined, undefined]); // the old text is gone as soon as it is not needed
+
+  clock.now = kst('2027-01-08T12:00:00');
+  await saveNew(gateway, 'late', '2026-12-27', '기록만 남는 글');
+  await saveEdit(gateway, 'late', '2026-12-27', '기록만 남는 글을 고침', 1);
+  expect(await artworkOf('late')).toEqual([true, undefined]);
+});
+
+test('FREEZE-10: deleting a diary also deletes the old text its artwork used; nothing else stores it', async () => {
+  const { gateway, repo } = await device('A');
+  await saveNew(gateway, 'one', TODAY, '마감 때의 비밀 본문');
+  clock.now = kst('2027-01-08T12:00:00');
+  await saveEdit(gateway, 'one', TODAY, '고친 본문', 1);
+  const everything = async () => {
+    const all = await Promise.all((await user().listCollections()).map(c => c.get()));
+    return all.flatMap(c => c.docs).filter(d => JSON.stringify(d.data()).includes('비밀 본문')).map(d => d.ref.path);
+  };
+  expect(await everything()).toEqual(['users/A/entries/one']);
+  expect((await (await device('B')).repo.listMonth('2026-12'))).toEqual([]);
+  expect(await repo.deleteEntry('one', 2)).toBe(true);
+  expect(await everything()).toEqual([]);
+});
+
+test('two devices that save an edit of the same diary at the same moment: exactly one wins', async () => {
+  const { gateway } = await device('A'), other = (await device('A')).gateway;
+  await saveNew(gateway, 'one', TODAY, '원문');
+  const edits = await Promise.all([gateway, other].map((g, i) => copy(g, `race${i}`, { edit: ['one', 1], writer: `race${i}` })));
+  const results = await codes(...edits.map((e, i) => e.commit(`기기 ${i}`, 1, 0)));
+  expect(results.sort()).toEqual(['resolved', 'revision_changed']);
+  expect((await stored('entries/one'))!.revision).toBe(2);
 });
 
 test('DD-21: after "delete all" or account closure, an old device cannot recreate anything', async () => {

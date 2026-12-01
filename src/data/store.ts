@@ -84,8 +84,26 @@ export function monthEntries(entries: DiaryEntry[], month: MonthId): DiaryEntry[
   return entries.filter((entry) => monthOf(entry.entryDate) === month);
 }
 
+/** The diaries and the exact text that a month's artwork is made of. After the month closes, new records and edits no
+ * longer change this, so it can differ from monthEntries(), which the calendar, lists and search use.
+ */
+export function artworkEntries(entries: DiaryEntry[], month: MonthId): DiaryEntry[] {
+  return monthEntries(entries, month).filter(entry => !entry.artworkExcluded)
+    .map(entry => entry.artworkBody === undefined ? entry : { ...entry, body: entry.artworkBody });
+}
+
+/** Days in the month's artwork, not the number of dates with records. */
 export function writtenDays(entries: DiaryEntry[], month: MonthId): number {
-  return new Set(monthEntries(entries, month).map((entry) => entry.entryDate)).size;
+  return new Set(artworkEntries(entries, month).map((entry) => entry.entryDate)).size;
+}
+
+/** The demo's copy of the server rule (artworkFields in backend/drafts/draft-api.mjs), and how the app applies the
+ * server's answer. `old` is the saved diary before an edit.
+ */
+export function artworkFields(old: DiaryEntry | undefined, body: string, closed: boolean): Pick<DiaryEntry, 'artworkExcluded' | 'artworkBody'> {
+  if (old ? old.artworkExcluded : closed) return { artworkExcluded: true };
+  const artworkBody = old?.artworkBody ?? (closed ? old?.body : undefined);
+  return { artworkExcluded: undefined, artworkBody: artworkBody === body ? undefined : artworkBody };
 }
 
 export function dateHasEntry(entries: DiaryEntry[], date: string): boolean {

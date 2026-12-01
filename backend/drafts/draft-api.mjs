@@ -17,6 +17,11 @@
  *
  * A new diary's date must be between the first day of the month the user joined (never before SERVICE_START) and
  * today in Korea. Every begin, put and commit checks this. An edited diary always keeps its own date.
+ *
+ * A month's artwork is final once the month closes. Only this file decides that, when a diary is saved:
+ *   artworkExcluded  first saved after its month closed, so it is a record only. Also in the index. Never changes.
+ *   artworkBody      edited after its month closed: the text the artwork still uses. It exists only inside the diary,
+ *                    so deleting the diary also deletes this text.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -101,6 +106,18 @@ function assertNewDate(account, entryDate, at) {
   const earliest = earliestEntryDate(account);
   if (!earliest || entryDate < earliest || entryDate > kstDate(at)) throw invalid('date_not_allowed');
 }
+/** A month closes when the user's diary day enters the next month. The date limit above never uses this setting. */
+function isMonthClosed(entryDate, preferences, at) {
+  const hour = preferences?.boundaryHour;
+  const boundaryHour = Number.isInteger(hour) && hour >= 0 && hour <= 4 ? hour : 0;
+  return entryDate.slice(0, 7) < kstDate(at - boundaryHour * HOUR).slice(0, 7);
+}
+/** Same rule as artworkFields() in src/data/store.ts. `old` is the saved diary before an edit. */
+function artworkFields(old, body, closed) {
+  if (old ? old.artworkExcluded : closed) return { artworkExcluded: true };
+  const artworkBody = old?.artworkBody ?? (closed ? old?.body : undefined);
+  return artworkBody === undefined || artworkBody === body ? {} : { artworkBody };
+}
 function assertEpochs(account, request) {
   if (!sameEpochs(account, request)) throw gone('epoch_changed');
 }
@@ -134,6 +151,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       operation: id => user.collection('operations').doc(id),
       entry: id => user.collection('entries').doc(id),
       index: id => user.collection('entryIndex').doc(id),
+      preferences: user.collection('preferences').doc('current'),
     };
   };
 
@@ -283,7 +301,8 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const request = parse(input, SCHEMAS.commit), { draftId, writerId, mutationId } = request;
     if (!request.body.trim()) throw invalid();
     return db.runTransaction(async tx => {
-      const [accountDoc, operationDoc, sessionDoc] = await tx.getAll(ref.account, ref.operation(mutationId), ref.session(draftId));
+      const [accountDoc, operationDoc, sessionDoc, preferencesDoc] =
+        await tx.getAll(ref.account, ref.operation(mutationId), ref.session(draftId), ref.preferences);
       const at = now(), account = readAccount(accountDoc.data()), session = sessionDoc.data();
       assertEpochs(account, request);
       if (operationDoc.exists) {
@@ -305,10 +324,10 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       const isEdit = session.mode === 'edit', entryId = isEdit ? session.entryId : draftId;
       const [entryDoc, indexDoc] = await tx.getAll(ref.entry(entryId), ref.index(entryId));
       const updatedAt = new Date(at).toISOString();
-      let meta, reflectionCount = 0;
+      let old, meta, reflectionCount = 0;
       if (isEdit) {
         if (!isEditable(entryDoc) || !indexDoc.exists) throw new ApiError(404, 'entry_missing');
-        const old = entryDoc.data();
+        old = entryDoc.data();
         if (old.revision !== session.baseRevision) throw conflict('revision_changed');
         meta = { ownerId: old.ownerId, entryDate: old.entryDate, createdAt: old.createdAt, updatedAt, revision: old.revision + 1 };
         reflectionCount = indexDoc.data().reflectionCount;
@@ -318,9 +337,11 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       }
       const { title, body, referencePrompt } = request;
       const { ownerId: _owner, ...savedMeta } = meta;
-      const receipt = { ...savedMeta, entryId, mutationId, writerId, changeSeq: request.clientChangeSeq };
-      tx.set(ref.entry(entryId), { ...meta, body, ...(title ? { title } : {}), ...(referencePrompt ? { referencePrompt } : {}) });
-      tx.set(ref.index(entryId), { ...meta, reflectionCount });
+      const artworkClosed = isMonthClosed(meta.entryDate, preferencesDoc.data(), at);
+      const artwork = artworkFields(old, body, artworkClosed);
+      const receipt = { ...savedMeta, entryId, mutationId, writerId, changeSeq: request.clientChangeSeq, artworkClosed };
+      tx.set(ref.entry(entryId), { ...meta, body, ...(title ? { title } : {}), ...(referencePrompt ? { referencePrompt } : {}), ...artwork });
+      tx.set(ref.index(entryId), { ...meta, reflectionCount, ...(artwork.artworkExcluded ? { artworkExcluded: true } : {}) });
       tx.set(ref.operation(mutationId), { ...receipt, draftId, ...epochsOf(account) });
       tx.set(ref.session(draftId), { ...session, status: 'committed', commit: receipt });
       if (mine) tx.set(ref.draft(session.slotKey), withoutText(mine, 'committed'));

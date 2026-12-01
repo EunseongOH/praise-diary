@@ -33,28 +33,36 @@ async function seed(uid: string, ...entries: DiaryEntry[]) {
   }
   await batch.commit();
 }
+/** An edit, written the way the server writes it. Editing through the API is tested in draft-api.spec.ts. */
+async function edit(uid: string, id: string, body: string) {
+  const batch = adminDb.batch(), user = adminDb.collection('users').doc(uid);
+  for (const [name, change] of [['entries', { body }], ['entryIndex', {}]] as const) batch.update(user.collection(name).doc(id), { ...change, revision: 2 });
+  await batch.commit();
+}
 const day = (n: number) => `2026-11-${String(n).padStart(2, '0')}`;
 const draft = (id: string, n: number, body = '가상 칭찬을 남겼다.') => ({ id, entryDate: day(n), createdAt: `${day(n)}T12:00:00.000Z`, body });
 const note = (id: string, entryId: string, body = '가상 마음') =>
   ({ id, entryId, body, reflectionDate: day(20), createdAt: `${day(20)}T12:00:00.000Z`, updatedAt: `${day(20)}T12:00:00.000Z` });
 
 test.describe('adapter with emulator sign-in', () => {
-  test('create, edit, conflict and restore on a new device', async () => {
+  test('a saved and edited diary is complete on a new device', async () => {
     const a = await device('A');
     await seed('A', { ...draft('one', 2), title: '제목', referencePrompt: '질문' }, draft('two', 2), draft('other-month', 3));
-    expect((await a.repo.updateEntry({ id: 'one', expectedRevision: 1, body: '고친 칭찬' })).revision).toBe(2);
-    expect(await code(a.repo.updateEntry({ id: 'one', expectedRevision: 1, body: '늦은 수정' }))).toBe('conflict');
+    await edit('A', 'one', '고친 칭찬');
     const restored = await (await device('A')).repo.listMonth('2026-11');
     expect(restored.map(e => e.id)).toEqual(['other-month', 'two', 'one']);
     expect(restored.at(-1)).toMatchObject({ body: '고친 칭찬', entryDate: day(2), createdAt: `${day(2)}T12:00:00.000Z`, revision: 2 });
-    expect(restored.at(-1)!.title).toBeUndefined();
+    expect(restored.at(-1)).toMatchObject({ title: '제목', referencePrompt: '질문' });
     expect(await a.repo.listMonth('2026-10')).toEqual([]);
   });
 
-  test('a new diary cannot skip the server: the adapter refuses to create one', async () => {
+  test('new diaries and edits cannot skip the server: the adapter refuses both', async () => {
     const { repo } = await device('A');
     expect(await code(repo.createEntry())).toBe('unauthorized');
     expect(await repo.listMonth('2026-11')).toEqual([]);
+    await seed('A', draft('one', 2));
+    expect(await code(repo.updateEntry())).toBe('unauthorized');
+    expect((await repo.getEntry('one'))!.revision).toBe(1);
   });
 
   test('archive pages never repeat or skip, including several diaries with the same time', async () => {
@@ -122,11 +130,8 @@ test.describe('adapter with emulator sign-in', () => {
     expect((await b.getPreferences()).boundaryHour).toBe(0);
   });
 
-  test('two devices: one edit wins; a delete racing a new reflection leaves no orphan', async () => {
+  test('two devices: a delete racing a new reflection leaves no orphan', async () => {
     const one = (await device('A')).repo, two = (await device('A')).repo;
-    await seed('A', draft('edit', 2));
-    const edits = await Promise.all([one, two].map((r, i) => code(r.updateEntry({ id: 'edit', expectedRevision: 1, body: `기기 ${i}` }))));
-    expect(edits.sort()).toEqual(['conflict', 'resolved']);
     for (let i = 0; i < 5; i++) {
       const id = `race${i}`;
       await seed('A', draft(id, 3));
@@ -156,8 +161,8 @@ test.describe('adapter with emulator sign-in', () => {
     const a = await device('A', 9);
     expect(await code(a.repo.listMonth('2026-11'))).toBe('unavailable');
     await seed('A', draft('one', 2));
-    expect(await code(a.repo.updateEntry({ id: 'one', expectedRevision: 1, body: '오프라인 수정' }))).toBe('unavailable');
-    expect((await (await device('A')).repo.getEntry('one'))!.revision).toBe(1);
+    expect(await code(a.repo.saveReflection(note('n', 'one')))).toBe('unavailable');
+    expect(await (await device('A')).repo.listReflections('one')).toEqual([]);
   });
 
   test('an anonymous Firebase account cannot use its own path', async () => {
@@ -187,7 +192,8 @@ test.describe('adapter with emulator sign-in', () => {
     expect(sameDay.glyphs.some(g => g.startsWith('same:'))).toBe(true);
     await repo.saveReflection(note('n', 'two', '뛟'));
     expect((await art()).key).toBe(sameDay.key); // a reflection never redraws the artwork
-    await repo.updateEntry({ id: 'two', expectedRevision: 1, body: '노란단추' });
+    await edit('A', 'two', '노란단추');
+    repo.invalidateMonth('2026-11');
     const edited = (await art()).glyphs.filter(g => g.startsWith('two:'));
     expect(edited.length).toBeGreaterThan(0);
     expect(edited.every(g => '노란단추'.includes(g.slice(4)))).toBe(true);
@@ -268,17 +274,20 @@ test.describe('security rules against direct SDK calls', () => {
     }
   });
 
-  test('an edit cannot move the date, rewrite history or skip a revision; a delete needs both documents', async () => {
+  test('FREEZE: a client cannot edit a diary, its artwork fields or its index; a delete needs both documents', async () => {
     const db = as('A'), stored = DOCS['entryIndex/e']!;
-    const edit = (change: object) => pair(db, { ...entry, revision: 2, ...change }, { ...stored, revision: 2, ...change }, 'e');
-    for (const bad of [{ entryDate: day(1) }, { createdAt: 'x' }, { revision: 3 }, { revision: 1 }]) await assertFails(edit(bad));
-    const editText = (change: object) => pair(db, { ...entry, revision: 2, ...change }, { ...stored, revision: 2 }, 'e');
-    for (const bad of [{ body: '' }, { body: 'a'.repeat(12001) }, { body: 1 }, { ownerId: 'B' }, { reflections: [] }, { title: 1 }]) await assertFails(editText(bad));
-    await assertFails(pair(db, { ...entry, revision: 2 }, { ...stored, revision: 2, body: '본문' }, 'e'));
-    await assertFails(updateDoc(doc(db, 'users/A/entries/e'), { body: '색인 없이', revision: 2 }));
+    // Even an edit that keeps both documents consistent: it would also change a closed month's artwork.
+    for (const change of [{ updatedAt: 'u2' }, { entryDate: day(1) }, { createdAt: 'x' }, {}]) {
+      await assertFails(pair(db, { ...entry, body: '직접 고친 본문', revision: 2, ...change }, { ...stored, revision: 2, ...change }, 'e'));
+    }
+    for (const change of [{ body: '본문' }, { title: '제목' }, { artworkExcluded: true }, { artworkBody: '본문' }, { ownerId: 'B' }, { revision: 2 }]) {
+      await assertFails(updateDoc(doc(db, 'users/A/entries/e'), change));
+      await assertFails(updateDoc(doc(db, 'users/A/entryIndex/e'), change));
+    }
+    for (const reflectionCount of [3, -1, '2', 1.5]) await assertFails(updateDoc(doc(db, 'users/A/entryIndex/e'), { reflectionCount }));
     await assertFails(deleteDoc(doc(db, 'users/A/entries/e')));
     await assertFails(deleteDoc(doc(db, 'users/A/entryIndex/e')));
-    await assertSucceeds(edit({ updatedAt: 'u2' }));
+    await assertSucceeds(writeBatch(db).delete(doc(db, 'users/A/entries/e')).delete(doc(db, 'users/A/entryIndex/e')).commit());
   });
 
   test('reflections need a diary and a matching count, and cannot be moved to another diary', async () => {
