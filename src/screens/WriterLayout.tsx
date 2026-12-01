@@ -1,3 +1,4 @@
+import {useLayoutEffect, useRef} from 'react';
 import {CompactSelect, Stack, TextAction, RemovableField, TextInput, Textarea, IconButton, Collapsible, Button} from '../components/ui';
 import type {Prompt} from '../data/prompts';
 import {formatDay} from '../lib/date';
@@ -8,15 +9,18 @@ export function WriterDate({date,today,yesterday,onChange}:{date:string;today:st
  if(date&&!options.some(o=>o.value===date))options.push({value:date,label:formatDay(date)});
  return <CompactSelect label="일기를 남길 날짜" value={date} options={options} onChange={onChange}/>;
 }
-type Props={editing:boolean;date:string;today:string;yesterday:string;onDate:(v:string)=>void;
+type Props={saving:boolean;editing:boolean;date:string;today:string;yesterday:string;onDate:(v:string)=>void;
  title:string;titleOpen:boolean;onTitle:(v:string)=>void;onTitleOpen:(v:boolean)=>void;body:string;onBody:(v:string)=>void;
  prompts:Prompt[];promptOpen:boolean;onPromptOpen:(v:boolean)=>void;selectedText:string|undefined;onSelect:(v:Prompt)=>void;onClearPrompt:()=>void;onRefreshPrompts:()=>void;onSave:()=>void;
 };
 export function WriterLayout(p:Props){
+ // While the server confirms a save, nothing can be changed. React 18 has no inert attribute, so it is set here.
+ const section=useRef<HTMLElement>(null);
+ useLayoutEffect(()=>{if(section.current)section.current.inert=p.saving},[p.saving]);
  const dateControl=<WriterDate date={p.date} today={p.today} yesterday={p.yesterday} onChange={p.onDate}/>;
  const titleAction=!p.titleOpen&&<TextAction density="toolbar" icon="plus" onClick={()=>p.onTitleOpen(true)}>제목 추가</TextAction>;
  const showTop=!p.editing;
- return <section className="writer-layout" data-variant="A">
+ return <section ref={section} className="writer-layout" data-variant="A" aria-busy={p.saving}>
   <Stack>
     {(showTop||titleAction||p.editing)&&<div className="writer-meta-row">
       {showTop&&dateControl}
@@ -29,7 +33,7 @@ export function WriterLayout(p:Props){
     {!p.editing&&<Collapsible label="어떤 칭찬을 남길지 고민되나요?" open={p.promptOpen} onOpenChange={p.onPromptOpen}>
       <Stack gap="controls">{p.prompts.map(x=><Button className="ui-prompt-option" key={x.category} variant="secondary" size="compact" onClick={()=>{p.onSelect(x);p.onPromptOpen(false)}}>{p.date===p.yesterday?x.yesterday:x.today}</Button>)}<div className="ui-trailing-action"><TextAction icon="refresh" onClick={p.onRefreshPrompts}>다른 질문 보기</TextAction></div></Stack>
     </Collapsible>}
-    <Button className="ui-button--full" onClick={p.onSave} disabled={!p.body.trim()}>{p.editing?COPY.write.edit:COPY.write.save}</Button>
+    <Button className="ui-button--full" onClick={p.onSave} disabled={!p.body.trim()||p.saving}>{p.editing?COPY.write.edit:COPY.write.save}</Button>
   </Stack>
  </section>;
 }

@@ -216,6 +216,27 @@ test('a failed device write keeps the text and retries without another key press
   assert.equal((await open().read('new-current'))!.body, '실패해도 남는 글');
 });
 
+test('unseen text is protected even when the same draft is continued from the server', async t => {
+  const { open, writes, tick, saved } = setup(t);
+  const unseen = await saved('기기에만 있는 최신 글');
+  const fromServer = { ...unseen, ...text('서버의 이전 글'), writerId: 'new-copy' };
+  const blocked = createDraftWriter(open(), fromServer);
+  blocked.update(text('서버의 이전 글에 이어 쓴 글'));
+  await tick(60_000);
+  assert.deepEqual(writes.map(w => w[1]), ['기기에만 있는 최신 글']);
+  // If the stored copy was compared first, it may be replaced.
+  const compared = createDraftWriter(open(), { ...fromServer, previousWriterId: unseen.writerId });
+  compared.update(text('비교한 뒤 이어 쓴 글'));
+  await tick(800);
+  assert.equal((await open().read('new-current'))!.body, '비교한 뒤 이어 쓴 글');
+});
+
+test('text that is too long to save is still kept and restored', async t => {
+  const { open, saved } = setup(t);
+  await saved('가'.repeat(12_001));
+  assert.equal((await open().read('new-current'))!.body.length, 12_001);
+});
+
 test('release saves the last characters and then stops', async t => {
   const { store, open, tick } = setup(t);
   const writer = createDraftWriter(store, newDraft(text('')));
@@ -276,7 +297,7 @@ test('v1 is not imported when its owner is not proven to be this account', async
 test('damaged or out-of-range records are never restored', () => {
   const good = { ...newDraft(text('글')), startedAtClient: START, lastEditedAtClient: START, clientChangeSeq: 1 };
   assert.equal(isRecoverableDraft(good, 'new-current', START), true);
-  for (const bad of [null, [], 'x', { ...good, schemaVersion: 1 }, { ...good, draftId: '../x' }, { ...good, body: '가'.repeat(12_001) },
+  for (const bad of [null, [], 'x', { ...good, schemaVersion: 1 }, { ...good, draftId: '../x' }, { ...good, body: '가'.repeat(200_001) },
     { ...good, title: 1 }, { ...good, entryDate: '어제' }, { ...good, mode: 'edit' }, { ...good, entryId: 'a' },
     { ...good, clientChangeSeq: -1 }, { ...good, lastEditedAtClient: START + 3_600_000 }, { ...good, lastEditedAtClient: NaN }]) {
     assert.equal(isRecoverableDraft(bad, 'new-current', START), false, JSON.stringify(bad)?.slice(0, 200));
@@ -285,8 +306,8 @@ test('damaged or out-of-range records are never restored', () => {
 
 test('the expiry is an absolute Korean time, also across midnight and the year end', () => {
   const at = (iso: string) => Date.parse(iso);
-  assert.equal(formatDraftExpiry(at('2026-12-01T09:20:00+09:00'), at('2026-12-01T10:00:00+09:00')), '오늘 오후 9시 20분');
-  assert.equal(formatDraftExpiry(at('2026-12-01T23:59:00+09:00'), at('2026-12-01T23:59:30+09:00')), '내일 오전 11시 59분');
-  assert.equal(formatDraftExpiry(at('2026-12-31T23:30:00+09:00'), at('2026-12-31T23:40:00+09:00')), '내일 오전 11시 30분');
-  assert.equal(formatDraftExpiry(at('2026-12-31T12:00:00+09:00'), at('2026-12-31T12:00:00+09:00')), '내일 오전 12시 0분');
+  assert.equal(formatDraftExpiry(at('2026-12-01T21:20:00+09:00'), at('2026-12-01T10:00:00+09:00')), '오늘 오후 9시 20분');
+  assert.equal(formatDraftExpiry(at('2026-12-02T11:59:00+09:00'), at('2026-12-01T23:59:30+09:00')), '내일 오전 11시 59분');
+  assert.equal(formatDraftExpiry(at('2027-01-01T11:30:00+09:00'), at('2026-12-31T23:40:00+09:00')), '내일 오전 11시 30분');
+  assert.equal(formatDraftExpiry(at('2027-01-01T00:00:00+09:00'), at('2026-12-31T12:00:00+09:00')), '내일 오전 12시 0분');
 });

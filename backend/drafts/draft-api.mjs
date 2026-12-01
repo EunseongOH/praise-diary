@@ -71,6 +71,9 @@ const epochsOf = ({ ownerEpoch, contentEpoch }) => ({ ownerEpoch, contentEpoch }
 const withoutText = ({ title: _title, body: _body, referencePrompt: _prompt, ...rest }, status) => ({ ...rest, status });
 const isLive = (draft, account, now) =>
   draft?.status === 'active' && sameEpochs(draft, account) && now < millis(draft.expiresAt);
+/** An emptied new draft has nothing to restore, so it does not block another draft. */
+const holdsSlot = (draft, account, now) => isLive(draft, account, now) &&
+  (draft.mode === 'edit' || Boolean(draft.title?.trim() || draft.body?.trim() || draft.referencePrompt));
 /** The last edit the server accepted decides. Before the first one, the time the session started does. */
 const validUntil = (session, draft) =>
   millis(draft?.draftId === session.draftId && draft.status === 'active' ? draft.expiresAt : session.expiresAt);
@@ -169,7 +172,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const [accountDoc, draftDoc, entryDoc, sessionDoc] = await db.getAll(ref.account, ref.draft(slot),
       entryId ? ref.entry(entryId) : ref.account, draftId ? ref.session(draftId) : ref.account);
     const at = now(), account = readAccount(accountDoc), draft = draftDoc.data();
-    const readable = isLive(draft, account, at) && (mode === 'new' || isEditable(entryDoc));
+    const readable = holdsSlot(draft, account, at) && (mode === 'new' || isEditable(entryDoc));
     let session = null;
     if (draftId && sessionDoc.exists) {
       const stored = sessionDoc.data();
@@ -202,7 +205,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
         ({ serverVersion: saved.serverVersion, ackedChangeSeq, expiresAt: millis(saved.expiresAt), serverNow: at });
 
       const mine = isLive(draft, account, at) && draft.draftId === draftId ? draft : undefined;
-      if (!mine && isLive(draft, account, at)) throw conflict('slot_conflict'); // another device's draft stays untouched
+      if (!mine && holdsSlot(draft, account, at)) throw conflict('slot_conflict'); // another device's draft stays untouched
       if (mine) {
         const sameWriter = mine.lastWriterId === writerId, unchanged = sameContent(mine, request);
         // A retry, or an older request that arrived late. Nothing is written, so the deadline does not move either.

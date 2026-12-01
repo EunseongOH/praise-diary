@@ -27,6 +27,12 @@ test('server-only names are allowed in the backend and docs, but not in the app 
   }
 });
 
+test('the emulator sign-in is refused in the normal app build only', () => {
+  const text = 'signIn(new URLSearchParams(location.search).get("emulatorUser"))';
+  assert.deepEqual(rules(text, 'dist/assets/a.js'), ['emulator-code-in-app']);
+  assert.deepEqual(rules(text, 'dist-draft-sync/assets/a.js'), []);
+});
+
 test('reports the place and rule but never the secret', () => {
   assert.deepEqual(findSecrets('a.txt', `one\ntwo\n${pem('PRIVATE KEY')}`), ['a.txt:3 pem-block']);
 });

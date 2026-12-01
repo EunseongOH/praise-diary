@@ -23,10 +23,15 @@ const RULES = [
   ['local-secret-path', /[A-Z]:[\\/]+Users[\\/]+[^\\/\s]+[\\/]+[^\s"'`]*secret/i],
 ];
 
+/** The local emulator sign-in accepts any user name, so it must never be in the normal app build. */
+const EMULATOR_ONLY = /demo-dajeongrok-local|emulatorUser/;
+
 /** @returns {string[]} "file:line rule" */
 export function findSecrets(file, text) {
   const bundled = /^(?:src|dist[^/]*)\//.test(file);
-  return [...RULES, ...(bundled ? [['server-only-name-in-app', SERVER_ONLY]] : [])].flatMap(([rule, pattern]) => {
+  const rules = [...RULES, ...(bundled ? [['server-only-name-in-app', SERVER_ONLY]] : []),
+    ...(file.startsWith('dist/') ? [['emulator-code-in-app', EMULATOR_ONLY]] : [])];
+  return rules.flatMap(([rule, pattern]) => {
     const match = pattern.exec(text);
     return match ? [`${file}:${text.slice(0, match.index).split('\n').length} ${rule}`] : [];
   });

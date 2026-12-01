@@ -125,6 +125,11 @@ test('a different draft in the same slot is never replaced, until it ends or exp
   expect((await tablet.getDraft(NEW)).draft!.body).toBe('먼저 쓴 글');
   await (await copy(phone, 'd1')).close();
   expect(await other.put('나중에 쓴 글', 1, 0)).toMatchObject({ serverVersion: 1 });
+  // An emptied new draft is not offered and does not block the next one.
+  clock.now += 25_000;
+  await other.put('', 2, 1);
+  expect((await phone.getDraft(NEW, 'd2'))).toMatchObject({ draft: null, session: { status: 'active' } });
+  expect(await (await copy(phone, 'd3')).put('다른 글', 1, 0)).toMatchObject({ serverVersion: 1 });
 });
 
 test('DD-16: a discarded draft keeps no text and nothing that arrives later can bring it back', async () => {

@@ -1,3 +1,4 @@
+import type { DraftErrorCode } from '../data/access/contract';
 import type { MonthTheme } from '../data/types';
 
 /** 기능 명세 v1.6의 사용자용 카피를 한곳에서 관리한다. */
@@ -22,6 +23,18 @@ export const COPY = {
     new: { title: '작성하던 칭찬이 있어요', description: (until: string) => `작성하던 내용은 ${until}까지 이어 쓸 수 있어요.`, confirmLabel: '이어서 작성하기', cancelLabel: '새로 작성하기' },
     edit: { title: '수정하던 칭찬이 있어요', description: (until: string) => `이 일기를 수정하다 남긴 내용이 있어요. ${until}까지 이어 쓸 수 있어요.`, confirmLabel: '수정 이어하기', cancelLabel: '새로 수정하기' },
     stale: { title: '이 일기의 내용이 바뀌었어요', description: (until: string) => `수정하던 내용은 ${until}까지 그대로 보관돼요. 최신 내용을 먼저 확인해 주세요.`, confirmLabel: '최신 내용 보기', cancelLabel: '새로 수정하기' },
+    keptOther: '다른 기기에서 작성하던 내용도 그대로 보관하고 있어요.',
+    entryMissing: '이 일기는 다른 기기에서 삭제됐어요.',
+    notConnected: '아직 서버에 연결하지 않은 기능이에요.',
+    saveFailed: {
+      unavailable: '기록을 저장하지 못했어요. 내용을 확인하고 다시 시도해 주세요.',
+      invalid: '저장하지 못했어요. 제목은 500자, 본문은 12,000자까지 쓸 수 있어요.',
+      date_not_allowed: '이 날짜로는 저장할 수 없어요. 작성한 내용은 그대로 있으니 날짜를 확인해 주세요.',
+      revision_changed: '다른 기기에서 이 일기를 수정했어요. 작성한 내용은 그대로 두었어요.',
+      entry_missing: '다른 기기에서 이 일기를 삭제했어요. 작성한 내용은 그대로 두었어요.',
+      committed: '다른 기기에서 이미 저장한 일기예요. 작성한 내용은 그대로 두었어요.',
+      epoch_changed: '모든 일기를 삭제했거나 계정 상태가 바뀌어 저장할 수 없어요.',
+    } as Partial<Record<DraftErrorCode, string>>,
   },
   rediscover: {
     locked: '하루하루 나에게 다정한 말을 모아두어요.\n문득 하나를 꺼내 읽는 날,\n잊고 있던 좋은 순간들이\n다시 나에게 힘이 되어 줄지도 몰라요.',
