@@ -13,6 +13,7 @@
 - [43 사용자 확정 정책·디자인 결정](docs/handoff/43_Product_Decisions_2026-12-01.md)
 - [44 전체 화면/날짜별 글자 눈꽃·모션 QA 매트릭스](docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md)
 - [45 Toss 인증·Firebase/Supabase 백엔드 보안·비용·이관 준비](docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md)
+- [47 **기존 Firebase 프로젝트 `dajeongrok-a5f49`와 Claude Code 공식 플러그인/MCP 연결**](docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md) — 아직 Auth/Firestore가 설정됐다는 뜻은 아님.
 - **검수 코드 기준**: `fix/ait-snowflake-motion-full-qa` (PR #15), 이번 문서는 별도 Draft PR. `main` 직접 병합 금지.
 
 ## 로컬 실행

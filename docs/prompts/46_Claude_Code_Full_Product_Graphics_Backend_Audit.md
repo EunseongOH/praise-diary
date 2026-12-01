@@ -18,6 +18,22 @@
 4. **절대 공개 GitHub에 실제 일기/UID/토스 인증 응답/서버 private key/원본 폰트 바이너리/비공개 콘솔 URL 기록 금지**. 실사용 환경에서는 원문이 server/log/analytics에 남는지 재검수. CI 스크린샷·동영상은 가상 문장만.
 5. 앱인토스 **비게임 고유 appName=dajeongrok**, React 18 / TypeScript / Vite / SDK 3.x. 기존 제품을 다른 프레임워크로 재개발하지 마세요.
 
+### 0-A단계 — 사용자가 미리 생성한 Firebase 프로젝트 연결 (필독)
+
+**실제 프로젝트는 이미 존재**: `dajeongrok-a5f49`, 콘솔: https://console.firebase.google.com/project/dajeongrok-a5f49/overview
+**단, Firestore·Auth·Web App·Functions·Storage·요금제·리전 등 실제 서비스 설정은 확인하지 못했으므로 가정 금지.** 프로젝트를 새로 생성하지 마세요.
+
+**가장 먼저 다음 문서를 읽고 순서대로 실제 실행:**
+`docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md`
+
+1. Firebase CLI 설치·로그인 확인: `firebase --version`, `firebase login`(필요 시 사용자 로컬 브라우저 직접 로그인), `firebase projects:list`. Google 로그인 계정과 GitHub 로그인 계정은 별개입니다. 반환된 프로젝트 ID가 정확히 `dajeongrok-a5f49`인지 확인. 사용자 비밀번호/토큰을 채팅·문서·공개 저장소에 수집하거나 인쇄하지 마세요.
+2. Claude Code용 **공식 Firebase 플러그인** 설치가 가능한지 확인: `claude plugin marketplace add firebase/firebase-tools` → `claude plugin install firebase@firebase` → 설치 확인. 불가하면 공식 수동 MCP `claude mcp add firebase npx -- -y firebase-tools@latest mcp`. **둘 다 중복 등록하지 마세요.**
+3. Firebase MCP/CLI에서 **프로젝트 정보는 처음 읽기 전용** 확인. 프로젝트 현재 요금제, 웹 앱·Auth·Firestore DB/리전/Rules, Functions, Storage 실설정과 접근 권한을 `EXISTS/MISSING/UNKNOWN`으로 기록.
+4. Cloud Firestore DB가 미개설이면 `asia-northeast3`(서울)을 우선 후보로 사용자에게 제시하되 리전은 생성 후 바꿀 수 없으므로 **사용자 명시 승인 전 생성 금지**. Blaze 과금·Cloud Functions·Secret Manager·IAM 변경·실 서비스 배포 또한 승인 없이 금지.
+5. 로컬에서는 `demo-dajeongrok-local` 프로젝트 ID로 Firebase Authentication + Firestore Emulator를 먼저 준비. `DiaryRepository` 기반 Firestore adapter/Rules/보안·두 유저 테스트, Toss mTLS 검증 전 custom-token flow mock. **실제 Toss 연결은 검증 전 BLOCKED**.
+6. 기존 `backend/firebase/firestore.rules`의 `reduceMotion` vs `UserPreferences.reducedMotion`, 내장 `reflections` 배열 vs 앱 계약의 회고 1:N 스키마 차이를 반드시 해결. **Rules를 전면 open으로 고치거나 Firestore index 전체를 무작정 배포하지 마세요**.
+7. `docs/backend/firebase-project-status.md`와 `docs/backend/firebase-setup-and-approval-gates.md`를 생성해 실 프로젝트 상태·로컬 Emulator 성과·사용자 승인이 필요한 다음 조치·실환경 미확인 사항을 작성. 가능한 구현은 코드 PR, 클라우드 쓰기는 별도 승인.
+
 ### 0단계 — 정확한 근거 읽기와 실제 상태 판별 (반드시 첫 번째)
 
 **최소 필독:**
@@ -25,6 +41,7 @@
 - **`docs/handoff/43_Product_Decisions_2026-12-01.md`** (정책·디자인),
 - **`docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md`** (화면별 모든 그래픽·모션 QA),
 - **`docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md`** (Toss 인증·DB·비용·이관),
+- **`docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md`** (실 Firebase 프로젝트·Claude Code 공식 MCP·에뮬레이터·배포 승인),
 - `docs/spec/41_Monthly_Artwork_Two_Stage_Snapshot_Policy_v1.md`, `docs/spec/42_Portable_Data_Repository_and_Toss_Auth_Verification_v0.1.md`
 - `design-system/principles.md`, `design-system/component-inventory.md`, `design-system/labs/dajeongrok/foundation/v07-rules.md`, `v08-rules.md`, `v11-diary-row-rules.md`, `v13-native-popup-rules.md`, `src/styles/tokens.css`.
 - 아트 연구: `docs/handoff/33_Snowflake_Service_Integration_Plan_2026-11-26.md`, `docs/spec/28_Gate2I_H3_Visual_Refinement_Performance_Study_v1.0.md`, `29_Gate3A_Snowflake_Daily_Growth_Structure_Study_v1.0.md`, `30_Gate3C_Snowflake_Completion_Moment_Study_v1.0.md`.
@@ -71,7 +88,7 @@
 
 1. 현재 `DiaryRepository`/cache/codecs/모의 auth 테스트를 실제 App 사용 로직에 연결할 때 필요한 screen/viewModel adapter gap과 사용자 저장 플로우를 조사. UI가 Firestore/Supabase SDK를 직접 부르지 않도록 하고 Provider-neutral 계약을 유지.
 2. **토스 앱인토스 SDK3 실제 익명 인증 코드 지원 확인 → 자체 서버 HTTPS mTLS Toss exchange → 서버 검증된 canonical UID → Auth token** 순서. 클라이언트 getAnonymousKey나 ownerId 직접 제공으로 타인 기록에 접근하는 설계는 즉시 실패. **실 mTLS 인증서 없으면 BLOCKED 표시**.
-3. Firebase Auth custom token + Firestore Rules/Emulator를 기본 후보, Supabase PostgreSQL RLS/hosted third-party Firebase auth를 대안으로 **공식 최신 자료·사용량/가격·실측** 비교. 최종 결정 전 두 유료 백엔드를 동시 구축 금지.
+3. **사용자가 만든 기존 Firebase 프로젝트 `dajeongrok-a5f49`만 연동 후보로 사용**하고, 공식 Firebase Claude 플러그인·MCP로 상태를 읽은 뒤 Firebase Auth custom token + Firestore Rules/Emulator adapter를 구현. 프로젝트 재생성 금지. Supabase PostgreSQL RLS/third-party Firebase auth는 이전 대안으로 계약 보존·실측 비용 비교만 수행. 사용자 별도 승인 전 실클라우드 Firestore 생성·Blaze 업그레이드·Rules/Functions 배포 금지.
 4. A/B 사용자 다른 기록 읽기·쓰기·삭제/회고 연결/업로드 캐시 교차 접근을 실 에뮬레이터/테스트 서버에서 차단하는 보안 테스트. `service_role`/관리자 키는 클라이언트에 절대 없음. UID/entryID/시간/월/revision 변경 불변식.
 5. 오늘 월만 요청+캐시 공유, 연도별 날짜 색인(원문 없음), 과거 목록 cursor page, 도감 저용량 썸네일/메타만, 상세 클릭할 때 해당 월 원문만 요청. 기기 변경 시 데이터 복원/오프라인 안전/클라이언트 캐시 유효성/계정 전환 epoch 검증.
 6. 월별 작품 **milestone 최초 달성 스냅샷 + month close final 스냅샷**, 삭제/수정 후 revision invalidation. **12월 targetDays:null이므로 정식 milestone 만들지 않음**. 원문 글자가 보일 수 있는 이미지도 비공개.

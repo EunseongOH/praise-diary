@@ -6,11 +6,14 @@
 
 **실행 원문:** `docs/prompts/46_Claude_Code_Full_Product_Graphics_Backend_Audit.md`
 
+**2026-12-01 신규 Firebase 프로젝트:** 사용자가 기존에 생성한 `dajeongrok-a5f49` (https://console.firebase.google.com/project/dajeongrok-a5f49/overview). **별도 신규 Firebase 프로젝트 생성 금지.** 프로젝트 내부 서비스 상태는 아직 미검증. Claude Code에서 **공식 Firebase plugin/MCP + Firebase CLI**로 올바른 Google 계정 권한을 읽기 검증하고, 실클라우드 쓰기 전에 Emulator/Rules 테스트. 상세: `docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md`. Project ID는 공개 식별자지만 로그인 토큰·mTLS·service-account는 비밀. **사용자 승인 없이는 Firestore DB 생성/리전 결정, Blaze 업그레이드, Firestore Rules/Functions 배포, 실제 기록 생성/삭제 금지.**
+
 진행 전 순서:
 1. `gh auth status`, `gh api user --jq .login`으로 **현재 쓰기 계정이 EunseongOH인지 반드시 확인**. 다른 GitHub 계정이라면 쓰기 전에 올바른 계정으로 전환. `git status --short`, `git branch -avv`, `gh pr list --repo EunseongOH/praise-diary --state open`으로 로컬 변경·stacked PR 확인. `main`은 현재 최신 기능을 모두 포함하지 않는다. **리뷰 기준은 `fix/ait-snowflake-motion-full-qa` (PR #15), 새 문서 브랜치는 그 위**.
 2. **`docs/handoff/43_Product_Decisions_2026-12-01.md`**: 제품 정책/디자인/확정·미정.
 3. **`docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md`**: 모든 화면, 0~15일 입력 글자, 모션, 수정·삭제·스냅샷 검수.
 4. **`docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md`**: Toss 인증 PoC, Firebase/Supabase 중립 Repository, 사용자별 접근, 읽기 비용/복구/삭제.
+4a. **`docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md`**: 실제 Firebase 프로젝트 식별, 공식 Claude Code MCP 플러그인 설치, Emulator/보안 검수/명시적 승인 게이트.
 5. `design-system/labs/dajeongrok/foundation/v11-diary-row-rules.md` (도감 B 연속 2열 결정), `v13-native-popup-rules.md`, `src/styles/tokens.css`, `docs/spec/41_Monthly_Artwork_Two_Stage_Snapshot_Policy_v1.md`.
 6. 자동화는 **실제 사용자 앱 플로우와 fake fixture**로 할 것. 단순 Canvas painted 검사만으로 성공이라고 주장하지 말 것.
 

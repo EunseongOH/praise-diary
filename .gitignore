@@ -18,3 +18,12 @@ artifacts/snowflake-service-review/
 *.keystore
 .ait/
 .granite/
+
+# Firebase CLI / emulator / local Google credentials and service accounts
+.firebase/
+.firebaserc
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+*.credentials.json
+.gcloud/

@@ -2,6 +2,8 @@
 
 > 2026-12-01. **설계·구현 순서와 출시 안전 게이트**, 현재 실제 클라우드 미연결. Firebase 또는 Supabase 어느 쪽도 이 문서 때문에 자동 선정·계정 생성·유료 플랜 개설·배포하지 않는다.
 >
+> **2026-12-01 업데이트:** 사용자가 Firebase 프로젝트 `dajeongrok-a5f49`를 생성함. Claude Code의 Firebase 플러그인·MCP 실제 연결과 기존 프로젝트 읽기·에뮬레이터·승인 절차는 **`docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md`**를 먼저 참조. Firestore·Auth 등의 실제 활성 여부는 확인되지 않았으며, 프로젝트 생성과 서비스 구축 완료는 별개다.
+>
 > 사전: `docs/spec/38_Backend_Privacy_Cost_Architecture_v0.1.md`, `39_Backend_Provider_Decision_Firebase_D1_Supabase_v0.1.md`, `40_Service_Wide_Data_Access_and_Backend_Decision_v0.2.md`, `41_Monthly_Artwork_Two_Stage_Snapshot_Policy_v1.md`, `42_Portable_Data_Repository_and_Toss_Auth_Verification_v0.1.md`. 이전 Claude 작업에서 SDK 지원과 가격이 바뀌었을 수 있으니 **2026-12 최신 공식 문서·변경 로그·콘솔을 실확인**.
 
 ## 0. 변하지 않는 선택 기준
@@ -9,7 +11,7 @@
 - 다정록 MVP는 **혼자 쓰는 매우 비공개 일기**의 유용성 검증. 실 사용자 데이터를 안전하게 보존하고 기기 변경에도 복원할 수 있어야 함. 원문은 **서버가 소유자별로 보호하는 유일한 정본**, 로컬은 일시 초안과 선택적 비밀 보호 캐시.
 - 지금은 공유/친구/연인 공동 작성 구현 금지. 다만 데이터 이관을 위해 stable entry ID와 canonical owner UID, revision/date/artworkKey를 보존.
 - **공급자 중립 `DiaryRepository` 계약**을 UI의 유일한 API 경계로 유지. Firestore/Supabase SDK를 홈/도감/작성/꺼내보기에 직접 분산 호출하지 않는다.
-- **현재 조건부 1순위는 Firebase Auth Custom Token + Firestore Standard 서울 + 최소 Toss mTLS 인증 브리지**. 이유: 소유자별 보안 규칙, 서울 리전, MVP 사용량에 따른 과금, 간단한 운영. 하지만 Toss 실제 인증 가능/예상 read 비용/해외 정보처리/Rules 검증 전 **최종 확정 금지**.
+- **현재 조건부 1순위이자 이미 프로젝트만 생성한 실 구현 후보는 `dajeongrok-a5f49`의 Firebase Auth Custom Token + Firestore Standard 서울(생성 시 지역 확인) + 최소 Toss mTLS 인증 브리지**. 이유: 소유자별 보안 규칙, 서울 리전, MVP 사용량에 따른 과금, 간단한 운영. 하지만 Toss 실제 인증 가능/예상 read 비용/해외 정보처리/Rules 검증 전 **최종 확정 금지**.
 - 대안 Supabase PostgreSQL/RLS: 향후 공유·분석/조인/관계형 모델에 유리. 이미 Supabase 경험이 있는 개발자에게 익숙. 무료 플랜 제한/휴면·Pro 비용과 읽기·egress 패턴까지 비교. Firebase Auth JWT의 **Supabase third-party auth** 유지 방식은 공식 지원(프로젝트·role claim·issuer/audience 확인)하므로 DB를 나중에 옮기더라도 stable UID/레코드 ID가 유지되도록 설계.
 - Cloudflare D1 SQL 초안은 **사용자 선택 안 된 비교 연구**. 한 번에 세 백엔드 구현 금지.
 
