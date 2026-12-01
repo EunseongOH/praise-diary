@@ -42,7 +42,8 @@ async function sameEverywhere(page: Page, days: number) {
 const ids = (glyphs: string[]) => [...new Set(glyphs.map(g => g.split(':')[0]!))].sort();
 async function openFromCalendar(page: Page, date: string, title: string) {
   await button(page, '달력으로 보기').click();
-  await button(page, `${date} 기록 보기`).click();
+  await page.locator(`[data-date="${date}"]`).click();
+  await button(page, '이날의 칭찬 보기').click();
   await page.locator('.diary-row').filter({ hasText: title }).click();
 }
 async function backToArtwork(page: Page) {
@@ -120,6 +121,7 @@ test('rediscovery stays open after deleting to 9 and then everything; delete-all
   expect((await stored(page)).entries).toHaveLength(9); // nothing is deleted before the last step
   await dialog.getByRole('button', { name: '모두 삭제하기' }).click();
   await expect(page.getByText('모든 칭찬일기를 삭제했어요.')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__snowflakeReview?.builds() ?? 0)).toBe(0); // FREEZE-10: no text in the artwork cache
   const state = await stored(page);
   expect([state.entries, state.reflections]).toEqual([[], []]);
   expect(state.letterDrawUnlockedAt).toBeTruthy();
@@ -128,6 +130,54 @@ test('rediscovery stays open after deleting to 9 and then everything; delete-all
   await expect(page.locator('.rediscover-screen')).toHaveAttribute('data-locked', 'false');
   await expect(page.getByText('지금은 꺼내볼 칭찬이 없어요.')).toBeVisible();
   expect(await page.evaluate(() => window.__snowflakeReview?.sources() ?? [])).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('FREEZE-10: deleting a diary also clears its text from the artwork cache in memory', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = await start(page, THREE);
+  await sources(page, 3);
+  const builds = () => page.evaluate(() => window.__snowflakeReview!.builds());
+  expect(await builds()).toBeGreaterThan(0);
+  await openFromCalendar(page, day(16), '제목 b');
+  await button(page, '일기 삭제하기').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제하기' }).click();
+  await expect.poll(builds).toBe(0); // a new, empty cache
+  await backToArtwork(page);
+  expect(ids(await sources(page, 2))).toEqual(['a', 'c']);
+  expect(await builds()).toBe(1); // only the new state was built
+  expect(errors).toEqual([]);
+});
+
+test('a diary saved to an earlier date of this month is in the same artwork on every screen', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = await start(page, THREE);
+  await sameEverywhere(page, 3);
+  await button(page, '달력으로 보기').click();
+  await page.locator(`[data-date="${day(2)}"]`).click(); // before every other diary
+  await page.locator('.home-integrated > .ui-button--primary').click();
+  await page.getByRole('textbox', { name: '나에게 남길 칭찬' }).fill('하얀조개를 주웠다.');
+  await page.locator('button.ui-button--full', { hasText: '칭찬 남기기' }).click();
+  await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();
+  const saved = (await stored(page)).entries as Entry[];
+  expect(saved.at(-1)).toMatchObject({ entryDate: day(2) });
+  const onSavedScreen = await sources(page, 4);
+  await button(page, '홈으로 돌아가기').click();
+  await button(page, '작품으로 보기').click();
+  const everywhere = await sameEverywhere(page, 4);
+  expect(everywhere).toEqual(onSavedScreen);
+  expect(ids(everywhere)).toEqual(['a', 'b', 'c', saved.at(-1)!.id].sort());
+
+  // Another diary on the same earlier date adds its letters, but no day.
+  await button(page, '달력으로 보기').click();
+  await page.locator(`[data-date="${day(2)}"]`).click();
+  await page.locator('.home-integrated > .ui-button--primary').click();
+  await page.getByRole('textbox', { name: '나에게 남길 칭찬' }).fill('노란단풍을 모았다.');
+  await page.locator('button.ui-button--full', { hasText: '칭찬 남기기' }).click();
+  await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();
+  await button(page, '홈으로 돌아가기').click();
+  await button(page, '작품으로 보기').click();
+  expect(ids(await sameEverywhere(page, 4))).toContain(((await stored(page)).entries as Entry[]).at(-1)!.id);
   expect(errors).toEqual([]);
 });
 
@@ -154,8 +204,9 @@ test('a failed save keeps the draft and never shows success; leaving asks first;
   await page.getByRole('alertdialog').getByRole('button', { name: '취소' }).click();
   await expect(body).toHaveValue('지켜야 할 가상 초안');
 
-  await page.getByRole('combobox', { name: '일기를 남길 날짜' }).click();
-  await page.getByRole('option', { name: /어제/ }).click();
+  await page.getByRole('button', { name: /^일기를 남길 날짜/ }).click();
+  await page.locator('.ui-date-sheet [data-date="2026-12-19"]').click();
+  await page.getByRole('button', { name: '12월 19일로 변경' }).click();
   await expect(body).toHaveValue('지켜야 할 가상 초안');
   await save.click();
   await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();

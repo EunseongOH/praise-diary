@@ -114,3 +114,43 @@ assert.equal(JSON.stringify(groupsB),JSON.stringify({archived:['2027-01','2026-1
 assert.equal(themes.shiftMonth('2026-12',1),'2027-01');
 assert.equal(JSON.stringify(themes.collectionGroups(catalog,'2027-01',new Set(),'A').archived),JSON.stringify(['2027-01']));
 console.log('PASS — V02 collection variants and calendar rollover');
+
+// New diaries may be dated from the first allowed date to today in Korea. The day boundary only changes the suggestion.
+const march={earliest:'2027-03-01',latest:'2027-03-20'};
+for(const [date,ok] of [['2027-02-28',false],['2027-03-01',true],['2027-03-20',true],['2027-03-21',false]])assert.equal(dates.isWritable(date,march),ok,date);
+assert.equal(dates.isWritable('2027-03-10',{earliest:null,latest:'2027-03-20'}),false,'an unknown join month allows no date');
+for(const [diaryDay,earliest,latest,expected] of [
+ ['2027-03-20','2027-03-01','2027-03-20','2027-03-20'],
+ ['2026-12-31','2026-12-01','2027-01-01','2026-12-31'],
+ ['2026-12-31','2027-01-01','2027-01-01','2027-01-01'],
+ ['2026-11-29','2026-12-01','2026-11-30','2026-11-30'],
+ ['2027-03-19',null,'2027-03-20','2027-03-20'],
+])assert.equal(dates.defaultEntryDate(diaryDay,{earliest,latest}),expected,diaryDay+' '+earliest);
+assert.deepEqual(['2027-01-01','2026-12-31','2026-12-30','2026-12-29'].map(d=>dates.relativeDay(d,'2026-12-31')).join(),'today,today,yesterday,past');
+for(let i=0;i<20;i++)for(const p of prompts.pickPrompts()){
+ assert.match(p.past,/^그날 /);assert.ok(!/오늘|어제/.test(p.past),p.past);
+ for(const day of ['today','yesterday','past']){const found=prompts.findPrompt(p[day]);assert.equal(found.prompt.category,p.category);assert.equal(found.day,day);}
+}
+assert.equal(prompts.findPrompt('직접 쓴 질문'),undefined);assert.equal(prompts.findPrompt(undefined),undefined);
+console.log('PASS — entry date window, suggested date, and question wording for past dates');
+
+// Closed months: records and the artwork are counted separately, and the artwork keeps the text it was made of.
+assert.deepEqual([['2026-12-31','2026-12-31'],['2026-12-31','2027-01-01'],['2027-01-01','2026-12-31']].map(([d,now])=>dates.isMonthClosed(d,now)).join(),'false,true,false');
+const inTime={...a,body:'마감 때의 글'},late={...c,...store.artworkFields(undefined,c.body,true)};
+assert.equal(late.artworkExcluded,true);
+assert.equal(store.artworkFields(undefined,'글',false).artworkExcluded,undefined,'this month counts');
+assert.equal(store.artworkFields(late,'고침',true).artworkExcluded,true,'an edit never adds a record to the artwork');
+assert.equal(store.artworkFields(late,'고침',false).artworkExcluded,true);
+assert.equal(store.artworkFields(inTime,'고침',false).artworkBody,undefined,'an open month follows the edit');
+const editedLater={...inTime,body:'고친 글',...store.artworkFields(inTime,'고친 글',true)};
+assert.equal(editedLater.artworkBody,'마감 때의 글');
+assert.equal(store.artworkFields(editedLater,'또 고친 글',true).artworkBody,'마감 때의 글');
+assert.equal(store.artworkFields(editedLater,'또 고친 글',false).artworkBody,'마감 때의 글','stays final');
+assert.equal(store.artworkFields(editedLater,'마감 때의 글',true).artworkBody,undefined,'old text is not kept when it is not needed');
+const closedMonth=[editedLater,late];
+assert.equal(store.monthEntries(closedMonth,'2026-12').map(e=>e.body).join(),'고친 글,세 번째 칭찬','records show the newest text');
+assert.equal(store.artworkEntries(closedMonth,'2026-12').map(e=>e.body).join(),'마감 때의 글','the artwork does not change');
+assert.equal(store.writtenDays(closedMonth,'2026-12'),1);
+assert.equal(store.writtenDays([late],'2026-12'),0);
+assert.equal(store.artworkEntries([late],'2026-12').length,0);
+console.log('PASS — closed months keep their artwork while records can still be added and edited');

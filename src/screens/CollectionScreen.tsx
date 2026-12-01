@@ -3,7 +3,7 @@ import { Button, Stack, TextAction, Textarea } from '../components/ui';
 import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
 import { GestureArtwork } from '../components/GestureArtwork';
 import { collectionGroups, themeFor } from '../data/themes';
-import { monthEntries, writtenDays } from '../data/store';
+import { artworkEntries, writtenDays } from '../data/store';
 import type { DiaryEntry, MonthId } from '../data/types';
 import { formatMonth, monthOf } from '../lib/date';
 import { COPY } from '../content/copy';
@@ -13,7 +13,7 @@ export function CollectionScreen({months,current,entries,reducedMotion,onOpen}:{
 }){
  const recorded=new Set(entries.map(e=>monthOf(e.entryDate)));
  const {archived,upcoming}=collectionGroups(months,current,recorded,'B');
- const tile=(month:MonthId)=>{const records=monthEntries(entries,month);return <MonthTile key={month} month={month} theme={themeFor(month)} writtenDays={writtenDays(entries,month)} entries={records.length} entriesData={records} letterSource={records.map(e=>e.body).join(' ')} reducedMotion={reducedMotion} locked={month>current} onClick={()=>onOpen(month)}/>};
+ const tile=(month:MonthId)=>{const records=artworkEntries(entries,month);return <MonthTile key={month} month={month} theme={themeFor(month)} hasRecords={recorded.has(month)} writtenDays={writtenDays(entries,month)} entries={records.length} entriesData={records} letterSource={records.map(e=>e.body).join(' ')} reducedMotion={reducedMotion} locked={month>current} onClick={()=>onOpen(month)}/>};
  return <section className="collection-screen" data-layout="B">
   <div className="month-tiles" aria-label="나의 월별 작품">{archived.map(tile)}{upcoming.map(tile)}</div>
  </section>;
@@ -22,12 +22,13 @@ export function CollectionScreen({months,current,entries,reducedMotion,onOpen}:{
 export function MonthlyGraphicDetail({month,entries,reducedMotion,onList}:{
  month:MonthId;entries:DiaryEntry[];reducedMotion:boolean;onList:()=>void;
 }){
- const theme=themeFor(month),records=monthEntries(entries,month),days=writtenDays(entries,month);
+ const theme=themeFor(month),records=artworkEntries(entries,month),days=writtenDays(entries,month);
+ const hasRecords=entries.some(e=>monthOf(e.entryDate)===month);
  const state:MonthVisualState=!theme?'preparing':days===0?'empty':'recorded';
  return <section className="collection-detail">
   <div className="collection-detail-heading">
    {theme&&<h2 className="collection-artwork-title">{theme.title}</h2>}
-   <p className="collection-meta">{days===0?'아직 남긴 칭찬이 없어요':days+'일의 칭찬'}</p>
+   <p className="collection-meta">{days>0?days+'일의 칭찬':hasRecords?COPY.collection.recordsOnly:'아직 남긴 칭찬이 없어요'}</p>
   </div>
   <div className="collection-detail-stage"><MonthVisual state={state}>
    {snowflakeActive(theme)&&days>0

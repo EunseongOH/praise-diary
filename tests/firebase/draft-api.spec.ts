@@ -10,11 +10,13 @@ import type { DraftSlot, DraftSyncGateway } from '../../src/data/access/contract
 import { ORIGIN, PROJECT, adminAuth, adminDb, api, callApi, client, clock, closeClients, code, device, host, kst, port } from './support';
 
 const HOUR = 3_600_000, NEW = 'new-current' as const, TODAY = '2026-12-10', YESTERDAY = '2026-12-09';
+const JOINED = kst('2026-12-05T10:00:00'), START = '2026-12-01';
 const EPOCHS = { ownerEpoch: 1, contentEpoch: 1 };
 test.beforeEach(async () => {
   const reset = await fetch(`http://${host}:${port}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
   expect(reset.ok).toBe(true);
   clock.now = kst('2026-12-10T12:00:00');
+  for (const uid of ['A', 'B']) await account(uid).set({ ...EPOCHS, status: 'active', joinedAt: new Date(JOINED) });
 });
 test.afterEach(closeClients);
 
@@ -23,13 +25,15 @@ const codes = (...calls: Promise<unknown>[]) => Promise.all(calls.map(code));
 const user = (uid = 'A') => adminDb.collection('users').doc(uid);
 const stored = async (path: string, uid = 'A') => (await user(uid).collection(path.split('/')[0]!).doc(path.split('/')[1]!).get()).data();
 const counts = async (uid = 'A') => Promise.all(['entries', 'entryIndex'].map(async name => (await user(uid).collection(name).get()).size));
-const deleteAll = (uid = 'A') => adminDb.collection('userLifecycle').doc(uid).set({ ...EPOCHS, contentEpoch: 2, status: 'active' });
+const account = (uid = 'A') => adminDb.collection('userLifecycle').doc(uid);
+const joinedAt = async (uid = 'A') => (await account(uid).get()).data()?.joinedAt?.toMillis();
+const deleteAll = (uid = 'A') => account(uid).update({ contentEpoch: 2 });
 
 /** One device's copy of one draft. */
-async function copy(gateway: DraftSyncGateway, draftId: string, options: { writer?: string; entryDate?: string; edit?: [id: string, revision: number]; begin?: boolean; sessionId?: string; continues?: string; contentEpoch?: number } = {}) {
-  const { writer = 'phone', entryDate = TODAY, edit, continues, contentEpoch = 1 } = options;
+async function copy(gateway: DraftSyncGateway, draftId: string, options: { writer?: string; entryDate?: string; edit?: [id: string, revision: number]; begin?: boolean; sessionId?: string; contentEpoch?: number } = {}) {
+  const { writer = 'phone', entryDate = TODAY, edit, contentEpoch = 1 } = options;
   const epochs = { ownerEpoch: 1, contentEpoch }, slot: DraftSlot = edit ? `edit-${edit[0]}` : NEW;
-  const begin = (date = entryDate) => gateway.beginDraft({ draftId, entryDate: date, ...epochs, ...(continues ? { continuesDraftId: continues } : {}),
+  const begin = (date = entryDate) => gateway.beginDraft({ draftId, entryDate: date, ...epochs,
     ...(edit ? { mode: 'edit', entryId: edit[0], baseRevision: edit[1] } : { mode: 'new' }) });
   const sessionId = options.sessionId ?? (await begin()).sessionId;
   const write = (body: string, seq: number, more: object) => ({
@@ -45,7 +49,7 @@ async function copy(gateway: DraftSyncGateway, draftId: string, options: { write
 
 test('DD-02/06: a synced draft can be restored on another device, and is not a diary', async () => {
   const phone = (await device('A')).gateway, tablet = (await device('A')).gateway;
-  expect(await phone.getAccount()).toEqual({ ...EPOCHS, serverNow: clock.now });
+  expect(await phone.getAccount()).toEqual({ ...EPOCHS, earliestEntryDate: START, serverNow: clock.now });
   const draft = await copy(phone, 'd1');
   expect(await phone.getDraft(NEW, 'd1')).toEqual({ ...EPOCHS, serverNow: clock.now, draft: null, session: { status: 'active' } });
   expect(await draft.put('가상 칭찬', 1, 0, { title: '제목', referencePrompt: '질문' }))
@@ -81,7 +85,7 @@ test('DD-13: after a lost response, retries and newer text both work; a late old
   expect((await gateway.getDraft(NEW)).draft!.body).toBe('더 쓴 글');
 });
 
-test('DD-14: two devices never overwrite each other; a split copy keeps its date but does not take the slot', async () => {
+test('DD-14: two devices never overwrite each other; a split copy can be saved but does not take the slot', async () => {
   const phone = (await device('A')).gateway, tablet = (await device('A')).gateway;
   clock.now = kst('2026-12-10T14:00:00');
   const one = await copy(phone, 'd1', { entryDate: YESTERDAY });
@@ -96,9 +100,7 @@ test('DD-14: two devices never overwrite each other; a split copy keeps its date
   expect((await phone.getDraft(NEW)).draft!.body).toBe('태블릿에서 이어 쓴 글');
 
   clock.now = kst('2026-12-11T00:30:00'); // the chosen date is now two days ago
-  expect(await code(copy(phone, 'fresh', { entryDate: YESTERDAY }))).toBe('date_not_allowed');
-  expect(await code(copy(phone, 'other-date', { entryDate: '2026-12-08', continues: 'd1' }))).toBe('date_not_allowed');
-  const split = await copy(phone, 'd2', { writer: 'phone2', entryDate: YESTERDAY, continues: 'd1' });
+  const split = await copy(phone, 'd2', { writer: 'phone2', entryDate: YESTERDAY });
   expect(await code(split.put('휴대폰에서 이어 쓴 글', 1, 0))).toBe('slot_conflict');
   expect(await split.commit('휴대폰에서 이어 쓴 글', 1, 0)).toMatchObject({ entryId: 'd2', entryDate: YESTERDAY });
   expect((await tablet.getDraft(NEW)).draft!.body).toBe('태블릿에서 이어 쓴 글');
@@ -164,7 +166,7 @@ test('DD-17: saving stores the text on screen, not the autosave, and finishes th
   await draft.put('자동 저장된 글', 1, 0);
   const receipt = await draft.commit('마지막 글자까지 쓴 글', 2, 1, { title: '제목', referencePrompt: '질문' });
   expect(receipt).toEqual({ entryId: 'd1', revision: 1, entryDate: YESTERDAY, createdAt: '2026-12-10T03:00:00.000Z',
-    updatedAt: '2026-12-10T03:00:00.000Z', mutationId: 'phone_commit_2', writerId: 'phone', changeSeq: 2 });
+    updatedAt: '2026-12-10T03:00:00.000Z', mutationId: 'phone_commit_2', writerId: 'phone', changeSeq: 2, artworkClosed: false });
   expect(await repo.listMonth('2026-12')).toEqual([{ id: 'd1', entryDate: YESTERDAY, createdAt: receipt.createdAt, updatedAt: receipt.updatedAt,
     revision: 1, title: '제목', body: '마지막 글자까지 쓴 글', referencePrompt: '질문' }]);
   expect(await repo.listYearIndex(2026)).toMatchObject([{ id: 'd1', entryDate: YESTERDAY, revision: 1, reflectionCount: 0 }]);
@@ -200,7 +202,8 @@ test('DD-15: an edit keeps its date and reflections; it is refused if the diary 
   await edit.put('고치는 중', 1, 0);
   expect([(await gateway.getDraft('edit-two')).draft, (await gateway.getDraft(NEW)).draft]).toEqual([null, null]);
   expect((await gateway.getDraft('edit-one')).draft).toMatchObject({ mode: 'edit', entryId: 'one', baseRevision: 1, entryDate: TODAY });
-  expect(await code(copy(gateway, 'e3', { edit: ['one', 1], entryDate: '2027-01-18' }))).toBe('date_not_allowed');
+  for (const other of ['2027-01-18', YESTERDAY]) expect(await code(copy(gateway, 'e3', { edit: ['one', 1], entryDate: other }))).toBe('date_not_allowed');
+  expect(await code(edit.commit('날짜를 바꾼 글', 2, 1, { entryDate: YESTERDAY }))).toBe('date_not_allowed');
   expect(await edit.commit('고친 글', 2, 1)).toMatchObject({ entryId: 'one', revision: 2, entryDate: TODAY, createdAt: '2026-12-10T03:00:00.000Z' });
   expect(await repo.getEntry('one')).toMatchObject({ body: '고친 글', title: undefined, revision: 2, entryDate: TODAY });
   expect((await repo.listYearIndex(2026)).find(e => e.id === 'one')).toMatchObject({ revision: 2, reflectionCount: 1 });
@@ -221,11 +224,11 @@ test('DD-15: an edit keeps its date and reflections; it is refused if the diary 
   expect(await counts()).toEqual([1, 1]);
 });
 
-test('DD-10/11: a session started before midnight, 03:00 or the new year still saves to its first date', async () => {
+test('DD-10/11: a date stays valid after midnight, a new month or a new year', async () => {
   const { gateway, repo } = await device('A');
   for (const [draftId, start, end, date] of [
     ['midnight', '2026-12-10T23:59:00', '2026-12-11T00:10:00', '2026-12-10'],
-    ['yesterday', '2026-12-14T23:59:00', '2026-12-15T00:10:00', '2026-12-13'], // two days ago when it is saved
+    ['older', '2026-12-14T23:59:00', '2026-12-15T00:10:00', '2026-12-02'],
     ['new-year', '2026-12-31T23:59:00', '2027-01-01T00:10:00', '2026-12-31'],
   ] as const) {
     clock.now = kst(start);
@@ -235,21 +238,146 @@ test('DD-10/11: a session started before midnight, 03:00 or the new year still s
     await draft.put('자정 뒤에도 이어 쓴 글', 2, 1);
     expect(await draft.commit('자정을 넘겨 저장한 글', 3, 2)).toMatchObject({ entryId: draftId, entryDate: date });
   }
-  expect([(await repo.listMonth('2026-12')).map(e => e.id), await repo.listMonth('2027-01')]).toEqual([['new-year', 'yesterday', 'midnight'], []]);
+  expect([(await repo.listMonth('2026-12')).map(e => e.id), await repo.listMonth('2027-01')]).toEqual([['new-year', 'midnight', 'older'], []]);
 
+  // The user's day boundary only suggests a date. The limit is always the real date in Korea.
   await repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } });
-  clock.now = kst('2027-02-05T02:59:00'); // with a 03:00 boundary, "today" is still the 4th
-  const night = await copy(gateway, 'night', { entryDate: '2027-02-03', writer: 'night' });
-  expect(await code(copy(gateway, 'too-early', { entryDate: '2027-02-05' }))).toBe('date_not_allowed');
-  clock.now = kst('2027-02-05T03:01:00');
-  expect(await code(copy(gateway, 'too-late', { entryDate: '2027-02-03' }))).toBe('date_not_allowed');
-  await copy(gateway, 'now-fine', { entryDate: '2027-02-05' });
-  expect(await night.commit('새벽에 쓴 글', 1, 0)).toMatchObject({ entryDate: '2027-02-03' });
+  clock.now = kst('2027-02-04T23:59:59');
+  expect(await code(copy(gateway, 'tomorrow', { entryDate: '2027-02-05' }))).toBe('date_not_allowed');
+  clock.now = kst('2027-02-05T00:00:00');
+  expect(await (await copy(gateway, 'night', { entryDate: '2027-02-05' })).commit('새벽에 쓴 글', 1, 0)).toMatchObject({ entryDate: '2027-02-05' });
+});
+
+test('DATEWIN-01~05/17: a new diary may have any date from the first day of the join month (never before launch) to today in Korea', async () => {
+  for (const [uid, joins, now, earliest, allowed, refused] of [
+    ['w1', '2026-12-15T09:00:00', '2026-12-15T09:00:00', START, [START, '2026-12-15'], ['2026-11-30', '2026-12-16']],
+    ['w2', '2027-01-05T09:00:00', '2027-01-05T09:00:00', '2027-01-01', ['2027-01-01'], ['2026-12-31', '2027-01-06']],
+    ['w3', '2027-03-20T09:00:00', '2027-03-20T09:00:00', '2027-03-01', ['2027-03-01', '2027-03-20'], ['2027-02-28', '2027-03-21']],
+    ['w4', '2026-12-31T23:59:59', '2027-03-08T12:00:00', START, [START, '2027-01-31', '2027-02-28', '2027-03-08'], ['2026-11-30', '2027-03-09']],
+    ['w5', '2027-03-31T12:00:00', '2027-04-01T00:00:00', '2027-03-01', ['2027-03-31', '2027-04-01'], ['2027-04-02']],
+    // 00:00 in Korea is still the day, month and year before in UTC. The device's own clock and time zone are never used.
+    ['w6', '2027-01-01T00:00:00', '2027-01-01T01:00:00', '2027-01-01', ['2027-01-01'], ['2026-12-31']],
+    ['w7', '2026-10-05T12:00:00', '2026-12-01T00:00:00', START, [START], ['2026-11-30', '2026-12-02']],
+    ['w8', '2026-11-30T12:00:00', '2026-11-30T23:59:59', START, [], ['2026-11-30', START]],
+  ] as const) {
+    const { gateway, repo } = await device(uid);
+    clock.now = kst(joins);
+    expect((await gateway.getAccount()).earliestEntryDate, uid).toBe(earliest);
+    if (uid === 'w6') await repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } });
+    clock.now = kst(now);
+    expect((await gateway.getAccount()).earliestEntryDate, uid).toBe(earliest);
+    for (const date of refused) expect(await code(copy(gateway, `${uid}-${date}`, { entryDate: date })), `${uid} ${date}`).toBe('date_not_allowed');
+    for (const date of allowed) {
+      const draft = await copy(gateway, `${uid}-${date}`, { entryDate: date, writer: `${uid}-${date}` });
+      await draft.put('가상 초안', 1, 0);
+      expect(await draft.commit('가상 일기', 2, 1), `${uid} ${date}`).toMatchObject({ entryDate: date });
+    }
+    expect(await counts(uid), uid).toEqual([allowed.length, allowed.length]);
+  }
+});
+
+test('DATEWIN-04/18: the join time is set once by the server, even with two devices at once, and nothing changes it later', async () => {
+  const devices = await Promise.all([1, 2, 3].map(() => device('new')));
+  const at = clock.now = kst('2027-01-31T23:59:59');
+  const first = await Promise.all(devices.map(d => d.gateway.getAccount()));
+  expect(first.map(a => a.earliestEntryDate)).toEqual(Array(3).fill('2027-01-01'));
+  expect((await account('new').get()).data()).toEqual({ ...EPOCHS, status: 'active', joinedAt: expect.anything() });
+  expect(await joinedAt('new')).toBe(at);
+
+  const { gateway } = devices[0]!;
+  clock.now = kst('2027-06-10T12:00:00');
+  const reinstalled = (await device('new')).gateway;
+  expect((await reinstalled.getAccount()).earliestEntryDate).toBe('2027-01-01');
+  const draft = await copy(gateway, 'n1', { entryDate: '2027-01-01' });
+  await draft.put('글', 1, 0);
+  await draft.commit('글', 2, 1);
+  await deleteAll('new');
+  expect(await reinstalled.getAccount()).toMatchObject({ contentEpoch: 2, earliestEntryDate: '2027-01-01' });
+  expect(await joinedAt('new')).toBe(at);
+});
+
+test('DATEWIN-18: devices that join at the same moment, just before and after a new month, all get the same month', async () => {
+  const times = [kst('2027-01-31T23:59:59'), kst('2027-02-01T00:00:00')];
+  let calls = 0;
+  const handle = makeDraftApi({ db: adminDb, verifyIdToken: (t: string) => adminAuth.verifyIdToken(t), allowedOrigins: [ORIGIN], now: () => times[calls++ % 2]! });
+  for (const uid of ['r1', 'r2', 'r3', 'r4', 'r5']) {
+    const devices = await Promise.all([1, 2, 3, 4].map(() => device(uid)));
+    const results = await Promise.all(devices.map(({ auth }) => createDraftGateway({
+      baseUrl: 'https://api.example.test', isCurrentUser: () => true, getIdToken: () => auth.currentUser!.getIdToken(),
+      request: (url, init) => handle(new Request(String(url), { headers: { ...(init!.headers as Record<string, string>), Origin: ORIGIN } })),
+    }).getAccount()));
+    const stored = new Date((await joinedAt(uid))! + 9 * HOUR).toISOString().slice(0, 8) + '01';
+    expect(results.map(r => r.earliestEntryDate), uid).toEqual(Array(4).fill(stored));
+  }
+});
+
+test('an account that was never joined, or lost its join time, gets no guessed date and cannot write a new diary', async () => {
+  // Not joined yet. Nothing here may count as old data and block joining.
+  const { gateway, repo } = await device('late');
+  await gateway.closeDraft(NEW, { draftId: 'c1', reason: 'discard', ...EPOCHS });
+  await repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } });
+  expect(await code(copy(gateway, 'x1'))).toBe('date_not_allowed');
+  expect((await account('late').get()).exists).toBe(false);
+  expect((await gateway.getAccount()).earliestEntryDate).toBe(START);
+
+  // Existing data without a join time: the diary can still be read and edited.
+  const old = await device('A');
+  await (await copy(old.gateway, 'one')).commit('예전 일기', 1, 0);
+  const open = await copy(old.gateway, 'open', { writer: 'w2' });
+  for (const remove of [() => account().update({ joinedAt: null }), () => account().delete()]) {
+    await remove();
+    expect((await old.gateway.getAccount()).earliestEntryDate).toBeNull();
+    expect(await joinedAt()).toBeUndefined();
+    expect(await codes(copy(old.gateway, 'new'), open.put('쓰던 글', 1, 0), open.commit('쓰던 글', 1, 0)))
+      .toEqual(Array(3).fill('date_not_allowed'));
+  }
+  const edit = await copy(old.gateway, 'e1', { edit: ['one', 1], writer: 'w3' });
+  expect(await edit.commit('고친 예전 일기', 1, 0)).toMatchObject({ entryId: 'one', revision: 2, entryDate: TODAY });
+});
+
+test('joining again after closing the account needs a new sign-in, starts a new window and never shows old data', async () => {
+  const { gateway, auth } = await device('A');
+  const draft = await copy(gateway, 'd1');
+  await draft.put('예전 계정의 글', 1, 0);
+  const signedIn = Number((await auth.currentUser!.getIdTokenResult()).claims.auth_time) * 1000;
+  clock.now = kst('2027-05-20T12:00:00');
+  const close = (withdrawnAt: number) => account().update({ status: 'withdrawn', withdrawnAt: new Date(withdrawnAt) });
+
+  await close(signedIn); // this device signed in before the account was closed
+  await user().collection('drafts').doc(NEW).delete();
+  await user().collection('writingSessions').doc('d1').delete();
+  expect(await codes(gateway.getAccount(), draft.put('늦은 글', 2, 1))).toEqual(['epoch_changed', 'epoch_changed']);
+  expect(await joinedAt()).toBe(JOINED);
+
+  await close(signedIn - 1_000); // signed in after the account was closed
+  await user().collection('entries').doc('left').set({ body: '아직 지우지 못한 글' });
+  expect(await code(gateway.getAccount())).toBe('epoch_changed');
+  await user().collection('entries').doc('left').delete();
+  expect(await gateway.getAccount()).toMatchObject({ ownerEpoch: 2, contentEpoch: 2, earliestEntryDate: '2027-05-01' });
+  expect((await account().get()).data()).not.toHaveProperty('withdrawnAt');
+  expect(await joinedAt()).toBe(clock.now);
+  expect(await codes(draft.put('늦은 글', 2, 1), draft.commit('늦은 글', 2, 1), draft.begin())).toEqual(Array(3).fill('epoch_changed'));
+});
+
+test('DATEWIN-19: every save checks the window again, not only the first check of the date', async () => {
+  const { gateway } = await device('A');
+  clock.now = kst('2026-12-11T00:00:00');
+  const early = await copy(gateway, 'early', { entryDate: '2026-12-11' }), old = await copy(gateway, 'old', { entryDate: START, writer: 'w2' });
+  clock.now -= 1; // today is the 10th again
+  expect(await codes(early.put('글', 1, 0), early.commit('글', 1, 0))).toEqual(['date_not_allowed', 'date_not_allowed']);
+  clock.now = kst('2027-02-10T12:00:00');
+  await account().update({ joinedAt: new Date(kst('2027-02-01T00:00:00')) });
+  const fresh = await copy(gateway, 'fresh', { entryDate: '2027-02-01', writer: 'w3' });
+  await user().collection('writingSessions').doc('fresh').update({ entryDate: '2027-01-31' }); // even if a session were wrong
+  expect(await codes(fresh.put('글', 1, 0, { entryDate: '2027-01-31' }), fresh.commit('글', 1, 0, { entryDate: '2027-01-31' })))
+    .toEqual(['date_not_allowed', 'date_not_allowed']);
+  expect(await codes(old.put('글', 1, 0))).toEqual(['expired']);
+  expect(await counts()).toEqual([0, 0]);
 });
 
 test('DD-12: the server refuses forged dates, times, owners and other users\' sessions', async () => {
   const { gateway, auth } = await device('A');
-  for (const date of ['2026-06-10', '2026-12-08', '2026-12-11', '2099-01-01']) {
+  for (const date of ['2026-06-10', '2026-11-30', '2026-12-11', '2099-01-01']) {
     expect(await code(copy(gateway, 'x', { entryDate: date })), date).toBe('date_not_allowed');
   }
   for (const date of ['2026-02-31', '2026-13-01', '20261210', '']) expect(await code(copy(gateway, 'x', { entryDate: date })), date).toBe('invalid');
@@ -265,15 +393,14 @@ test('DD-12: the server refuses forged dates, times, owners and other users\' se
   const b = (await device('B')).gateway;
   expect((await b.getDraft(NEW, 'd1'))).toMatchObject({ draft: null, session: null });
   expect(await code((await copy(b, 'd1', { sessionId: draft.sessionId })).put('B가 쓴 글', 1, 1))).toBe('closed');
-  clock.now = kst('2026-12-12T01:00:00');
-  expect(await code(copy(b, 'b1', { entryDate: YESTERDAY, continues: 'd1' }))).toBe('date_not_allowed');
 
-  clock.now = kst('2026-12-10T12:00:00');
   const token = await auth.currentUser!.getIdToken();
   const call = (body: object) => callApi('https://api.example.test/draft-sessions', { method: 'POST', body: JSON.stringify(body),
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
   const good = { draftId: 'z', mode: 'new', entryDate: TODAY, ...EPOCHS };
-  for (const extra of [{ uid: 'B' }, { ownerId: 'B' }, { serverStartedAt: 0 }, { expiresAt: 9e15 }, { status: 'active' }]) {
+  for (const extra of [{ uid: 'B' }, { ownerId: 'B' }, { serverStartedAt: 0 }, { expiresAt: 9e15 }, { status: 'active' },
+    { joinedAt: 0 }, { createdAt: '2020-01-01' }, { earliestEntryDate: '2020-01-01' }, { continuesDraftId: 'd1' },
+    { artworkExcluded: false }, { artworkClosed: false }, { activeArtworkMonth: '2026-06' }]) {
     expect((await call({ ...good, ...extra })).status, JSON.stringify(extra)).toBe(422);
   }
   for (const bad of [{ draftId: '../B' }, { draftId: '__x__' }, { mode: 'edit' }, { mode: 'edit', entryId: 'a/b', baseRevision: 1 }, { ownerEpoch: -1 }]) {
@@ -292,25 +419,137 @@ test('DD-19: usable one millisecond before 12 hours and refused at 12 hours, eve
   expect(await gateway.getDraft(NEW, 'd1')).toMatchObject({ draft: null, session: { status: 'expired' } });
   expect(await codes(draft.put('늦은 글', 2, 1), draft.begin(), draft.commit('늦은 글', 2, 1))).toEqual(['expired', 'expired', 'expired']);
   expect((await stored('drafts/new-current'))!.body).toBe('곧 만료될 글'); // TTL has not deleted it yet
-  // An expired draft no longer holds the slot, and cannot lend its date.
+  // An expired draft no longer holds the slot. The same date can be used by a new draft.
   clock.now = kst('2026-12-12T01:00:00');
-  expect(await code(copy(gateway, 'd2', { continues: 'd1' }))).toBe('date_not_allowed');
-  await (await copy(gateway, 'd3', { entryDate: '2026-12-12' })).put('새 글', 1, 0);
+  await (await copy(gateway, 'd3')).put('새 글', 1, 0);
   expect((await gateway.getDraft(NEW)).draft!.draftId).toBe('d3');
 });
 
-test('editing every few hours keeps a draft alive, but not past the proposed 48-hour limit', async () => {
-  const { gateway } = await device('A'), draft = await copy(gateway, 'd1'), start = clock.now;
+test('DATEWIN-21: only 12 hours without an edit ends a draft; there is no 48-hour limit for past dates', async () => {
+  const { gateway } = await device('A'), draft = await copy(gateway, 'd1', { entryDate: START }), start = clock.now;
   let version = 0;
-  for (let hours = 0; hours < 48; hours += 11) {
+  for (let hours = 0; hours <= 110; hours += 11) {
     clock.now = start + hours * HOUR;
-    const saved = await draft.put(`${hours}시간째 글`, ++version, version - 1);
-    expect(saved.expiresAt).toBe(Math.min(clock.now + 12 * HOUR, start + 48 * HOUR));
+    expect((await draft.put(`${hours}시간째 글`, ++version, version - 1)).expiresAt).toBe(clock.now + 12 * HOUR);
   }
-  const split = await copy(gateway, 'd2', { continues: 'd1', writer: 'split' }); // a split copy gets no extra time
-  clock.now = start + 48 * HOUR;
-  expect(await code(draft.commit('너무 늦은 글', 9, version))).toBe('expired');
-  expect(await code(split.commit('너무 늦은 글', 1, 0))).toBe('expired');
+  clock.now += 12 * HOUR - 1;
+  expect(await draft.commit('닷새 뒤에 저장한 글', 99, version)).toMatchObject({ entryDate: START });
+  const idle = await copy(gateway, 'd2', { entryDate: START, writer: 'w2' });
+  await idle.put('그대로 둔 글', 1, 0);
+  clock.now += 12 * HOUR;
+  expect(await codes(idle.put('늦은 글', 2, 1), idle.commit('늦은 글', 2, 1))).toEqual(['expired', 'expired']);
+});
+
+/** Saves one new diary and returns its receipt. */
+async function saveNew(gateway: DraftSyncGateway, id: string, entryDate: string, body: string) {
+  return (await copy(gateway, id, { entryDate, writer: `w-${id}` })).commit(body, 1, 0);
+}
+async function saveEdit(gateway: DraftSyncGateway, id: string, entryDate: string, body: string, revision: number, more = {}) {
+  return (await copy(gateway, `edit-${id}-${revision}`, { entryDate, edit: [id, revision], writer: `e-${id}-${revision}` })).commit(body, 1, 0, more);
+}
+/** What the server stored about the artwork, in the diary and in its index. */
+const artworkOf = async (id: string) => {
+  const { artworkExcluded, artworkBody } = (await stored(`entries/${id}`))!;
+  expect((await stored(`entryIndex/${id}`))!.artworkExcluded).toBe(artworkExcluded);
+  return [artworkExcluded, artworkBody];
+};
+
+test('FREEZE-06/07: a diary saved after its month closed is only a record; this month, including its past dates, still counts', async () => {
+  const { gateway, repo } = await device('A');
+  clock.now = kst('2026-12-20T12:00:00');
+  expect((await saveNew(gateway, 'in-time', '2026-12-18', '12월에 쓴 글')).artworkClosed).toBe(false);
+  clock.now = kst('2027-01-08T12:00:00');
+  const late = await saveNew(gateway, 'late', '2026-12-27', '1월에 쓴 12월 글');
+  expect(late).toMatchObject({ entryId: 'late', entryDate: '2026-12-27', artworkClosed: true });
+  expect((await saveNew(gateway, 'january', '2027-01-02', '1월 글')).artworkClosed).toBe(false);
+  expect([await artworkOf('in-time'), await artworkOf('late'), await artworkOf('january')])
+    .toEqual([[undefined, undefined], [true, undefined], [undefined, undefined]]);
+  // Both are in the month's list, and the year index can count records and artwork days separately without any text.
+  expect((await repo.listMonth('2026-12')).map(e => [e.id, e.artworkExcluded])).toEqual([['late', true], ['in-time', undefined]]);
+  expect((await repo.listYearIndex(2026)).map(e => [e.id, e.artworkExcluded])).toEqual([['late', true], ['in-time', undefined]]);
+  expect(await gateway.getCommitStatus('w-late_commit_1')).toEqual(late);
+});
+
+test('FREEZE: a month closes with the user\'s diary day (00:00 or 03:00), by the server clock when the diary is saved', async () => {
+  const { gateway, repo } = await device('A');
+  for (const [id, at, date, closed] of [
+    ['before-0', '2026-12-31T23:59:59', '2026-12-31', false],
+    ['after-0', '2027-01-01T00:00:00', '2026-12-31', true],
+  ] as const) {
+    clock.now = kst(at);
+    expect((await saveNew(gateway, id, date, id)).artworkClosed, id).toBe(closed);
+  }
+  // Started and autosaved before midnight, but saved as a diary after the month closed: the date stays, the artwork is final.
+  clock.now = kst('2027-01-31T23:50:00');
+  const open = await copy(gateway, 'across', { entryDate: '2027-01-31', writer: 'w-across' });
+  await open.put('자정 전에 쓴 글', 1, 0);
+  clock.now = kst('2027-02-01T00:10:00');
+  expect(await open.commit('자정 뒤에 저장한 글', 2, 1)).toMatchObject({ entryDate: '2027-01-31', artworkClosed: true });
+
+  await repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } });
+  for (const [id, at, date, closed] of [
+    ['before-3', '2027-03-01T02:59:59', '2027-02-28', false],
+    ['next-month', '2027-03-01T02:59:59', '2027-03-01', false], // already allowed, and not a closed month
+    ['after-3', '2027-03-01T03:00:00', '2027-02-28', true],
+  ] as const) {
+    clock.now = kst(at);
+    expect((await saveNew(gateway, id, date, id)).artworkClosed, id).toBe(closed);
+  }
+  // A broken setting never keeps an old month open.
+  await user().collection('preferences').doc('current').update({ boundaryHour: 9_999 });
+  expect((await saveNew(gateway, 'broken-setting', '2027-02-27', '글')).artworkClosed).toBe(true);
+});
+
+test('FREEZE-08: editing a diary after its month closed keeps the text its artwork uses; records show the new text', async () => {
+  const { gateway, repo } = await device('A');
+  await saveNew(gateway, 'one', TODAY, '처음 쓴 글');
+  await saveNew(gateway, 'two', TODAY, '그대로인 글');
+  expect((await saveEdit(gateway, 'one', TODAY, '12월에 고친 글', 1)).artworkClosed).toBe(false);
+  expect(await artworkOf('one')).toEqual([undefined, undefined]); // the month was still open
+
+  clock.now = kst('2027-01-08T12:00:00');
+  expect((await saveEdit(gateway, 'one', TODAY, '1월에 고친 글', 2)).artworkClosed).toBe(true);
+  await saveEdit(gateway, 'one', TODAY, '1월에 또 고친 글', 3);
+  expect(await artworkOf('one')).toEqual([undefined, '12월에 고친 글']);
+  expect(await repo.getEntry('one')).toMatchObject({ body: '1월에 또 고친 글', artworkBody: '12월에 고친 글', revision: 4 });
+  await saveEdit(gateway, 'two', TODAY, '그대로인 글', 1, { title: '제목만 추가' });
+  expect(await artworkOf('two')).toEqual([undefined, undefined]); // the same text is not stored twice
+  // Even if a later boundary change puts the diary day back into December for a while.
+  clock.now = kst('2027-01-01T01:00:00');
+  await repo.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } });
+  await saveEdit(gateway, 'one', TODAY, '경계를 바꾼 뒤 고친 글', 4);
+  expect(await artworkOf('one')).toEqual([undefined, '12월에 고친 글']);
+  await saveEdit(gateway, 'one', TODAY, '12월에 고친 글', 5);
+  expect(await artworkOf('one')).toEqual([undefined, undefined]); // the old text is gone as soon as it is not needed
+
+  clock.now = kst('2027-01-08T12:00:00');
+  await saveNew(gateway, 'late', '2026-12-27', '기록만 남는 글');
+  await saveEdit(gateway, 'late', '2026-12-27', '기록만 남는 글을 고침', 1);
+  expect(await artworkOf('late')).toEqual([true, undefined]);
+});
+
+test('FREEZE-10: deleting a diary also deletes the old text its artwork used; nothing else stores it', async () => {
+  const { gateway, repo } = await device('A');
+  await saveNew(gateway, 'one', TODAY, '마감 때의 비밀 본문');
+  clock.now = kst('2027-01-08T12:00:00');
+  await saveEdit(gateway, 'one', TODAY, '고친 본문', 1);
+  const everything = async () => {
+    const all = await Promise.all((await user().listCollections()).map(c => c.get()));
+    return all.flatMap(c => c.docs).filter(d => JSON.stringify(d.data()).includes('비밀 본문')).map(d => d.ref.path);
+  };
+  expect(await everything()).toEqual(['users/A/entries/one']);
+  expect((await (await device('B')).repo.listMonth('2026-12'))).toEqual([]);
+  expect(await repo.deleteEntry('one', 2)).toBe(true);
+  expect(await everything()).toEqual([]);
+});
+
+test('two devices that save an edit of the same diary at the same moment: exactly one wins', async () => {
+  const { gateway } = await device('A'), other = (await device('A')).gateway;
+  await saveNew(gateway, 'one', TODAY, '원문');
+  const edits = await Promise.all([gateway, other].map((g, i) => copy(g, `race${i}`, { edit: ['one', 1], writer: `race${i}` })));
+  const results = await codes(...edits.map((e, i) => e.commit(`기기 ${i}`, 1, 0)));
+  expect(results.sort()).toEqual(['resolved', 'revision_changed']);
+  expect((await stored('entries/one'))!.revision).toBe(2);
 });
 
 test('DD-21: after "delete all" or account closure, an old device cannot recreate anything', async () => {
@@ -331,7 +570,7 @@ test('DD-21: after "delete all" or account closure, an old device cannot recreat
   expect((await gateway.getDraft(NEW)).draft!.body).toBe('새로 시작한 글');
 
   for (const status of ['purging', 'withdrawn']) {
-    await adminDb.collection('userLifecycle').doc('A').set({ ownerEpoch: 1, contentEpoch: 2, status });
+    await account().update({ status });
     expect(await codes(gateway.getAccount(), gateway.getDraft(NEW), copy(gateway, 'd4', { contentEpoch: 2 }))).toEqual(Array(3).fill('epoch_changed'));
   }
 });

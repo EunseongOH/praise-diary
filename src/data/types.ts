@@ -8,6 +8,10 @@ export type DiaryEntry = {
   body: string;
   referencePrompt?: string; // selected question snapshot, independent from original body
   revision?: number; // increases with every saved edit; missing means 1
+  /** First saved after its month closed: shown in the calendar and lists, but not part of any artwork. */
+  artworkExcluded?: true;
+  /** Edited after its month closed: the text the artwork still uses. Deleted together with the diary. */
+  artworkBody?: string;
 };
 
 export type DiaryReflection = {

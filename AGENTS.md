@@ -96,4 +96,6 @@
 - 신규·수정 초안의 기기+서버 저장은 **에뮬레이터 전용 빌드에서만** 동작한다. 기본 앱은 기기에만 저장한다. 결과와 결정이 필요한 항목은 `docs/qa/dual-draft-results-2026-12-01.md`를 본다.
 - 화면에서는 `src/data/draftSync.ts`만 사용한다. 새 일기는 서버 API의 `commitEntry`로만 저장하며, Rules에서 클라이언트의 일기 생성을 다시 허용하지 않는다.
 - 토스 mTLS 인증과 Secret Manager 절차는 `docs/backend/toss-auth-mtls.md`를 따른다. 인증서·키·`AUTH_UID_PEPPER`는 저장소와 `VITE_` 환경변수에 넣지 않는다. 커밋 전에 `npm run check:secrets`를 실행한다.
+- 새 일기 날짜는 `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`를 따른다. 서버는 `userLifecycle.joinedAt`과 서버 시각으로 검사한다. **`joinedAt`을 바꾸거나, 없는 값을 현재 시각으로 채우지 않는다.** 화면의 '오늘'도 `DiaryBackend.now()`(서버 시각)로 계산한다. 결과는 `docs/qa/entry-date-window-results-2026-12-01.md`를 본다.
+- **마감된 달의 작품은 바꾸지 않는다**(`docs/spec/47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md`). 작품과 작품 일수에는 `artworkEntries()`·`writtenDays()`, 달력·목록·검색에는 전체 기록을 쓴다. 두 값을 같은 변수로 합치지 않는다. 마감 여부는 서버만 정하며, Rules에서 클라이언트의 일기 수정을 다시 허용하지 않는다. 본문을 메모리에 보관하는 새 작품 렌더러는 `clearArtworkCaches()`에도 추가한다.
 - `dist-draft-sync`는 누구나 임의의 이름으로 로그인할 수 있으므로 배포하지 않는다.

@@ -21,9 +21,11 @@ export async function connectEmulatorBackend(onAccountChanged: () => void): Prom
 
   const { user: { uid } } = await signIn(new URLSearchParams(window.location.search).get('emulatorUser') ?? 'A');
   const isCurrentUser = () => auth.currentUser?.uid === uid;
-  const gateway = createDraftGateway({ baseUrl: 'http://127.0.0.1:4180', isCurrentUser, getIdToken: () => auth.currentUser!.getIdToken() });
+  let clockOffset = 0;
+  const gateway = createDraftGateway({ baseUrl: 'http://127.0.0.1:4180', isCurrentUser, getIdToken: () => auth.currentUser!.getIdToken(),
+    onServerTime: serverNow => { clockOffset = serverNow - Date.now(); } });
   const repository = new FirestoreDiaryRepository(db, auth);
-  const { ownerEpoch, contentEpoch } = await gateway.getAccount();
+  const { ownerEpoch, contentEpoch, earliestEntryDate } = await gateway.getAccount();
   const { boundaryHour } = await repository.getPreferences();
   // ponytail: loads every diary, which is fine for a few test diaries. The real app must load one month at a time.
   const entries: EntryRecord[] = [];
@@ -36,7 +38,8 @@ export async function connectEmulatorBackend(onAccountChanged: () => void): Prom
   onAuthStateChanged(auth, () => { if (!isCurrentUser()) onAccountChanged(); });
 
   return {
-    gateway, epochs: { ownerEpoch, contentEpoch }, onAccountChanged, entries, boundaryHour,
+    gateway, epochs: { ownerEpoch, contentEpoch }, earliestEntryDate, now: () => Date.now() + clockOffset,
+    onAccountChanged, entries, boundaryHour,
     async scope() {
       if (!isCurrentUser()) throw Error('draft_identity_changed');
       return `uid:${uid}`;

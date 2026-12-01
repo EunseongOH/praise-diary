@@ -7,6 +7,8 @@ export type DraftGatewayOptions = {
   getIdToken: () => Promise<string>;
   /** False as soon as the signed-in user changes. */
   isCurrentUser: () => boolean;
+  /** Called with the server's time, so a wrong device clock does not choose a wrong date. */
+  onServerTime?: (serverNow: number) => void;
   request?: typeof fetch;
   timeoutMs?: number;
 };
@@ -14,7 +16,7 @@ export type DraftGatewayOptions = {
 const KEEPALIVE_LIMIT_BYTES = 60_000;
 
 /** One gateway per signed-in user: create a new one after every sign-in. The server takes the owner from the token. */
-export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, request = fetch, timeoutMs = 10_000 }: DraftGatewayOptions): DraftSyncGateway {
+export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServerTime, request = fetch, timeoutMs = 10_000 }: DraftGatewayOptions): DraftSyncGateway {
   if (!/^https:\/\/|^http:\/\/127\.0\.0\.1:\d+$/.test(baseUrl)) throw Error('The draft server must use HTTPS.');
   // Checked before and after every wait: a late answer must never reach the next user's screen.
   const assertUser = () => { if (!isCurrentUser()) throw new DraftSyncError('unauthorized'); };
@@ -39,7 +41,11 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, request
       throw error instanceof DraftSyncError ? error : new DraftSyncError('unavailable');
     }
     assertUser();
-    if (response.ok) return data as T;
+    if (response.ok) {
+      const { serverNow } = data as { serverNow?: unknown };
+      if (typeof serverNow === 'number') onServerTime?.(serverNow);
+      return data as T;
+    }
     const { error, commit } = (data ?? {}) as { error?: unknown; commit?: CommitReceipt };
     throw new DraftSyncError(isDraftErrorCode(error) ? error : 'unavailable', commit);
   }

@@ -162,33 +162,32 @@ export function createDrafts({ storage, sync, now = Date.now }: { storage: Draft
 
     let session: { draftId: string; entryDate: string; sessionId: string } | undefined;
     let sessionChain: Promise<unknown> = Promise.resolve();
-    /** Asks the server to check the date, once for each draft and date. One at a time, so an old date cannot win. */
+    /** Asks the server to check the date, once for each draft and date. One at a time, and again if the date changed
+     * while waiting, so the answer for an older date is never used. */
     const ensureSession = (): Promise<string> => {
       const next = sessionChain.catch(() => {}).then(async () => {
-        const d = device.current();
-        if (session?.draftId === d.draftId && session.entryDate === d.entryDate) return session.sessionId;
-        const { sessionId } = await gateway.beginDraft({
-          draftId: d.draftId, entryDate: d.entryDate, ownerEpoch: d.ownerEpoch, contentEpoch: d.contentEpoch,
-          ...(d.continuesDraftId ? { continuesDraftId: d.continuesDraftId } : {}),
-          ...(d.entryId !== undefined ? { mode: 'edit' as const, entryId: d.entryId, baseRevision: d.baseRevision ?? 0 } : { mode: 'new' as const }),
-        });
-        session = { draftId: d.draftId, entryDate: d.entryDate, sessionId };
-        return sessionId;
+        for (;;) {
+          const d = device.current();
+          if (session?.draftId === d.draftId && session.entryDate === d.entryDate) return session.sessionId;
+          const { sessionId } = await gateway.beginDraft({
+            draftId: d.draftId, entryDate: d.entryDate, ownerEpoch: d.ownerEpoch, contentEpoch: d.contentEpoch,
+            ...(d.entryId !== undefined ? { mode: 'edit' as const, entryId: d.entryId, baseRevision: d.baseRevision ?? 0 } : { mode: 'new' as const }),
+          });
+          session = { draftId: d.draftId, entryDate: d.entryDate, sessionId };
+        }
       });
       sessionChain = next;
       return next;
     };
-    /** Sends the newest text. If an older date request reached the server late, the date is checked once more. */
+    /** Sends the newest text. If an older date request reached the server late, the date is checked once more. If that
+     * check refuses the date, the date itself is not allowed. */
     const send = async <T>(work: (d: LocalDraftV2, sessionId: string) => Promise<T>): Promise<T> => {
-      const attempt = async () => {
+      for (let retry = true; ; retry = false) {
         const sessionId = await ensureSession();
-        return work(device.current(), sessionId);
-      };
-      const reused = session !== undefined;
-      try { return await attempt(); } catch (error) {
-        if (!reused || codeOf(error) !== 'date_not_allowed') throw error;
-        session = undefined;
-        return attempt();
+        try { return await work(device.current(), sessionId); } catch (error) {
+          if (!retry || codeOf(error) !== 'date_not_allowed') throw error;
+          session = undefined;
+        }
       }
     };
     const request = (d: LocalDraftV2, sessionId: string, kind: string) => ({
@@ -252,9 +251,8 @@ export function createDrafts({ storage, sync, now = Date.now }: { storage: Draft
           failures++;
           const code = codeOf(error);
           if (code === 'version_conflict') {
-            // Both versions are kept. This one stays on the device, and its date is checked while that is still possible.
+            // Both versions are kept. This one stays on the device until it is saved as a diary.
             split(); stopped = true;
-            void ensureSession().catch(() => {});
           } else if (code === 'expired') split(); // the user kept writing after 12 hours: a new draft, with a new date check
           else if (code === 'invalid' || code === 'date_not_allowed') refusedSeq = seq; // wait for the next edit
           // slot_conflict: another draft is there. Keep this one on the device, and try again in case that draft ends.
@@ -325,7 +323,7 @@ export function createDrafts({ storage, sync, now = Date.now }: { storage: Draft
       update(content: DraftContent) {
         const { entryDate } = device.current();
         device.update(content);
-        if (content.entryDate !== entryDate) void ensureSession().catch(() => {}); // check the new date now, before it becomes too old
+        if (content.entryDate !== entryDate) void ensureSession().catch(() => {});
         schedule();
       },
       /** Best effort when the app is hidden. The server part may not finish. */

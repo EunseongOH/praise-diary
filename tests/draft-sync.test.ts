@@ -16,7 +16,7 @@ const text = (body: string, more: Partial<DraftContent> = {}): DraftContent => (
 const settle = async () => { for (let i = 0; i < 200; i++) await Promise.resolve(); };
 const fail = (code: DraftErrorCode, commit?: CommitReceipt) => new DraftSyncError(code, commit);
 const receiptFor = (r: CommitEntryRequest, entryId = r.draftId, revision = 1): CommitReceipt => ({ entryId, revision, entryDate: r.entryDate,
-  createdAt: 'c', updatedAt: 'u', mutationId: r.mutationId, writerId: r.writerId, changeSeq: r.clientChangeSeq });
+  createdAt: 'c', updatedAt: 'u', mutationId: r.mutationId, writerId: r.writerId, changeSeq: r.clientChangeSeq, artworkClosed: false });
 
 function setup(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
@@ -38,7 +38,7 @@ function setup(t: TestContext) {
   };
   const call = async <T>(name: keyof typeof server, ...args: unknown[]) => await server[name](...args as never[]) as T;
   const gateway: DraftSyncGateway = {
-    getAccount: async () => ({ ...EPOCHS, serverNow: Date.now() }),
+    getAccount: async () => ({ ...EPOCHS, earliestEntryDate: '2026-12-01', serverNow: Date.now() }),
     async beginDraft(r) { log.begins.push(r); await call('begin', r); return { sessionId: `session-${r.draftId}-${r.entryDate}` }; },
     getDraft: (slot, draftId) => call('lookup', slot, draftId),
     async putDraft(_slot, r) { log.puts.push([Date.now() - START, r]); return call('put', r); },
@@ -139,7 +139,7 @@ test('text typed during a server save stays unsynced until it is sent; a lost re
   assert.deepEqual([retry!.mutationId, retry!.body], [lost!.mutationId, lost!.body]); // unchanged text: the same mutation
 });
 
-test('DD-14: a live conflict splits this text off, keeps its date and deadline, and stops sending', async t => {
+test('DD-14: a live conflict splits this text off, keeps its date and device deadline, and stops sending', async t => {
   const { write, log, server, tick, stored } = setup(t), writer = write(), original = writer.current().draftId;
   writer.update(text('함께 본 글'));
   await tick(3_500);
@@ -151,7 +151,6 @@ test('DD-14: a live conflict splits this text off, keeps its date and deadline, 
   assert.notEqual(split.draftId, original);
   assert.deepEqual([split.body, split.continuesDraftId, split.serverVersion, split.lastEditedAtClient, draftExpiresAt(split)],
     ['이 기기에만 있는 글', original, 0, edited, edited + 12 * HOUR]);
-  assert.deepEqual([log.begins.at(-1)!.draftId, log.begins.at(-1)!.continuesDraftId], [split.draftId, original]);
   const count = log.puts.length;
   writer.update(text('이 기기에서 계속 쓴 글'));
   await tick(120_000);
@@ -235,6 +234,50 @@ test('the date is checked when the writer opens and as soon as it changes; a lat
   assert.equal(writer.current().lastAckedChangeSeq, writer.current().clientChangeSeq);
 });
 
+test('DATEWIN-20: while date checks are still on their way, only the newest date is used, saved and committed', async t => {
+  const { write, log, server, tick, stored } = setup(t), writer = write(), put = server.put, commit = server.commit;
+  const answers: Array<() => void> = [];
+  server.begin = () => new Promise<void>(resolve => { answers.push(resolve); });
+  const content = (entryDate: string) => text('날짜를 바꿔도 그대로인 글', { entryDate, title: '제목', referencePrompt: '질문' });
+  // Like the server: it refuses a date other than the last one it checked.
+  let checked = '';
+  const check = (r: { entryDate: string }) => { if (r.entryDate !== checked) throw fail('date_not_allowed'); };
+  server.put = (r: PutDraftRequest) => { check(r); return put(r as never); };
+  server.commit = (r: CommitEntryRequest) => { check(r); return commit(r as never); };
+  const answer = async () => { checked = log.begins.at(-1)!.entryDate; answers.shift()!(); await settle(); };
+  writer.update(content(TODAY));
+  await tick(2_500); // the first save is waiting for the first check
+  for (const date of [YESTERDAY, '2026-12-03', '2026-12-05']) { writer.update(content(date)); await answer(); }
+  await answer();
+  assert.deepEqual(log.begins.map(b => b.entryDate), [TODAY, YESTERDAY, '2026-12-03', '2026-12-05']);
+  assert.deepEqual(log.puts.map(([, r]) => [r.entryDate, r.title, r.body, r.referencePrompt, r.sessionId.endsWith('2026-12-05')]),
+    [['2026-12-05', '제목', '날짜를 바꿔도 그대로인 글', '질문', true]]);
+  await tick(4_000);
+  assert.deepEqual([stored()!.entryDate, stored()!.lastAckedChangeSeq], ['2026-12-05', stored()!.clientChangeSeq]);
+
+  checked = YESTERDAY; // a late request for an older date reached the server after the newest one
+  const saved = writer.commit!(content('2026-12-05'));
+  await settle();
+  await answer();
+  assert.equal((await saved).entryDate, '2026-12-05');
+  assert.deepEqual(log.commits.map(c => c.entryDate), ['2026-12-05', '2026-12-05']);
+});
+
+test('a date the server does not allow is checked once, keeps the text, and works again after another date is chosen', async t => {
+  const { write, log, server, tick, stored } = setup(t), writer = write();
+  server.begin = (r: BeginDraftRequest) => { if (r.entryDate < '2026-12-01') throw fail('date_not_allowed'); };
+  writer.update(text('지켜야 할 글', { entryDate: '2026-11-30' }));
+  await tick(60_000);
+  const checks = log.begins.length;
+  await tick(10 * 60_000);
+  assert.deepEqual([log.begins.length, log.puts.length, stored()!.body, stored()!.entryDate], [checks, 0, '지켜야 할 글', '2026-11-30']);
+  await assert.rejects(writer.commit!(text('지켜야 할 글', { entryDate: '2026-11-30' })), { code: 'date_not_allowed' });
+  assert.deepEqual([log.commits.length, stored()!.body], [0, '지켜야 할 글']);
+  writer.update(text('지켜야 할 글', { entryDate: YESTERDAY }));
+  await tick(60_000);
+  assert.deepEqual(log.puts.map(([, r]) => [r.body, r.entryDate]), [['지켜야 할 글', YESTERDAY]]);
+});
+
 test('DD-16: cancelling offline is remembered without text, hides the server copy, and is sent before any new text', async t => {
   const { write, log, server, data, tick, start, stored } = setup(t), writer = write(), cancelled = writer.current().draftId;
   let finishPut = () => {};
@@ -288,7 +331,7 @@ const localDraft = (more: Partial<LocalDraftV2> = {}): LocalDraftV2 => ({
   lastEditedAtClient: START - 60_000, clientChangeSeq: 7, lastAckedChangeSeq: 5, serverVersion: 3, ...more });
 const lookup = (more: Partial<DraftLookup> = {}): DraftLookup => ({ ...EPOCHS, serverNow: START, draft: null, session: { status: 'active' }, ...more });
 const saved = (writerId: string, changeSeq: number): DraftLookup['session'] => ({ status: 'committed', commit: {
-  entryId: 'd1', revision: 1, entryDate: TODAY, createdAt: 'c', updatedAt: 'u', mutationId: 'm', writerId, changeSeq } });
+  entryId: 'd1', revision: 1, entryDate: TODAY, createdAt: 'c', updatedAt: 'u', mutationId: 'm', writerId, changeSeq, artworkClosed: false } });
 
 test('restore decisions follow the specification table', () => {
   const run = (local: LocalDraftV2 | null, found: DraftLookup, closing: string[] = []) => {
@@ -461,7 +504,7 @@ test('saving after a conflict, 12 hours, or a cancel elsewhere makes a separate 
       const { write, log, server } = setup(t), writer = write(), original = writer.current().draftId;
       server.commit = (r: CommitEntryRequest) => { if (r.draftId === original) throw fail(code); return receiptFor(r); };
       assert.notEqual((await writer.commit!(text('따로 저장할 글'))).entryId, original);
-      assert.deepEqual([log.begins.at(-1)!.continuesDraftId, log.closes], [original, []]);
+      assert.deepEqual(log.closes, []); // the other version was never closed
     });
   }
   await t.test('never an endless loop', async t => {

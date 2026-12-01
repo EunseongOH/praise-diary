@@ -51,6 +51,11 @@ async function prefetchSnowflakePreview(reducedMotion: boolean): Promise<void> {
   await requestState(toEngine(DECEMBER_PREVIEW_ENTRIES), reducedMotion);
 }
 
+/** After a diary is deleted. Every renderer that keeps diary text in memory must be cleared here. */
+export async function clearArtworkCaches(): Promise<void> {
+  if (SNOWFLAKE_ARTWORK) (await import('./snowflake/snapshots')).clearSnapshots();
+}
+
 const artworkRegistry: Readonly<Record<string, ArtworkRegistration>> = Object.freeze({
   '2026-12/snowflake-v1': {
     id: '2026-12/snowflake-v1',

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { COPY } from '../content/copy';
 import { formatDay, formatMonth } from '../lib/date';
 import type { DiaryEntry, MonthTheme } from '../data/types';
 import { Icon } from './icons';
@@ -12,12 +13,14 @@ export function MonthVisual({state,children}:{state:MonthVisualState;children?:R
   {state==='locked'?<Icon name="lock" size="navigation"/>:state==='empty'?<span className="month-empty-mark" aria-hidden="true"/>:children}
  </div>;
 }
-export function MonthTile({ month, theme, writtenDays, entries, entriesData = [], letterSource = '', reducedMotion, onClick, locked }: {
+export function MonthTile({ month, theme, writtenDays, entries, entriesData = [], letterSource = '', reducedMotion, onClick, locked, hasRecords }: {
   month: string; theme?: MonthTheme; writtenDays: number; entries: number; entriesData?: DiaryEntry[]; letterSource?: string;
   reducedMotion: boolean; onClick: () => void; locked?: boolean;
+  /** The month has records, even if none of them is in its artwork. */
+  hasRecords: boolean;
 }) {
  const state:MonthVisualState=locked?'locked':!theme?'preparing':writtenDays===0?'empty':'recorded';
- const name=locked?'아직 공개되지 않았어요':state==='empty'?'아직 남긴 칭찬이 없어요':theme?.title??'작품 준비 중';
+ const name=locked?'아직 공개되지 않았어요':state==='empty'?(hasRecords?COPY.collection.recordsOnly:'아직 남긴 칭찬이 없어요'):theme?.title??'작품 준비 중';
  const meta=locked?'':state==='empty'?theme?.title??'':writtenDays+'일의 칭찬';
  return <button type="button" data-month={month} className="month-tile" data-state={state} onClick={onClick}>
   <div className="month-tile__art"><MonthVisual state={state}>

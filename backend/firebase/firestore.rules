@@ -3,9 +3,10 @@
 // ONLY after the server-to-server mTLS authentication-code exchange.
 //
 // Every entry and its text-free entryIndex document change in one transaction.
-// Only the server (backend/drafts/draft-api.mjs) creates diaries. Rules cannot check that
-// a date was really chosen as today or yesterday, or that "delete all" did not happen since.
-// Known limit: updatedAt of a direct edit comes from the client.
+// Only the server (backend/drafts/draft-api.mjs) creates and edits diaries. It checks the date against
+// the month the user joined and today's date in Korea, and that "delete all" did not happen since.
+// It also decides what a closed month's artwork uses, so a client must not change a diary directly.
+// userLifecycle holds the join time: clients can neither read nor write it.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -21,9 +22,6 @@ service cloud.firestore {
       return data.keys().hasAll(required) && data.keys().hasOnly(required.concat(optional));
     }
     function text(value, max) { return value is string && value.size() > 0 && value.size() <= max; }
-    function optionalText(data, key, max) {
-      return !(key in data) || (data[key] is string && data[key].size() <= max);
-    }
     function realDate(value) {
       return value is string && value.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$')
         && timestamp.date(int(value[0:4]), int(value[5:7]), int(value[8:10])) is timestamp;
@@ -33,28 +31,6 @@ service cloud.firestore {
     }
     function nextRevision() { return request.resource.data.revision == resource.data.revision + 1; }
 
-    function validEntry(uid, data) {
-      return shape(data, ['ownerId', 'entryDate', 'body', 'createdAt', 'updatedAt', 'revision'], ['title', 'referencePrompt'])
-        && data.ownerId == uid && realDate(data.entryDate) && text(data.body, 12000)
-        && text(data.createdAt, 40) && text(data.updatedAt, 40) && data.revision is int
-        && optionalText(data, 'title', 500) && optionalText(data, 'referencePrompt', 500);
-    }
-    function validIndex(uid, data) {
-      return shape(data, ['ownerId', 'entryDate', 'createdAt', 'updatedAt', 'revision', 'reflectionCount'], [])
-        && data.ownerId == uid && data.reflectionCount is int && data.reflectionCount >= 0;
-    }
-    function sameMeta(entry, index) {
-      return entry.entryDate == index.entryDate && entry.createdAt == index.createdAt
-        && entry.updatedAt == index.updatedAt && entry.revision == index.revision;
-    }
-    function indexMatches(uid, id) {
-      return existsAfter(userDoc(uid, 'entryIndex', id))
-        && sameMeta(request.resource.data, getAfter(userDoc(uid, 'entryIndex', id)).data);
-    }
-    function entryMatches(uid, id) {
-      return existsAfter(userDoc(uid, 'entries', id))
-        && sameMeta(getAfter(userDoc(uid, 'entries', id)).data, request.resource.data);
-    }
     function validReflection(uid, data) {
       return shape(data, ['ownerId', 'entryId', 'body', 'reflectionDate', 'createdAt', 'updatedAt', 'revision'], [])
         && data.ownerId == uid && text(data.entryId, 128) && text(data.body, 12000) && realDate(data.reflectionDate)
@@ -80,20 +56,17 @@ service cloud.firestore {
     match /users/{uid} {
       match /entries/{id} {
         allow get, list: if isOwner(uid);
-        allow update: if isOwner(uid) && validEntry(uid, request.resource.data)
-          && changedOnly(['body', 'title', 'referencePrompt', 'updatedAt', 'revision']) && nextRevision()
-          && indexMatches(uid, id);
         allow delete: if isOwner(uid) && !existsAfter(userDoc(uid, 'entryIndex', id));
       }
 
       match /entryIndex/{id} {
         allow get, list: if isOwner(uid);
-        // An entry edit (revision + 1, same count), or one reflection added/removed (count only).
-        allow update: if isOwner(uid) && validIndex(uid, request.resource.data) && entryMatches(uid, id)
-          && ((changedOnly(['updatedAt', 'revision']) && nextRevision())
-            || (changedOnly(['reflectionCount'])
-              && (request.resource.data.reflectionCount == resource.data.reflectionCount + 1
-                || request.resource.data.reflectionCount == resource.data.reflectionCount - 1)));
+        // Only the count, when one reflection is added or removed.
+        allow update: if isOwner(uid) && changedOnly(['reflectionCount'])
+          && existsAfter(userDoc(uid, 'entries', id))
+          && request.resource.data.reflectionCount is int && request.resource.data.reflectionCount >= 0
+          && (request.resource.data.reflectionCount == resource.data.reflectionCount + 1
+            || request.resource.data.reflectionCount == resource.data.reflectionCount - 1);
         allow delete: if isOwner(uid) && !existsAfter(userDoc(uid, 'entries', id));
       }
 

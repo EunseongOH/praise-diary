@@ -21,6 +21,8 @@ export type EntryIndex = {
   updatedAt: string;
   revision: number;
   reflectionCount: number;
+  /** Count this diary's date as a record, but not as a day of its month's artwork. */
+  artworkExcluded?: true;
 };
 export type CursorPage<T> = { items: T[]; nextCursor: string | null };
 export type PageRequest = { limit: number; cursor?: string | null };
@@ -74,12 +76,12 @@ export type AccountEpochs = { ownerEpoch: number; contentEpoch: number };
 export type CommitReceipt = {
   entryId: string; revision: number; entryDate: string; createdAt: string; updatedAt: string;
   mutationId: string; writerId: string; changeSeq: number;
+  /** Decided by the server: this diary's month had already closed, so this save did not change its artwork. */
+  artworkClosed: boolean;
 };
 /** The server issues a session only after checking the date. It also expires, so it is checked again on every save. */
 export type BeginDraftRequest = AccountEpochs & {
   draftId: string; entryDate: string;
-  /** A copy split off after a conflict keeps the old draft's already checked date and deadline. */
-  continuesDraftId?: string;
 } & ({ mode: 'new' } | { mode: 'edit'; entryId: string; baseRevision: number });
 type DraftWrite = AccountEpochs & DraftContent & {
   draftId: string; sessionId: string; writerId: string; mutationId: string; clientChangeSeq: number;
@@ -100,7 +102,9 @@ export type DraftLookup = AccountEpochs & {
   session: { status: 'active' | 'expired' | 'closed' } | { status: 'committed'; commit: CommitReceipt } | null;
 };
 export interface DraftSyncGateway {
-  getAccount(): Promise<AccountEpochs & { serverNow: number }>;
+  /** The first call after sign-in also records when the user joined. earliestEntryDate is the first date a new diary may
+   * have. null = the join time is unknown, so no new diary can be written. */
+  getAccount(): Promise<AccountEpochs & { earliestEntryDate: string | null; serverNow: number }>;
   beginDraft(request: BeginDraftRequest): Promise<{ sessionId: string }>;
   getDraft(slot: DraftSlot, draftId?: string): Promise<DraftLookup>;
   putDraft(slot: DraftSlot, request: PutDraftRequest): Promise<PutDraftResult>;
@@ -135,6 +139,6 @@ export class DraftSyncError extends Error {
 
 /** No private details in the year index. Metadata only, never body or title. */
 export function makeEntryIndex(entry: EntryRecord, reflectionCount: number): EntryIndex {
-  const { id, entryDate, createdAt, updatedAt, revision } = entry;
-  return { id, entryDate, createdAt, updatedAt, revision, reflectionCount };
+  const { id, entryDate, createdAt, updatedAt, revision, artworkExcluded } = entry;
+  return { id, entryDate, createdAt, updatedAt, revision, reflectionCount, ...(artworkExcluded ? { artworkExcluded } : {}) };
 }

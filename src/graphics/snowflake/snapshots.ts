@@ -15,20 +15,23 @@ export const optsOf = (still: boolean): SnapOpts => ({ still, seed: 'v1' });
 /** the whole-month state (prefix = every entry): k = distinct dates */
 const whole = (E: Entry[]) => { const d = historyDates(E); return { P: E, k: d.length, date: d[d.length - 1] ?? '' }; };
 /** worker request with a main-thread fallback after WORKER_TIMEOUT_MS */
-function viaWorker(P: Entry[], k: number, date: string, o: SnapOpts): Promise<Snap> {
+function viaWorker(s: SnapshotStore, P: Entry[], k: number, date: string, o: SnapOpts): Promise<Snap> {
   return new Promise(resolve => {
     let done = false;
-    const timer = setTimeout(() => { if (!done) { done = true; fallbacks++; resolve(get().get(P, k, date, o)); } }, WORKER_TIMEOUT_MS);
-    void get().request(P, k, date, o).then(s => { if (!done) { done = true; clearTimeout(timer); resolve(s); } });
+    const timer = setTimeout(() => { if (!done) { done = true; fallbacks++; resolve(s.get(P, k, date, o)); } }, WORKER_TIMEOUT_MS);
+    void s.request(P, k, date, o).then(s => { if (!done) { done = true; clearTimeout(timer); resolve(s); } });
   });
 }
 let fallbacks = 0;
 export function peekState(E: Entry[], still: boolean): Snap | undefined { return E.length ? get().peek(E, optsOf(still)) : undefined; }
-export function requestState(E: Entry[], still: boolean): Promise<Snap> { const w = whole(E); return viaWorker(w.P, w.k, w.date, optsOf(still)).then(s => { get().closeWhenIdle(); return s; }); }
+export function requestState(E: Entry[], still: boolean): Promise<Snap> { const w = whole(E), s = get(); return viaWorker(s, w.P, w.k, w.date, optsOf(still)).then(snap => { s.closeWhenIdle(); return snap; }); }
 export function stateNow(E: Entry[], still: boolean): Snap { const w = whole(E); return get().get(w.P, w.k, w.date, optsOf(still)); }
 /** every prefix S(1)…S(n) of a history (completion replay) */
 export function requestHistory(E: Entry[], still: boolean): Promise<Snap[]> {
-  const o = optsOf(still);
-  return Promise.all(stageInputs(E).map(x => viaWorker(x.P, x.k, x.date, o))).then(s => { get().closeWhenIdle(); return s; });
+  const o = optsOf(still), s = get();
+  return Promise.all(stageInputs(E).map(x => viaWorker(s, x.P, x.k, x.date, o))).then(snaps => { s.closeWhenIdle(); return snaps; });
 }
+/** The cache keys and states contain diary text, so a deleted diary must not stay here. Work that is still running keeps
+ * using the old store, so it cannot put that text into the new one. */
+export function clearSnapshots() { store?.closeWhenIdle(); store = null; }
 export const storeStats = () => ({ ...get().stats, timeoutFallbacks: fallbacks });

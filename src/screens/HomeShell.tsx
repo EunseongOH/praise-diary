@@ -1,37 +1,32 @@
+import { CalendarGrid } from '../components/Calendar';
 import { Button, CompactSelect, IconButton, TextAction } from '../components/ui';
 import { Icon } from '../components/icons';
 import { ArtworkSlot } from '../graphics/ArtworkSlot';
 import type { DiaryEntry, MonthId, MonthTheme } from '../data/types';
-import { formatMonth, monthOf } from '../lib/date';
+import { COPY } from '../content/copy';
+import { formatMonth, monthOf, shortDay, type EntryWindow } from '../lib/date';
 
 export type HomeMode = 'art' | 'calendar';
 type HomeProps = {
-  month: MonthId; months: MonthId[]; mode: HomeMode; today: string;
-  theme?: MonthTheme; entries: DiaryEntry[]; reducedMotion: boolean;
+  month: MonthId; months: MonthId[]; mode: HomeMode; today: string; window: EntryWindow;
+  /** Only in the calendar, and only a date of the month on screen. Both write buttons use it. Without it, they use today. */
+  selectedDay?: string; onSelectDay: (day: string | null) => void;
+  /** entries: every record, for the calendar. artwork: only what this month's artwork is made of. */
+  theme?: MonthTheme; entries: DiaryEntry[]; artwork: DiaryEntry[]; reducedMotion: boolean;
   onMonth: (month: MonthId) => void; onMode: (mode: HomeMode) => void;
   onWrite: () => void; onSettings: () => void; onDay: (day: string) => void;
   onMonthEntries: () => void; onAllEntries: () => void; onArt: () => void;
   onIdea: () => void;
 };
 
-/** Calendar layout uses calendar dates, not device timezone or diary-day boundary. */
-export function calendarCells(month: MonthId): Array<string | null> {
-  const first = new Date(`${month}-01T12:00:00Z`);
-  const year = first.getUTCFullYear(), monthIndex = first.getUTCMonth();
-  const length = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
-  const offset = first.getUTCDay();
-  return Array.from({length: Math.ceil((offset + length) / 7) * 7}, (_, i) => {
-    const day = i - offset + 1;
-    return day > 0 && day <= length ? `${month}-${String(day).padStart(2,'0')}` : null;
-  });
-}
-const weekdays = ['일','월','화','수','목','금','토'];
-
 export function HomeShell(p: HomeProps) {
   const current = p.month === monthOf(p.today);
-  const future = p.month > monthOf(p.today);
-  const days = new Set(p.entries.map(e => e.entryDate));
+  // A month opens on its first day in Korea, even if the user's diary day is still in the month before.
+  const future = p.month > monthOf(p.window.latest);
+  const days = new Set(p.entries.map(e => e.entryDate)), artworkDays = new Set(p.artwork.map(e => e.entryDate)).size;
   const monthIndex = p.months.indexOf(p.month);
+  const writeLabel = p.selectedDay ? `${shortDay(p.selectedDay)}의 칭찬 남기기`
+    : !current ? COPY.home.newEntry : days.has(p.today) ? '칭찬 하나 더 남기기' : '칭찬 하나 남기기';
   const move = (delta: number) => {
     const next = p.months[monthIndex + delta];
     if (next) p.onMonth(next);
@@ -59,18 +54,23 @@ export function HomeShell(p: HomeProps) {
       {p.theme && <h1 className="home-artwork-title">{p.theme.title}</h1>}
       <div className="home-artwork-stage">
         {p.theme ? <button className="illustration-stage__view" type="button" onClick={p.onArt} aria-label="월간 작품 보기">
-          <ArtworkSlot theme={p.theme} writtenDays={days.size} letterCount={p.entries.length} entries={p.entries} reducedMotion={p.reducedMotion} letterSource={p.entries.map(e => e.body).join(' ')}/>
-        </button> : <ArtworkSlot writtenDays={days.size} letterCount={p.entries.length} entries={p.entries}/>}
+          <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}/>
+        </button> : <ArtworkSlot writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork}/>}
       </div>
-      <p className="home-artwork-count">{days.size}일의 칭찬</p>
+      <p className="home-artwork-count">{artworkDays}일의 칭찬</p>
       {current && days.size === 0 && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
     </> : <div className="home-calendar-area">
-      <div className="home-calendar-grid" aria-label={`${formatMonth(p.month)} 기록 달력`}>
-        {weekdays.map(d => <span className="home-weekday" key={d}>{d}</span>)}
-        {calendarCells(p.month).map((day,i) => day ? <button type="button" key={day} className={`home-calendar-day ${days.has(day) ? 'has-entry' : ''}`} disabled={!days.has(day)} aria-label={`${day}${days.has(day) ? ' 기록 보기' : ' 기록 없음'}`} aria-current={day === p.today ? 'date' : undefined} onClick={() => p.onDay(day)}><span className="home-calendar-day__mark" aria-hidden="true">{Number(day.slice(-2))}</span></button> : <span key={`blank-${i}`} aria-hidden="true"/>)}
-      </div>
+      <CalendarGrid month={p.month} label={`${formatMonth(p.month)} 기록 달력`} today={p.today} selected={p.selectedDay} window={p.window}
+        entryDays={days} onSelect={day => p.onSelectDay(day === p.selectedDay ? null : day)} onView={p.onDay}/>
     </div>}
-    {!future && <Button className="ui-button--full" onClick={current ? p.onWrite : p.onMonthEntries}>{current ? (days.has(p.today) ? '칭찬 하나 더 남기기' : '칭찬 하나 남기기') : '이달의 칭찬 보기'}</Button>}
-    <div className="home-all-entries"><TextAction onClick={p.onAllEntries}>내가 남긴 칭찬 보기</TextAction></div>
+    {!future && (p.mode === 'calendar' ? <>
+      <Button className="ui-button--full" onClick={p.onWrite}>{writeLabel}</Button>
+      {/* Below, so that selecting a date never moves the write button. */}
+      {p.selectedDay && days.has(p.selectedDay) && <Button variant="secondary" className="ui-button--full" onClick={() => p.onDay(p.selectedDay!)}>이날의 칭찬 보기</Button>}
+    </> : <Button className="ui-button--full" onClick={current ? p.onWrite : p.onMonthEntries}>{current ? writeLabel : COPY.collection.monthEntries}</Button>)}
+    <div className="home-all-entries">
+      {p.mode === 'calendar' && !future && !current && <TextAction onClick={p.onMonthEntries}>{COPY.collection.monthEntries}</TextAction>}
+      <TextAction onClick={p.onAllEntries}>내가 남긴 칭찬 보기</TextAction>
+    </div>
   </section>;
 }
