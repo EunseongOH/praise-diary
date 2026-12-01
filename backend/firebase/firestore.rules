@@ -3,9 +3,9 @@
 // ONLY after the server-to-server mTLS authentication-code exchange.
 //
 // Every entry and its text-free entryIndex document change in one transaction.
-// Known limits (need a trusted server if they must be enforced): createdAt/updatedAt
-// come from the client, and there is no lower bound on entryDate because the
-// late-sync grace period is undecided. Future dates (KST) are rejected.
+// Only the server (backend/drafts/draft-api.mjs) creates diaries. Rules cannot check that
+// a date was really chosen as today or yesterday, or that "delete all" did not happen since.
+// Known limit: updatedAt of a direct edit comes from the client.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -27,9 +27,6 @@ service cloud.firestore {
     function realDate(value) {
       return value is string && value.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$')
         && timestamp.date(int(value[0:4]), int(value[5:7]), int(value[8:10])) is timestamp;
-    }
-    function notFutureInKorea(value) {
-      return timestamp.date(int(value[0:4]), int(value[5:7]), int(value[8:10])) <= request.time + duration.value(9, 'h');
     }
     function changedOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
@@ -77,13 +74,12 @@ service cloud.firestore {
         && data.revision is int;
     }
 
-    // users/{uid} itself, monthlySnapshots and every other path stay closed by default.
+    // Closed by default, also to the owner: users/{uid} itself, drafts, writingSessions, operations,
+    // monthlySnapshots, userLifecycle and every other path. Drafts are read only through the server,
+    // which also checks their 12-hour limit and the account's epochs.
     match /users/{uid} {
       match /entries/{id} {
         allow get, list: if isOwner(uid);
-        allow create: if isOwner(uid) && validEntry(uid, request.resource.data)
-          && request.resource.data.revision == 1 && notFutureInKorea(request.resource.data.entryDate)
-          && indexMatches(uid, id);
         allow update: if isOwner(uid) && validEntry(uid, request.resource.data)
           && changedOnly(['body', 'title', 'referencePrompt', 'updatedAt', 'revision']) && nextRevision()
           && indexMatches(uid, id);
@@ -92,8 +88,6 @@ service cloud.firestore {
 
       match /entryIndex/{id} {
         allow get, list: if isOwner(uid);
-        allow create: if isOwner(uid) && validIndex(uid, request.resource.data)
-          && request.resource.data.reflectionCount == 0 && entryMatches(uid, id);
         // An entry edit (revision + 1, same count), or one reflection added/removed (count only).
         allow update: if isOwner(uid) && validIndex(uid, request.resource.data) && entryMatches(uid, id)
           && ((changedOnly(['updatedAt', 'revision']) && nextRevision())

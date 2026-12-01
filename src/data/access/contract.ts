@@ -1,3 +1,4 @@
+import type { DraftContent, DraftSlot } from '../draftRecovery.ts';
 import type { DiaryEntry, DiaryReflection, MonthId } from '../types.ts';
 
 /** Data contracts are Firebase/Supabase independent. All IDs are stable across migrations.
@@ -63,6 +64,72 @@ export class DiaryAccessError extends Error {
     super(message);
     this.code = code;
     this.name = 'DiaryAccessError';
+  }
+}
+
+/** Server copies of unfinished drafts, and the only way to save a new diary. Provider independent.
+ * A draft saved on the server is NOT a diary: only a CommitReceipt means the diary was saved.
+ */
+export type AccountEpochs = { ownerEpoch: number; contentEpoch: number };
+export type CommitReceipt = {
+  entryId: string; revision: number; entryDate: string; createdAt: string; updatedAt: string;
+  mutationId: string; writerId: string; changeSeq: number;
+};
+/** The server issues a session only after checking the date. It also expires, so it is checked again on every save. */
+export type BeginDraftRequest = AccountEpochs & {
+  draftId: string; entryDate: string;
+  /** A copy split off after a conflict keeps the old draft's already checked date and deadline. */
+  continuesDraftId?: string;
+} & ({ mode: 'new' } | { mode: 'edit'; entryId: string; baseRevision: number });
+type DraftWrite = AccountEpochs & DraftContent & {
+  draftId: string; sessionId: string; writerId: string; mutationId: string; clientChangeSeq: number;
+};
+export type PutDraftRequest = DraftWrite & { expectedServerVersion: number };
+export type CommitEntryRequest = DraftWrite & { knownServerVersion: number };
+/** Times are server times in milliseconds. */
+export type PutDraftResult = { serverVersion: number; ackedChangeSeq: number; expiresAt: number; serverNow: number };
+export type ServerDraft = DraftContent & {
+  draftId: string; sessionId: string; mode: 'new' | 'edit'; entryId?: string; baseRevision?: number;
+  serverVersion: number; lastWriterId: string; lastChangeSeq: number;
+  startedAt: number; acceptedEditAt: number; expiresAt: number;
+};
+export type DraftLookup = AccountEpochs & {
+  serverNow: number;
+  draft: ServerDraft | null;
+  /** The state of the draftId that was asked about. null = the server has never seen it. */
+  session: { status: 'active' | 'expired' | 'closed' } | { status: 'committed'; commit: CommitReceipt } | null;
+};
+export interface DraftSyncGateway {
+  getAccount(): Promise<AccountEpochs & { serverNow: number }>;
+  beginDraft(request: BeginDraftRequest): Promise<{ sessionId: string }>;
+  getDraft(slot: DraftSlot, draftId?: string): Promise<DraftLookup>;
+  putDraft(slot: DraftSlot, request: PutDraftRequest): Promise<PutDraftResult>;
+  closeDraft(slot: DraftSlot, request: AccountEpochs & { draftId: string; reason: 'discard' | 'replace' }): Promise<void>;
+  commitEntry(request: CommitEntryRequest): Promise<CommitReceipt>;
+  getCommitStatus(mutationId: string): Promise<CommitReceipt | null>;
+}
+const DRAFT_ERRORS = [
+  'unauthorized', 'rate_limited', 'invalid', 'date_not_allowed', 'conflict',
+  /** Another device saved a newer version of this draft, or a different draft in this slot. Keep both. */
+  'version_conflict', 'slot_conflict',
+  /** The saved diary being edited changed, or was deleted. */
+  'revision_changed', 'entry_missing',
+  /** This draft can never be written again. epoch_changed: all diaries were deleted or the account was closed. */
+  'closed', 'committed', 'expired', 'epoch_changed',
+  /** No clear answer. The write may or may not have reached the server, so never show it as saved. */
+  'unavailable',
+] as const;
+export type DraftErrorCode = (typeof DRAFT_ERRORS)[number];
+export const isDraftErrorCode = (value: unknown): value is DraftErrorCode => (DRAFT_ERRORS as readonly unknown[]).includes(value);
+export class DraftSyncError extends Error {
+  readonly code: DraftErrorCode;
+  /** Only with 'committed'. */
+  readonly commit?: CommitReceipt;
+  constructor(code: DraftErrorCode, commit?: CommitReceipt) {
+    super(code);
+    this.name = 'DraftSyncError';
+    this.code = code;
+    this.commit = commit;
   }
 }
 

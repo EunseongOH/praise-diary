@@ -1,0 +1,56 @@
+import { DraftSyncError, isDraftErrorCode } from './contract.ts';
+import type { CommitReceipt, DraftSyncGateway } from './contract.ts';
+
+export type DraftGatewayOptions = {
+  baseUrl: string;
+  /** Firebase ID token of the verified user. Never an anonymous key or a user ID chosen by the app. */
+  getIdToken: () => Promise<string>;
+  /** False as soon as the signed-in user changes. */
+  isCurrentUser: () => boolean;
+  request?: typeof fetch;
+  timeoutMs?: number;
+};
+/** Browsers refuse larger keepalive requests. */
+const KEEPALIVE_LIMIT_BYTES = 60_000;
+
+/** One gateway per signed-in user: create a new one after every sign-in. The server takes the owner from the token. */
+export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, request = fetch, timeoutMs = 10_000 }: DraftGatewayOptions): DraftSyncGateway {
+  if (!/^https:\/\/|^http:\/\/127\.0\.0\.1:\d+$/.test(baseUrl)) throw Error('The draft server must use HTTPS.');
+  // Checked before and after every wait: a late answer must never reach the next user's screen.
+  const assertUser = () => { if (!isCurrentUser()) throw new DraftSyncError('unauthorized'); };
+  async function send<T>(method: string, path: string, body?: object): Promise<T> {
+    assertUser();
+    let response: Response, data: unknown;
+    try {
+      const token = await getIdToken();
+      assertUser();
+      const json = body && JSON.stringify(body);
+      response = await request(baseUrl.replace(/\/$/, '') + path, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+        body: json,
+        // Lets a last save continue while the page is closing. It is never guaranteed.
+        keepalive: json !== undefined && new TextEncoder().encode(json).length < KEEPALIVE_LIMIT_BYTES,
+        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+      });
+      data = await response.json();
+    } catch (error) {
+      assertUser();
+      throw error instanceof DraftSyncError ? error : new DraftSyncError('unavailable');
+    }
+    assertUser();
+    if (response.ok) return data as T;
+    const { error, commit } = (data ?? {}) as { error?: unknown; commit?: CommitReceipt };
+    throw new DraftSyncError(isDraftErrorCode(error) ? error : 'unavailable', commit);
+  }
+  const path = (...parts: string[]) => '/' + parts.map(encodeURIComponent).join('/');
+  return {
+    getAccount: () => send('GET', path('account')),
+    beginDraft: body => send('POST', path('draft-sessions'), body),
+    getDraft: (slot, draftId) => send('GET', path('drafts', slot) + (draftId ? `?draftId=${encodeURIComponent(draftId)}` : '')),
+    putDraft: (slot, body) => send('PUT', path('drafts', slot), body),
+    closeDraft: async (slot, body) => { await send('POST', path('drafts', slot, 'close'), body); },
+    commitEntry: body => send('POST', path('entries', 'commit'), body),
+    getCommitStatus: async id => (await send<{ commit: CommitReceipt | null }>('GET', path('entries', 'operations', id))).commit,
+  };
+}
