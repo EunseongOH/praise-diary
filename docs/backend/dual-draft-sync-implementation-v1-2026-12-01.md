@@ -1,5 +1,8 @@
 # 다정록 신규·수정 초안: 기기 + 서버 이중 저장 상세 구현 명세 v1.0
 
+> **새 날짜 구현 계약은 `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`를 우선:** 신규 작성의 오늘/어제 제한과 48시간 이전날짜 허용 상한 폐기. 서버가 확인한 가입월 1일~KST 오늘 사이 자유 날짜 선택, 신규 작성/캘린더 홈 UX 적용. 초안 12시간 정책은 유지. Claude Code 전용 작업 지시는 `docs/prompts/51_Claude_Code_Entry_Date_Window_Calendar_Write_2026-12-01.md`.
+
+
 작성: 2026-12-01. **이 문서는 Claude Code 실행 계약이며 구현 완료 또는 운영 Firebase 배포 승인이 아니다.**
 
 기준: PR #17(에뮬레이터 인증/일기 Repository), PR #18(신규 초안 기기 저장), PR #19(정책·QA 문서). 현재 HEAD/기준 브랜치는 Claude Code가 실행 시 재검증한다.
