@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
+import { createDraftAutosaver, DRAFT_TTL_MS, formatDraftExpiry, isRecoverableDraft, type WritingDraft } from '../data/draftRecovery';
 import { AppBar, BottomNavigation, Button, Dialog, EmptyState, SegmentedChoice, SettingRow, Stack, TextAction, TextInput, Toast, Toggle } from '../components/ui';
 import type { MainTab } from '../components/ui';
 import { DiaryList, type DiaryListVariant } from '../components/content';
@@ -62,6 +63,11 @@ export default function App() {
   // Build-time flag: only true for .ait review bundles; ordinary web reviews are unchanged.
   const nativeNav = import.meta.env.VITE_AIT_NATIVE_NAV === '1';
   const aitReview = import.meta.env.VITE_AIT_REVIEW_BUILD === '1';
+  const draftAutosaver = useRef<ReturnType<typeof createDraftAutosaver> | null>(null);
+  if (!draftAutosaver.current) draftAutosaver.current = createDraftAutosaver(nativeNav);
+  const openingDraftRef = useRef(false);
+  const [draftEditedAt, setDraftEditedAt] = useState(0);
+  const [draftToRestore, setDraftToRestore] = useState<WritingDraft | null>(null);
   const nativeBackRef = useRef<() => void>(() => {});
   const [writerTitle, setWriterTitle] = useState('');
   const [writerBody, setWriterBody] = useState('');
@@ -84,6 +90,32 @@ export default function App() {
   const { today, yesterday } = todayAndYesterday(nowForPreview, state.boundaryHour);
   const todayMonth = monthOf(today);
   const selectedPromptText=promptSelected?.[writerDate===yesterday?'yesterday':'today'] ?? existingPrompt;
+  // Only actual user edits extend the twelve-hour recovery window; opening
+  // the writer, viewing a prompt, or restoring never resets the timestamp.
+  const noteDraftEdit = () => setDraftEditedAt(Date.now());
+  useEffect(() => {
+    if (page.screen !== 'write' || page.editId || !draftEditedAt) return;
+    if (!(writerTitle.trim() || writerBody.trim())) {
+      void draftAutosaver.current?.clear().catch(() => {});
+      return;
+    }
+    draftAutosaver.current?.schedule({
+      version: 1, entryDate: writerDate, title: writerTitle, body: writerBody,
+      referencePrompt: selectedPromptText, lastEditedAt: draftEditedAt,
+    });
+  }, [page.screen, page.editId, writerDate, writerTitle, writerBody, selectedPromptText, draftEditedAt]);
+  useEffect(() => {
+    const flushIfHidden = () => {
+      if (document.visibilityState === 'hidden') void draftAutosaver.current?.flush().catch(() => {});
+    };
+    const flushOnPageHide = () => { void draftAutosaver.current?.flush().catch(() => {}); };
+    document.addEventListener('visibilitychange', flushIfHidden);
+    window.addEventListener('pagehide', flushOnPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', flushIfHidden);
+      window.removeEventListener('pagehide', flushOnPageHide);
+    };
+  }, []);
   const viewMonth = homeMonth ?? todayMonth;
   const isUnlocked = Boolean(state.letterDrawUnlockedAt);
   const currentEntry = page.entryId ? state.entries.find(e => e.id === page.entryId) : undefined;
@@ -159,17 +191,45 @@ export default function App() {
     }
   }, [nativeNav]);
 
-  const startWrite = (edit?: DiaryEntry) => {
-    setWriterDate(edit?.entryDate ?? today);
-    setWriterTitle(edit?.title ?? '');
-    setWriterBody(edit?.body ?? '');
-    setWriterTitleOpen(Boolean(edit?.title));
+  const openWriter = (edit?: DiaryEntry, draft?: WritingDraft) => {
+    setWriterDate(draft?.entryDate ?? edit?.entryDate ?? today);
+    setWriterTitle(draft?.title ?? edit?.title ?? '');
+    setWriterBody(draft?.body ?? edit?.body ?? '');
+    setWriterTitleOpen(Boolean(draft?.title || edit?.title));
     setPromptVisible(false);
     setPromptSelected(null);
-    setExistingPrompt(edit?.referencePrompt);
+    setExistingPrompt(draft?.referencePrompt ?? edit?.referencePrompt);
     setWriterPrompts(pickPrompts());
+    setDraftEditedAt(0);
     setDraftSaved(false);
     navigate({ screen: 'write', editId: edit?.id });
+  };
+  const startWrite = (edit?: DiaryEntry) => {
+    if (edit) { openWriter(edit); return; }
+    if (openingDraftRef.current || draftToRestore) return;
+    openingDraftRef.current = true;
+    void draftAutosaver.current!.read().then(draft => {
+      if (draft) setDraftToRestore(draft);
+      else openWriter();
+    }).catch(() => {
+      // Storage is an auxiliary safety net, never a prerequisite for writing.
+      openWriter();
+    }).finally(() => { openingDraftRef.current = false; });
+  };
+  const resumeDraft = () => {
+    if (!draftToRestore) return;
+    const draft = draftToRestore;
+    setDraftToRestore(null);
+    if (!isRecoverableDraft(draft)) {
+      void draftAutosaver.current?.clear().catch(() => {});
+      setToast('작성하던 내용의 보관 시간이 지났어요.');
+      openWriter();
+    } else openWriter(undefined, draft);
+  };
+  const startNewAfterDraft = () => {
+    setDraftToRestore(null);
+    void draftAutosaver.current?.clear().catch(() => {});
+    openWriter();
   };
   const saveEntry = () => {
     if (!writerBody.trim()) return;
@@ -193,6 +253,7 @@ export default function App() {
     const mode = target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
     const feedback = selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (!persist({ ...state, entries: [...state.entries, next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter })) return;
+    void draftAutosaver.current?.clear().catch(() => {});
     setDraftSaved(true);
     setArtworkPhase(SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'preparing' : 'settled');
     setStack([]);
@@ -228,6 +289,7 @@ export default function App() {
   };
   const confirmLeave = () => {
     setLeaveWriting(false);
+    if (!page.editId) void draftAutosaver.current?.clear().catch(() => {});
     setDraftSaved(true);
     setPage(stack.at(-1) ?? { screen: 'home' });
     setStack(previous => previous.slice(0, -1));
@@ -287,9 +349,9 @@ export default function App() {
         onArt={() => navigate({screen:'graphic',month:viewMonth})}
         onIdea={() => navigate({screen:'idea',month:viewMonth})}/>}
 
-      {page.screen === 'write' && <WriterLayout editing={Boolean(page.editId)} date={writerDate} today={today} yesterday={yesterday} onDate={setWriterDate}
-        title={writerTitle} titleOpen={writerTitleOpen} onTitle={setWriterTitle} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={setWriterBody}
-        prompts={writerPrompts} promptOpen={promptVisible} onPromptOpen={setPromptVisible} selectedText={selectedPromptText} onSelect={setPromptSelected} onClearPrompt={()=>{setPromptSelected(null);setExistingPrompt(undefined)}} onRefreshPrompts={()=>setWriterPrompts(previous=>pickPrompts(previous))} onSave={saveEntry}/>}
+      {page.screen === 'write' && <WriterLayout editing={Boolean(page.editId)} date={writerDate} today={today} yesterday={yesterday} onDate={value=>{setWriterDate(value);noteDraftEdit();}}
+        title={writerTitle} titleOpen={writerTitleOpen} onTitle={value=>{setWriterTitle(value);noteDraftEdit();}} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={value=>{setWriterBody(value);noteDraftEdit();}}
+        prompts={writerPrompts} promptOpen={promptVisible} onPromptOpen={setPromptVisible} selectedText={selectedPromptText} onSelect={value=>{setPromptSelected(value);noteDraftEdit();}} onClearPrompt={()=>{setPromptSelected(null);setExistingPrompt(undefined);noteDraftEdit();}} onRefreshPrompts={()=>setWriterPrompts(previous=>pickPrompts(previous))} onSave={saveEntry}/>}
 
       {page.screen === 'saved' && <div className="space-stack immersive-detail">
         <div className="month-detail-title"><span className="eyebrow">{page.day && formatDay(page.day)}</span><h1 className="page-title">{page.mode === 'complete' && artworkPhase !== 'settled' ? '칭찬을 남겼어요.' : (page.savedText ?? savedMessage(monthTheme,page.mode ?? 'growth'))}</h1></div>
@@ -347,6 +409,9 @@ export default function App() {
     {toast && <Toast message={toast} />}
     {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate)} 덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.`} confirmLabel="삭제하기" danger onConfirm={deleteOne} onCancel={() => setConfirmDelete(null)} />}
     {leaveWriting && <Dialog title="작성을 그만할까요?" description="아직 저장하지 않은 내용이 사라질 수 있어요." confirmLabel="작성 그만하기" danger onConfirm={confirmLeave} onCancel={() => setLeaveWriting(false)} />}
+    {draftToRestore && <Dialog title="작성하던 칭찬이 있어요" description={`작성하던 내용은 ${formatDraftExpiry(draftToRestore.lastEditedAt)}까지 이어 쓸 수 있어요.`}
+      confirmLabel="이어서 작성하기" cancelLabel="새로 작성하기" onConfirm={resumeDraft}
+      onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}
     {deleteAllStage===1 && <Dialog title="모든 칭찬일기를 삭제할까요?" description={COPY.deletion.impact} confirmLabel="계속" danger onConfirm={() => setDeleteAllStage(2)} onCancel={() => setDeleteAllStage(0)} />}
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => {if(!persist({...state,entries:[],reflections:[]}))return;setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');}} onCancel={() => setDeleteAllStage(0)} />}

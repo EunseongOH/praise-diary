@@ -179,20 +179,20 @@ export function SettingRow({ title, detail, onClick }: { title: string; detail?:
   </button>;
 }
 
-export function Dialog({ title, description, children, confirmLabel, confirmDisabled, onConfirm, onCancel, danger = false }: {
-  title: string; description?: string; children?: ReactNode; confirmLabel: string; confirmDisabled?: boolean;
-  onConfirm: () => void; onCancel: () => void; danger?: boolean;
+export function Dialog({ title, description, children, confirmLabel, cancelLabel = '취소', confirmDisabled, onConfirm, onCancel, onDismiss, danger = false }: {
+  title: string; description?: string; children?: ReactNode; confirmLabel: string; cancelLabel?: string; confirmDisabled?: boolean;
+  onConfirm: () => void; onCancel: () => void; onDismiss?: () => void; danger?: boolean;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
-  const cancelRef = useRef(onCancel);
-  cancelRef.current = onCancel;
+  const dismissRef = useRef(onDismiss ?? onCancel);
+  dismissRef.current = onDismiss ?? onCancel;
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const initial = dialogRef.current?.querySelector<HTMLInputElement>('input:not([disabled])')
       ?? dialogRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])');
     initial?.focus();
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); cancelRef.current(); return; }
+      if (event.key === 'Escape') { event.preventDefault(); dismissRef.current(); return; }
       if (event.key !== 'Tab') return;
       const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -205,11 +205,11 @@ export function Dialog({ title, description, children, confirmLabel, confirmDisa
     document.addEventListener('keydown', handleKey);
     return () => { document.removeEventListener('keydown', handleKey); previouslyFocused?.focus(); };
   }, []);
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) (onDismiss ?? onCancel)(); }}>
     <section ref={dialogRef} className="dialog" role="alertdialog" aria-modal="true" aria-label={title}>
       <Stack gap="component">
         <Stack gap="controls"><h2>{title}</h2>{description && <p>{description}</p>}{children}</Stack>
-        <ActionGroup><TextAction onClick={onCancel}>취소</TextAction><Button size="compact" variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</Button></ActionGroup>
+        <ActionGroup><TextAction onClick={onCancel}>{cancelLabel}</TextAction><Button size="compact" variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</Button></ActionGroup>
       </Stack>
     </section>
   </div>;
