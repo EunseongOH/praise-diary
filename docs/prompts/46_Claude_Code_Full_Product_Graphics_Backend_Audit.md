@@ -12,7 +12,7 @@
 
 ### 최우선 안전/브랜치 규칙
 
-1. 시작하자마자 다음 명령으로 로컬 상태 확인: `pwd`, `git status --short`, `git remote -v`, `git branch -avv`, `git log --oneline --graph -25`, `gh pr list --repo EunseongOH/praise-diary --state open`. **아직 커밋되지 않은 사용자 파일이 있다면 반드시 보존**하고 절대 삭제·덮어쓰기·hard-reset/clean/force-push하지 않습니다.
+1. 시작하자마자 **`gh auth status`와 `gh api user --jq .login`로 GitHub CLI 쓰기 계정이 반드시 EunseongOH인지 확인**(여러 계정 중 다른 계정에서 push 금지). 이어서 `pwd`, `git status --short`, `git remote -v`, `git branch -avv`, `git log --oneline --graph -25`, `gh pr list --repo EunseongOH/praise-diary --state open`으로 로컬 상태 확인. **아직 커밋되지 않은 사용자 파일이 있다면 반드시 보존**하고 절대 삭제·덮어쓰기·hard-reset/clean/force-push하지 않습니다.
 2. **기준 기능 코드는 PR #15의 branch `fix/ait-snowflake-motion-full-qa` (커밋 0cf45a1c4afee93026910482fe541c894bae109b)** 입니다. 이 문서가 GitHub에 올라온 새 문서 브랜치는 그 위에 작성되었습니다. 여러 stack PR #7→#8→#9→#10→#11→#12→#13→#14→#15가 있어 **현재 default `main`에 전부 포함된 것으로 착각하지 마세요**. 새 코드 구현 브랜치를 최신 문서 브랜치 기반으로 따서, 설계 문서는 코드 변경과 분리하여 커밋하세요. 다른 작업자 브랜치 변경분 확인.
 3. **`main`·`develop`에 직접 push/merge 금지**. 사용자 승인 없이 Vercel 재배포·실제 앱인토스 프로덕션 출시/검토 요청·유료 DB 프로비저닝·실 사용자 데이터 변경 금지. 테스트는 로컬/CI/.ait 샌드박스 우선.
 4. **절대 공개 GitHub에 실제 일기/UID/토스 인증 응답/서버 private key/원본 폰트 바이너리/비공개 콘솔 URL 기록 금지**. 실사용 환경에서는 원문이 server/log/analytics에 남는지 재검수. CI 스크린샷·동영상은 가상 문장만.
