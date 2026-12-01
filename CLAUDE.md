@@ -7,7 +7,7 @@
 **실행 원문:** `docs/prompts/46_Claude_Code_Full_Product_Graphics_Backend_Audit.md`
 
 진행 전 순서:
-1. `git status --short`, `git branch -avv`, `gh pr list --repo EunseongOH/praise-diary --state open`으로 로컬 변경·stacked PR 확인. `main`은 현재 최신 기능을 모두 포함하지 않는다. **리뷰 기준은 `fix/ait-snowflake-motion-full-qa` (PR #15), 새 문서 브랜치는 그 위**.
+1. `gh auth status`, `gh api user --jq .login`으로 **현재 쓰기 계정이 EunseongOH인지 반드시 확인**. 다른 GitHub 계정이라면 쓰기 전에 올바른 계정으로 전환. `git status --short`, `git branch -avv`, `gh pr list --repo EunseongOH/praise-diary --state open`으로 로컬 변경·stacked PR 확인. `main`은 현재 최신 기능을 모두 포함하지 않는다. **리뷰 기준은 `fix/ait-snowflake-motion-full-qa` (PR #15), 새 문서 브랜치는 그 위**.
 2. **`docs/handoff/43_Product_Decisions_2026-12-01.md`**: 제품 정책/디자인/확정·미정.
 3. **`docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md`**: 모든 화면, 0~15일 입력 글자, 모션, 수정·삭제·스냅샷 검수.
 4. **`docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md`**: Toss 인증 PoC, Firebase/Supabase 중립 Repository, 사용자별 접근, 읽기 비용/복구/삭제.
