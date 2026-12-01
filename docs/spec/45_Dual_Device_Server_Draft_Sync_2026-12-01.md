@@ -44,7 +44,7 @@ Firestore 서버 초안은 **인증된 사용자 전용 개인정보**다. Toss 
 
 제안 필드:
 
-\`\`\`ts
+```ts
 type SyncedDraft = {
   schemaVersion: 2;
   draftId: string;
@@ -65,7 +65,7 @@ type SyncedDraft = {
   referencePrompt?: string;
   serverSessionId?: string;   // entryDate를 서버가 처음 검증한 세션 식별자
 };
-\`\`\`
+```
 
 - 백엔드 최종 문서 크기/본문 길이·제목 길이·필드 타입을 검증하고 schemaVersion을 명시. 임의 raw HTML/스크립트 렌더링 금지.
 - 수정 초안은 원본 entryId 외에 관련된 서버 계정 ownerEpoch, contentEpoch, 원본 revision을 확인한다.
