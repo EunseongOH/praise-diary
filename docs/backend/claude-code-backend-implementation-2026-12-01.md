@@ -59,6 +59,7 @@
 
 | 경로 | 소유자/접근 | 필수 데이터 | 규칙 |
 |---|---|---|---|
+| users/{uid}/drafts/{draftKey} | 본인 Firebase Auth UID + account/contentEpoch 확인. 직접 write 제한 필요 시 인증 서버 API | 신규 1개(new-current), 수정 entryId별 1개(edit-{entryId}); startedAt/lastEditedAt, serverSavedAt/serverExpiresAt, body/title/referencePrompt, syncMutationId/version, sourceRevision?, serverSessionId | 초안 전용 비공개 원문. 서버 쓰기 속도 제한·12h 유효기간·TTL 별도. 정식 entries에 포함 금지. |
 | users/{uid}/entries/{entryId} | 읽기: 본인 / 일반 쓰기: 검증된 repository | body,title,referencePrompt,entryDate,createdAt,updatedAt,revision, status(active|trashed),deletedAt?,purgeAt?,contentEpoch | entryDate 서버 검증. 임의 status·삭제시각 클라이언트 수정 금지. |
 | users/{uid}/entryIndex/{entryId} | 본인 / entries와 동기 | entryDate,createdAt,updatedAt,revision,reflectionCount | **active 일기만 존재**. 본문·제목·질문 없음. |
 | users/{uid}/reflections/{id} | 본인 | entryId,body,reflectionDate,createdAt,updatedAt,revision | 원본이 trashed이면 일반화면·열람 API에서 제외. 복원 시 다시 연결. |
@@ -103,6 +104,7 @@ WritingDraft 추가:
 - title, body, referencePrompt
 - userScope, accountEpoch, contentEpoch (민감한 원본이 계정/삭제 세대 밖으로 유출되지 않도록)
 - serverSessionId?, serverSessionExpiresAt? (날짜 유효성 증명은 서버가 담당)
+- serverSavedAt?, serverExpiresAt?, serverVersion?, syncMutationId?: 서버 초안 이중 저장/재시도·동기화 경합 제어. 클라이언트 시각을 서버 인증의 근거로 사용하지 않는다.
 - 임의 값으로 서버 UID/과거 일기 권한을 결정하지 않는다.
 
 새 메서드 제안:
@@ -115,6 +117,9 @@ WritingDraft 추가:
 - beginWritingSession(entryDate,mode,entryId?): 서버 날짜 검증
 - touchWritingSession(sessionId,latestClientEditReference): 메타데이터만 갱신
 - createEntry(draft,writingSessionId)/updateEntry(expectedRevision)/deleteEntry 등 기존 API와 호환
+- getDraft(draftKey): 인증된 본인의 **유효한** 서버 초안만 조회
+- upsertDraftIfNewer(draftKey, mutationId, expectedVersion, snapshot): 서버 원문 초안 쓰기 제한·경합/만료/epoch 검증
+- closeDraft(draftKey, mutationId, reason): 명시 취소/정식 저장 성공 뒤 서버 초안 종료; 지연 write 재등장 금지
 - clearSession(): 계정 변경 시 캐시/진행 중 로드를 폐기
 
 이 중 삭제·휴지통·세션 경계는 Firestore Rules가 단독으로 충분히 검증하지 못하면 로그인된 사용자 ID token을 검증하는 서버 API로 실행. Admin SDK는 반드시 서버 권한 검증 및 요청 스키마 검증을 다시 수행.
@@ -141,6 +146,19 @@ WritingDraft 추가:
 - Native Storage 계정 식별은 사용자 로그인 검증 후에만 접근. SDK getAnonymousKey는 로컬 namespace를 구분하는 데만 사용 가능, 서버 권한 증명으로 사용 금지.
 - 보관 완료 여부를 사용자에게 확정적으로 표시할 기능은 저장 성공 ACK 검증 후에만. 12시간은 '일반적으로 복원 가능 기간'이지 앱 삭제/기기 분실에 대한 복구 보장이 아님.
 
+### 신규·수정 초안의 서버 이중 저장 [추가 구현 권장; 운영 비용/개인정보 승인 전]
+
+- 최신 정책은 **docs/spec/45_Dual_Device_Server_Draft_Sync_2026-12-01.md**를 우선. PR #18은 아직 **기기 저장 신규 초안만** 구현한 상태이고 신규·수정 서버 저장은 아직 없다.
+- Auth가 증명된 동일 UID에 대해서만 \`users/{uid}/drafts/{draftKey}\` 읽기/쓰기 허용. 신규는 \`new-current\`, 수정은 \`edit-{entryId}\`. 각 키는 sourceRevision/ownerEpoch/contentEpoch를 가진다.
+- 기기 스냅샷은 idle 800ms, 지속 입력 max 4초. 서버는 **첫 입력 후 짧은 idle 때 첫 저장(권장 2~3초)**, 이후 변경이 있을 때만 **약 20~30초 쓰기 제한**. 서버 오류/통신 끊김에서 입력을 멈추거나 작성 완료 상태로 위장하지 않는다.
+- 서버로 보내는 초안의 원문은 정식 \`entries\`가 아니며 달력·도감·작품·인정 일수에 반영되지 않는다. 임시 초안의 원문 필드는 단일 필드 인덱스에서 제외하고 분석/에러 로그로 전송 금지.
+- \`startedAt\`과 \`entryDate\` 최초 선택은 변경 없이 보존, \`lastEditedAt\`은 **실제 입력 변경** 때만 갱신. 서버는 독립 \`serverSavedAt/serverExpiresAt\`과 사용자가 인증된 writingSession을 가지고 불법 소급 저장/만료 조작을 막는다. 서버 네트워크 재시도, 복원, 팝업 열람은 만료 시간을 연장하지 않는다.
+- 복원 트리거는 신규 작성 CTA 또는 **동일 entryId의 수정 CTA**로 엄격하게 제한. 인증 이전에 로컬 원문을 화면에 노출하지 않는다. 기기와 서버가 다르게 진전된 경우 가장 최근 서버 스냅샷으로 로컬의 추가 입력을 무조건 덮어쓰지 않는다.
+- \`syncMutationId\`·serverVersion·콘텐츠 세대로 느리게 도착한 낡은 쓰기, 취소 후 부활, 계정 전환·전체 삭제·탈퇴 후 재등장을 막는다. 정식 글 저장 ACK 뒤에는 해당 신규/수정 초안만 종료하고, 서버 동기화 지연 상태는 안전하게 복구할 수 있어야 한다.
+- 실제 종료 때 실패 가능한 last-second server flush를 보장하지 않는다. 기기 변경 복원은 **마지막으로 서버에 성공적으로 동기화된 내용**까지 가능하다.
+- 유효 12시간 이후엔 서버의 원문 반환·복원 허용을 차단. Firestore TTL은 지연될 수 있고 백업에는 과거 초안이 남을 수 있으므로 개인정보·보관·백업 복원 규칙에 포함.
+- G4의 초안 CRUD/이중저장과 G2의 Rules/인덱스/날짜 세션 검증은 같은 보안 리뷰에 묶는다. 실제 서버 원문 저장 활성화는 사용자 승인 이전에 하지 않는다.
+
 ## 6. 작성 날짜 앵커와 12시간 서버 유예
 
 ### 기본 보장
@@ -151,7 +169,7 @@ WritingDraft 추가:
 
 ### 구현 권장 순서
 1. POST /writing-sessions/start: Firebase ID token 검증. body에는 proposedEntryDate/mode/entryId만; 서버는 entryDate 유효성 확인, 서버 timestamp와 세션 id, nonce 및 epoch 기록. 비밀번호/원문 전달 금지.
-2. POST /writing-sessions/touch: 인증된 같은 owner·epoch·draftSession의 실제 입력 변경 이벤트를 묶어서(빈도 제한) 보고. 서버 clock으로 lastActiveAtServer 갱신. body/제목 원문/분석 내용 보내지 않음.
+2. POST /writing-sessions/touch 또는 인증된 draft upsert: owner·epoch·draftSession의 **실제 변경분**을 빈도 제한하여 서버 수락 시각을 갱신. 이중 저장 승인 시 서버 `drafts`에 body/title/referencePrompt 원문도 함께 저장한다. 앱 분석/진단 로깅에는 원문을 쓰지 않는다. 서버 초안 동기화가 날짜 세션 검증 자체를 대체하지 않음.
 3. POST /entries/create: source의 writingSession 유효성·원래 날짜·epoch 검사, entryId idempotency 검사, Firestore transaction으로 원문+index 저장, 서버 ACK를 반환.
 4. 복원 시 expired 초안(12h)을 UI에서 거부. 저장 직전 서버 유예 규칙도 검사하고, 실패 시 본문을 지우지 않음.
 5. 서버 또는 연결이 일시적으로 죽어 touch가 누락되면 **기기 마지막 수정 시각을 신뢰하는 보안 구멍을 만들지 않는다**. 오프라인 유예 최대치를 별도 승인받은 bounded exception으로 처리하거나, 사용자에게 안전하게 날짜 선택 재확인을 요청. UX에서 몰래 다른 날짜로 바꾸지 않는다.
@@ -230,8 +248,8 @@ WritingDraft 추가:
 
 사용자는 여러 이용자의 원문이 서버 장애로 손실될 때 기기에 보조 사본이 있기를 희망한다. 목적은 데이터 유실 대비이며, 현재 PR #18의 **12시간 미완성 초안 저장**과 다른 기능이다.
 
-- 1차: 서버 정본 + 메모리 캐시 + 기기 새/수정 초안. 이 단계에서 완료기록 상시 복사를 하지 않는다.
-- 2차 로컬 프로토타입: 본인 uid+accountEpoch+contentEpoch에 묶인 버전 있는 읽기 전용 entry snapshot, 저장 확인된 원문만 저장. 암호화 및 키 수명·OS 저장소 보안 요구사항 확인.
+- 1차: 서버 정본 + 메모리 캐시 + **기기 신규/수정 초안과 인증된 서버 초안 동기화**(최종 승인·기기/비용 검증 전). 이 단계에서 완료 기록 상시 기기 복사를 하지 않는다.
+- **[확정 순서] 백엔드 전체 플로우가 실제로 잘 작동한다는 검수를 끝낸 다음에만** 2차 로컬 프로토타입 착수 여부를 다시 결정. 본인 uid+accountEpoch+contentEpoch에 묶인 버전 있는 읽기 전용 entry snapshot, 암호화 및 키 수명·OS 저장소 보안 요구사항 확인.
 - 서버가 살아 있을 때는 최신 수정/삭제가 우선. 기기 사본으로 관리자 백업 복구가 실패한 데이터를 복구하려면 **승인된 사용자 복구 경로**로만 업로드. '기기에서 자동 재업로드' 금지.
 - 계정 전환·전면 삭제·탈퇴 후 반드시 삭제하고, 오프라인 기기에 남은 오래된 사본이 재연결 시 서버/인증을 건너뛰어 노출되지 않도록 인증 전 가림.
 - quota, 원문 데이터 보안, OS 앱 삭제, WebView 업데이트, 사용자별 로그아웃을 실기기에서 검증하기 전 feature flag를 켜지 않는다. 클라이언트에 민감한 원문 영구 복사만 추가하면서 '백업 완성'이라고 주장 금지.
@@ -245,7 +263,7 @@ WritingDraft 추가:
 | G1 | 토스 SDK code→브리지 mTLS→Custom Token 통합, 두 사용자 테스트 | 위조 ID/expired code/Origin/claim/UID 테스트 | 실제 인증 연결은 별도 승인 |
 | G2 | Firestore adapter 계약 확장, entry status/trash/date anchor/security rules | Auth+Firestore emulators, A/B 격리, date/epoch bypass 거부 | 실 DB 배포는 별도 승인 |
 | G3 | 앱 sessionStorage→authenticated Repository 이동 + loading/error/cache/session guard | 앱 A/B 계정 전환, 동일 월 렌더, 저장 실패, old-cache race  | 실 사용자 데이터 금지 |
-| G4 | 신규/수정 초안 각각, 해당 CTA 복원, 12시간, KST expiry, date session | 6개 이상 초안/만료/동일 날짜 다중 일기 E2E, SDK mock + QR | SDK QR 검증 별도 |
+| G4 | 신규/수정 초안 각각 기기 + 인증된 서버 drafts 이중 저장, 해당 CTA 복원, 12시간, KST expiry, date session | 로컬/서버 쓰기율, A/B 권한, 다른 기기 복원, 저장/취소 후 지연 write, 동일 날짜 다중 일기 E2E, SDK mock + QR | 운영 DB 원문 저장·SDK QR 검증 별도 승인 |
 | G5 | 단건 휴지통 + 복원 + 7일 purge + 그래픽 무효화 | 날짜·마음·일수·캐시·expired 경쟁 테스트 | 운영 TTL/Job 별도 승인 |
 | G6 | 전체 기록 삭제 + 탈퇴 + contentEpoch + deletionLedger + 백업 복원 방어 | 중단/재개, 1000+ docs, A/B, 사본 재유입 차단 | 실제 삭제 **절대 승인 전 금지** |
 | G7 | 관리형 백업/PITR 견적, 새 DB 복원 리허설, 모니터, 약관 초안 수정 | 실제 backup schedule/restore 테스트, 부하/비용 보고 | 비용/백업/권한 승인 후 |
