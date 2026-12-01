@@ -7,6 +7,7 @@ export type DiaryEntry = {
   title?: string;
   body: string;
   referencePrompt?: string; // selected question snapshot, independent from original body
+  revision?: number; // increases with every saved edit; missing means 1
 };
 
 export type DiaryReflection = {

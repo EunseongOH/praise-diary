@@ -1,37 +1,96 @@
-/** 12-hour emergency draft recovery: never a substitute for a confirmed diary save.
- * The standalone browser uses a review-only key. Apps-in-Toss uses native Storage,
- * scoped to the current app-local anonymous key for accidental account isolation.
- * This local identifier is NOT authentication and must never authorize server data.
+/** 12-hour emergency draft recovery on this device: never a substitute for a confirmed diary save.
+ * One new-diary draft, plus one edit draft per diary (by entryId, never by date).
+ * No SDK import here, so the logic can be tested in Node. See draftStorage.ts for the real storage.
  */
-import { Storage, User } from '@apps-in-toss/web-framework';
+import { makeId } from '../lib/id.ts';
 
 export const DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
 export const DRAFT_IDLE_MS = 800;
 export const DRAFT_MAX_WAIT_MS = 4_000;
+const CLOCK_TOLERANCE_MS = 5 * 60_000;
+const RETRY_MS = [2_000, 5_000, 15_000, 30_000];
+export const retryDelay = (failures: number) => RETRY_MS[Math.min(Math.max(failures, 1), RETRY_MS.length) - 1]!;
 
-export type WritingDraft = {
-  version: 1;
-  entryDate: string;
-  title: string;
-  body: string;
-  referencePrompt?: string;
-  lastEditedAt: number;
+export type DraftSlot = 'new-current' | `edit-${string}`;
+export type DraftContent = { entryDate: string; title: string; body: string; referencePrompt?: string };
+export type LocalDraftV2 = DraftContent & {
+  schemaVersion: 2;
+  /** New for every writing session. A new diary is saved with this same ID, so one draft can become only one diary. */
+  draftId: string;
+  /** This device's copy of the draft. */
+  writerId: string;
+  mode: 'new' | 'edit';
+  entryId?: string;
+  baseRevision?: number;
+  /** Device clock: for display and local expiry only, never proof of a date or of permission. */
+  startedAtClient: number;
+  lastEditedAtClient: number;
+  clientChangeSeq: number;
+  /** Server state. All zero until a verified account and a server are connected. */
+  lastAckedChangeSeq: number;
+  serverVersion: number;
+  ownerEpoch: number;
+  contentEpoch: number;
 };
 
-const PREFIX = 'dajeongrok:draft:v1:';
-const REVIEW_KEY = PREFIX + 'browser-preview';
+/** The diary being edited. Without one, the draft is for a new diary. */
+export type DraftTarget = { id: string; revision: number };
+export const slotFor = (target?: Pick<DraftTarget, 'id'>): DraftSlot => target ? `edit-${target.id}` : 'new-current';
+export const slotOf = (draft: LocalDraftV2) => slotFor(draft.entryId ? { id: draft.entryId } : undefined);
 
-export function isRecoverableDraft(value: unknown, now = Date.now()): value is WritingDraft {
+export function newDraft(content: DraftContent, target?: DraftTarget): LocalDraftV2 {
+  return {
+    ...content, schemaVersion: 2, draftId: makeId(), writerId: makeId(),
+    ...(target ? { mode: 'edit' as const, entryId: target.id, baseRevision: target.revision } : { mode: 'new' as const }),
+    startedAtClient: 0, lastEditedAtClient: 0, clientChangeSeq: 0,
+    lastAckedChangeSeq: 0, serverVersion: 0, ownerEpoch: 0, contentEpoch: 0,
+  };
+}
+export const sameContent = (a: DraftContent, b: DraftContent) => a.entryDate === b.entryDate &&
+  a.title === b.title && a.body === b.body && a.referencePrompt === b.referencePrompt;
+/** Clearing the whole text is a real edit of an existing diary, but leaves nothing to restore in a new one. */
+export const isWorthRestoring = (d: LocalDraftV2) =>
+  d.mode === 'edit' || Boolean(d.title.trim() || d.body.trim() || d.referencePrompt);
+
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const isId = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const isRecent = (at: unknown, now: number) => typeof at === 'number' && Number.isFinite(at) &&
+  at <= now + CLOCK_TOLERANCE_MS && now < at + DRAFT_TTL_MS;
+const isContent = (d: Partial<DraftContent>) =>
+  typeof d.entryDate === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(d.entryDate) &&
+  typeof d.body === 'string' && d.body.length <= 12000 &&
+  typeof d.title === 'string' && d.title.length <= 500 &&
+  (d.referencePrompt === undefined || (typeof d.referencePrompt === 'string' && d.referencePrompt.length <= 500));
+
+/** Valid, not expired, and stored for exactly this slot: another diary's draft is never returned. */
+export function isRecoverableDraft(value: unknown, slot: DraftSlot, now = Date.now()): value is LocalDraftV2 {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const d = value as Partial<WritingDraft>;
-  return d.version === 1 &&
-    typeof d.entryDate === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(d.entryDate) &&
-    typeof d.body === 'string' && d.body.length <= 12000 &&
-    typeof d.title === 'string' && d.title.length <= 500 &&
-    (d.referencePrompt === undefined || (typeof d.referencePrompt === 'string' && d.referencePrompt.length <= 500)) &&
-    Boolean(d.title.trim() || d.body.trim()) &&
-    typeof d.lastEditedAt === 'number' && Number.isFinite(d.lastEditedAt) &&
-    d.lastEditedAt <= now + 5 * 60_000 && now < d.lastEditedAt + DRAFT_TTL_MS;
+  const d = value as Partial<LocalDraftV2>;
+  return d.schemaVersion === 2 && isId(d.draftId) && isId(d.writerId) && isContent(d) &&
+    (d.mode === 'new'
+      ? slot === 'new-current' && d.entryId === undefined
+      : d.mode === 'edit' && isId(d.entryId) && slot === `edit-${d.entryId}` && isCount(d.baseRevision)) &&
+    typeof d.startedAtClient === 'number' && Number.isFinite(d.startedAtClient) &&
+    isCount(d.clientChangeSeq) && isCount(d.lastAckedChangeSeq) && isCount(d.serverVersion) &&
+    isCount(d.ownerEpoch) && isCount(d.contentEpoch) && isRecent(d.lastEditedAtClient, now);
+}
+function parseDraft(raw: string | null, slot: DraftSlot, now: number): LocalDraftV2 | null {
+  if (raw === null) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return isRecoverableDraft(value, slot, now) ? value : null;
+  } catch { return null; }
+}
+/** PR #18 stored one new-diary draft and only its last edit time. Its expiry must not move. */
+function fromV1(raw: string | null, now: number): LocalDraftV2 | null {
+  if (raw === null) return null;
+  try {
+    const d = JSON.parse(raw) as DraftContent & { version?: unknown; lastEditedAt: number };
+    if (d.version !== 1 || !isContent(d) || !isRecent(d.lastEditedAt, now)) return null;
+    const { entryDate, title, body, referencePrompt, lastEditedAt } = d;
+    return { ...newDraft({ entryDate, title, body, referencePrompt }),
+      startedAtClient: lastEditedAt, lastEditedAtClient: lastEditedAt, clientChangeSeq: 1 };
+  } catch { return null; }
 }
 
 const dateParts = (date: Date) => {
@@ -58,87 +117,155 @@ export function formatDraftExpiry(lastEditedAt: number, now = Date.now()): strin
   return when + ' ' + part('dayPeriod') + ' ' + Number(part('hour')) + '시 ' + Number(part('minute')) + '분';
 }
 
-interface RawStore {
-  read(): Promise<string | null>;
-  write(value: string): Promise<void>;
-  remove(): Promise<void>;
+export interface RawStorage {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
 }
+export type DraftStorage = {
+  raw: RawStorage;
+  /** Re-checked before every operation. Must reject if the account changed, so one account never reads another's draft. */
+  scope(): Promise<string>;
+  /** Only where the v1 draft is known to belong to the same scope. */
+  migrateV1?: boolean;
+};
+const V1_PREFIX = 'dajeongrok:draft:v1:';
+const V2_PREFIX = 'dajeongrok:draft:v2:';
+export class DraftSlotOccupiedError extends Error {}
 
-function createRawStore(native: boolean): RawStore {
-  if (!native) return {
-    async read() { return localStorage.getItem(REVIEW_KEY); },
-    async write(value) { localStorage.setItem(REVIEW_KEY, value); },
-    async remove() { localStorage.removeItem(REVIEW_KEY); },
-  };
-
-  // Bind the session to one Toss identity; if an account changes in-place, fail
-  // closed rather than opening or writing the previous account's private draft.
-  let originalHash: Promise<string> | undefined;
-  const key = async () => {
-    originalHash ??= User.getAnonymousKey().then(result => {
-      if (result.type !== 'HASH' || !result.hash) throw Error('draft_identity_unavailable');
-      return result.hash;
+export type DraftStore = ReturnType<typeof createDraftStore>;
+/** All operations run one at a time, so a slow native write can never land after a later removal. */
+export function createDraftStore({ raw, scope, migrateV1 = false }: DraftStorage, now: () => number = Date.now) {
+  let chain: Promise<unknown> = Promise.resolve();
+  const knownOwner = new Map<string, string>();
+  const locked = <T>(work: (base: string, scopeId: string) => Promise<T>): Promise<T> => {
+    const next = chain.then(async () => {
+      const scopeId = await scope();
+      return work(`${V2_PREFIX}${scopeId}:`, scopeId);
     });
-    const original = await originalHash;
-    const latest = await User.getAnonymousKey();
-    if (latest.type !== 'HASH' || latest.hash !== original) throw Error('draft_identity_changed');
-    return PREFIX + 'toss:' + original;
+    chain = next.catch(() => {});
+    return next;
   };
+  // Storage cannot list its keys. The index lets expired drafts and "delete all diaries" reach every slot.
+  const readSlots = async (base: string): Promise<DraftSlot[]> => {
+    try {
+      const slots: unknown = JSON.parse(await raw.get(base + 'slots') ?? '[]');
+      return Array.isArray(slots) ? slots.filter((s): s is DraftSlot => typeof s === 'string') : [];
+    } catch (error) {
+      if (error instanceof SyntaxError) return [];
+      throw error;
+    }
+  };
+  const writeSlots = (base: string, slots: DraftSlot[]) =>
+    slots.length ? raw.set(base + 'slots', JSON.stringify(slots)) : raw.remove(base + 'slots');
+  const drop = async (base: string, slot: DraftSlot) => {
+    await raw.remove(base + slot);
+    knownOwner.delete(base + slot);
+    await writeSlots(base, (await readSlots(base)).filter(s => s !== slot));
+  };
+  const put = async (base: string, draft: LocalDraftV2, stillWanted: () => boolean) => {
+    const slot = slotOf(draft), key = base + slot;
+    if (knownOwner.get(key) !== draft.draftId) {
+      // The slot may hold a draft that could not be read when writing started. Never overwrite it unseen.
+      const other = parseDraft(await raw.get(key), slot, now());
+      if (other && other.draftId !== draft.draftId && isWorthRestoring(other)) throw new DraftSlotOccupiedError();
+      const slots = await readSlots(base);
+      // Listed first: a crash here leaves an empty slot, never an unlisted private draft.
+      if (!slots.includes(slot)) await writeSlots(base, [...slots, slot]);
+    }
+    if (!stillWanted()) return;
+    await raw.set(key, JSON.stringify(draft));
+    knownOwner.set(key, draft.draftId);
+  };
+
   return {
-    async read() { return Storage.getItem(await key()); },
-    async write(value) { await Storage.setItem(await key(), value); },
-    async remove() { await Storage.removeItem(await key()); },
+    /** Called only from the matching write or edit button. */
+    read: (slot: DraftSlot): Promise<LocalDraftV2 | null> => locked(async (base, scopeId) => {
+      for (const other of await readSlots(base)) {
+        if (other === slot) continue;
+        const text = await raw.get(base + other);
+        if (!parseDraft(text, other, now())) await drop(base, other).catch(() => {});
+      }
+      const text = await raw.get(base + slot);
+      const draft = parseDraft(text, slot, now());
+      if (draft) { knownOwner.set(base + slot, draft.draftId); return draft; }
+      if (text !== null) await drop(base, slot).catch(() => {});
+      if (!migrateV1 || slot !== 'new-current') return null;
+      const v1Text = await raw.get(V1_PREFIX + scopeId);
+      if (v1Text === null) return null;
+      const migrated = fromV1(v1Text, now());
+      // The v1 copy is removed only after the v2 copy is saved.
+      if (migrated) await put(base, migrated, () => true);
+      await raw.remove(V1_PREFIX + scopeId).catch(() => {});
+      return migrated;
+    }),
+    write: (draft: LocalDraftV2, stillWanted: () => boolean) => locked(base => put(base, draft, stillWanted)),
+    /** With a draftId, removes the draft only if the slot still holds that draft. */
+    remove: (slot: DraftSlot, draftId?: string) => locked(async base => {
+      const stored = parseDraft(await raw.get(base + slot), slot, now());
+      if (!draftId || !stored || stored.draftId === draftId) await drop(base, slot);
+    }),
+    /** "Delete all diaries" also deletes every draft. */
+    clearAll: () => locked(async (base, scopeId) => {
+      for (const slot of new Set<DraftSlot>(['new-current', ...await readSlots(base)])) await raw.remove(base + slot);
+      if (migrateV1) await raw.remove(V1_PREFIX + scopeId);
+      await raw.remove(base + 'slots');
+      knownOwner.clear();
+    }),
   };
 }
 
-/** Serializes asynchronous native Storage calls, coalesces typing, prevents
- * stale pending writes from reviving a draft after discard or final save.
- */
-export function createDraftAutosaver(native: boolean) {
-  const store = createRawStore(native);
-  let pending: WritingDraft | null = null;
-  let idleTimer: ReturnType<typeof setTimeout> | null = null;
-  let maxTimer: ReturnType<typeof setTimeout> | null = null;
-  let generation = 0;
-  let chain: Promise<void> = Promise.resolve();
+export type DraftWriter = ReturnType<typeof createDraftWriter>;
+/** Groups typing into occasional device writes for ONE draft. After release() or discard(), it never writes again. */
+export function createDraftWriter(store: DraftStore, initial: LocalDraftV2, now: () => number = Date.now) {
+  let draft = initial;
+  let kept = initial.clientChangeSeq > 0; // an untouched writer never creates a draft
+  let dirty = false, closed = false, failures = 0;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined, maxTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastWrite: Promise<void> = Promise.resolve();
   const cancelTimers = () => {
-    if (idleTimer !== null) clearTimeout(idleTimer);
-    if (maxTimer !== null) clearTimeout(maxTimer);
-    idleTimer = null; maxTimer = null;
+    clearTimeout(idleTimer); clearTimeout(maxTimer);
+    idleTimer = maxTimer = undefined;
   };
   const flush = (): Promise<void> => {
-    const snapshot = pending;
-    if (!snapshot) return chain;
-    pending = null;
     cancelTimers();
-    const atGeneration = generation;
-    chain = chain.catch(() => {}).then(async () => {
-      if (atGeneration === generation) await store.write(JSON.stringify(snapshot));
+    if (!dirty || closed) return lastWrite;
+    dirty = false;
+    lastWrite = store.write(draft, () => !closed).then(() => { failures = 0; }, error => {
+      if (!closed && !(error instanceof DraftSlotOccupiedError)) {
+        dirty = true;
+        failures++;
+        maxTimer ??= setTimeout(flushQuietly, retryDelay(failures));
+      }
+      throw error;
     });
-    return chain;
+    return lastWrite;
   };
-  const schedule = (snapshot: WritingDraft) => {
-    pending = snapshot;
-    if (idleTimer !== null) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { void flush().catch(() => {}); }, DRAFT_IDLE_MS);
-    if (maxTimer === null) maxTimer = setTimeout(() => { void flush().catch(() => {}); }, DRAFT_MAX_WAIT_MS);
+  const flushQuietly = () => { void flush().catch(() => {}); };
+  return {
+    current: () => draft,
+    /** Only a real change of content moves the 12-hour deadline. */
+    update(content: DraftContent) {
+      if (closed || sameContent(draft, content)) return;
+      const at = now();
+      draft = { ...draft, ...content, referencePrompt: content.referencePrompt,
+        startedAtClient: draft.startedAtClient || at, lastEditedAtClient: at, clientChangeSeq: draft.clientChangeSeq + 1 };
+      kept ||= isWorthRestoring(draft);
+      if (!kept) return;
+      dirty = true;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(flushQuietly, DRAFT_IDLE_MS);
+      maxTimer ??= setTimeout(flushQuietly, DRAFT_MAX_WAIT_MS);
+    },
+    flush,
+    /** Leaves the writer but keeps the draft for later. */
+    async release() {
+      try { await flush(); } finally { closed = true; cancelTimers(); }
+    },
+    /** Explicit cancel, or the diary was saved: this draft only. */
+    discard() {
+      closed = true; cancelTimers();
+      return store.remove(slotOf(draft), draft.draftId);
+    },
   };
-  const clear = (): Promise<void> => {
-    generation += 1;
-    pending = null;
-    cancelTimers();
-    chain = chain.catch(() => {}).then(() => store.remove());
-    return chain;
-  };
-  const read = async (): Promise<WritingDraft | null> => {
-    await flush().catch(() => {});
-    const raw = await store.read();
-    if (!raw) return null;
-    let value: unknown;
-    try { value = JSON.parse(raw); } catch { value = null; }
-    if (isRecoverableDraft(value)) return value;
-    await clear().catch(() => {});
-    return null;
-  };
-  return { schedule, flush, clear, read };
 }

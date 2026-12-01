@@ -18,6 +18,11 @@ export const COPY = {
     save: '칭찬 남기기', edit: '수정 완료',
     changeDay: (date: string) => `${date}의 일기로 기록돼요.`,
   },
+  draft: {
+    new: { title: '작성하던 칭찬이 있어요', description: (until: string) => `작성하던 내용은 ${until}까지 이어 쓸 수 있어요.`, confirmLabel: '이어서 작성하기', cancelLabel: '새로 작성하기' },
+    edit: { title: '수정하던 칭찬이 있어요', description: (until: string) => `이 일기를 수정하다 남긴 내용이 있어요. ${until}까지 이어 쓸 수 있어요.`, confirmLabel: '수정 이어하기', cancelLabel: '새로 수정하기' },
+    stale: { title: '이 일기의 내용이 바뀌었어요', description: (until: string) => `수정하던 내용은 ${until}까지 그대로 보관돼요. 최신 내용을 먼저 확인해 주세요.`, confirmLabel: '최신 내용 보기', cancelLabel: '새로 수정하기' },
+  },
   rediscover: {
     locked: '하루하루 나에게 다정한 말을 모아두어요.\n문득 하나를 꺼내 읽는 날,\n잊고 있던 좋은 순간들이\n다시 나에게 힘이 되어 줄지도 몰라요.',
     lockedCta: '칭찬 하나 남기러 가기',
