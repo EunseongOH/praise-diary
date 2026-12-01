@@ -21,6 +21,7 @@ import { stageAt, type Windows } from './core/snowflakeGrowthReward/timeline';
 import { PRE } from './core/snowflakeCompletion/timeline';
 import { PresentationClock } from './clock';
 import type { EventTimeline } from './eventClock';
+import { registerSurface } from './reviewHooks';
 
 /** relay for the hidden after-save canvas: skips the immediate subscribe call → RefineCanvas builds its bitmaps once */
 class QuietRelay extends PresentationClock {
@@ -82,6 +83,7 @@ export function SnowflakeEvent(p: Props) {
   const [rwOn, setRwOn] = useState(() => rewardOn(tl.e));
   const [mounted, setMounted] = useState(() => mountOn(tl.e));
   useEffect(() => { const f = (e: number) => { setPh(pphase(e, w, !!final)); setRwOn(rewardOn(e)); setMounted(m => m || mountOn(e)); }; f(tl.e); return tl.subscribe(f); }, [tl, w, final, reward, mountAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (ph === 'final' && final ? registerSurface(final) : undefined), [ph, final]);
   const showD14 = ph === 'before';
   const showReplay = ph !== 'final';
   const showD15 = mounted && !!final;

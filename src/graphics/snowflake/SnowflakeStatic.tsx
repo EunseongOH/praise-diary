@@ -8,13 +8,14 @@ import { RefineCanvas } from './core/h3Refinement/RefineCanvas';
 import { CX, CY } from './core/fullSnowflake/engine';
 import type { Snap } from './core/snowflakeGrowthReplay/snapshots';
 import { PresentationClock, newStats } from './clock';
-import { registerClock } from './reviewHooks';
+import { registerClock, registerSurface } from './reviewHooks';
 
 export function SnowflakeStatic({ snap, live, label }: { snap: Snap; live: boolean; label: string }) {
   const [clock] = useState(() => new PresentationClock(newStats()));
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => clock.attach(), [clock]);
   useEffect(() => registerClock(clock), [clock]);
+  useEffect(() => registerSurface(snap), [snap]);
   useEffect(() => {
     if (!live) { clock.pause(); return; }
     const el = box.current;
