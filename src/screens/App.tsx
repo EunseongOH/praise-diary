@@ -218,13 +218,18 @@ export default function App() {
   };
   const resumeDraft = () => {
     if (!draftToRestore) return;
-    const draft = draftToRestore;
-    setDraftToRestore(null);
-    if (!isRecoverableDraft(draft)) {
-      void draftAutosaver.current?.clear().catch(() => {});
-      setToast('작성하던 내용의 보관 시간이 지났어요.');
-      openWriter();
-    } else openWriter(undefined, draft);
+    // Re-check the local account at the moment of recovery, not only when
+    // the popup first opened. Never reveal a previous Toss user's draft.
+    void draftAutosaver.current!.read().then(draft => {
+      setDraftToRestore(null);
+      if (!draft || !isRecoverableDraft(draft)) {
+        setToast('작성하던 내용의 보관 시간이 지났어요.');
+        openWriter();
+      } else openWriter(undefined, draft);
+    }).catch(() => {
+      setDraftToRestore(null);
+      setToast('작성하던 내용을 확인할 수 없어요.');
+    });
   };
   const startNewAfterDraft = () => {
     setDraftToRestore(null);
