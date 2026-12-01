@@ -98,3 +98,28 @@ test('provider codecs are reversible and reject wrong ownership', () => {
   assert.deepEqual(fromPostgresRow(sql, 'app-user-1'), record);
   assert.throws(() => fromPostgresRow(sql, 'app-user-2'), { code: 'unauthorized' });
 });
+test('editing a reflection keeps its original date and creation time (same as the app store)', async () => {
+  const a = db().forTestUser('A');
+  await a.createEntry(draft('entry', '2026-12-03'));
+  const first = { id: 'note', entryId: 'entry', body: '처음 마음', reflectionDate: '2026-12-04', createdAt: 't1', updatedAt: 't1' };
+  await a.saveReflection(first);
+  const edited = await a.saveReflection({ ...first, body: '고친 마음', reflectionDate: '2026-12-09', createdAt: 't2', updatedAt: 't2' }, 1);
+  assert.deepEqual([edited.body, edited.reflectionDate, edited.createdAt, edited.updatedAt, edited.revision],
+    ['고친 마음', '2026-12-04', 't1', 't2', 2]);
+});
+test('retrying the identical create is idempotent; a different diary with the same ID still conflicts', async () => {
+  const a = db().forTestUser('A'), entry = draft('entry', '2026-12-03');
+  const saved = await a.createEntry(entry);
+  assert.deepEqual(await a.createEntry(entry), saved);
+  assert.equal((await a.listMonth('2026-12')).length, 1);
+  await assert.rejects(a.createEntry({ ...entry, body: '다른 내용' }), { code: 'conflict' });
+  await a.updateEntry({ id: 'entry', expectedRevision: 1, body: '수정' });
+  await assert.rejects(a.createEntry(entry), { code: 'conflict' });
+});
+test('rediscovery stays unlocked: the unlock time cannot be cleared or replaced', async () => {
+  const a = db().forTestUser('A');
+  await a.updatePreferences({ expectedRevision: 1, patch: { rediscoverUnlockedAt: '2026-12-10T00:00:00.000Z' } });
+  for (const rediscoverUnlockedAt of [null, '2026-12-11T00:00:00.000Z']) {
+    await assert.rejects(a.updatePreferences({ expectedRevision: 2, patch: { rediscoverUnlockedAt } }), { code: 'invalid' });
+  }
+});
