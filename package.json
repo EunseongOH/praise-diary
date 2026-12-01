@@ -22,20 +22,23 @@
     "audit:ait:strict": "node scripts/audit-ait-launch.mjs --strict",
     "bundle:ait:review": "node scripts/build-ait-review.mjs",
     "bundle:ait:release": "npm run audit:ait:strict && npm run build && ait build",
-    "test:ait": "node --test tests/ait-integration.test.mjs"
+    "test:ait": "node --test tests/ait-integration.test.mjs",
+    "test:firebase": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts\""
   },
   "dependencies": {
+    "@apps-in-toss/web-framework": "^3.0.2",
+    "firebase": "^13.4.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "@apps-in-toss/web-framework": "^3.0.2"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@apps-in-toss/devtools": "^3.0.2",
+    "@firebase/rules-unit-testing": "6.0.0",
+    "@playwright/test": "1.56.1",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.4.1",
     "typescript": "^5.8.3",
-    "vite": "^6.0.0",
-    "@playwright/test": "1.56.1",
-    "@apps-in-toss/devtools": "^3.0.2"
+    "vite": "^6.0.0"
   }
 }
