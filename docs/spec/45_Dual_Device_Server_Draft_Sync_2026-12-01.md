@@ -1,6 +1,6 @@
 # 다정록 | 신규·수정 초안: 기기 + 서버 이중 저장 설계 v0.1
 
-> 2026-12-01 후속 논의. **사용자는 신규·수정 초안의 서버 추가 저장 가능성과 난이도를 문의했고, 구현 가능하다는 설계안을 제시함. 서버 이중 저장은 권장 구현 범위로 준비하되 실제 운영 저장·비용 승인 전 최종 확인이 필요하다.**
+> 2026-12-01 후속 논의. **[확정] 신규·수정 초안을 기기 + 인증된 서버 양쪽에 저장하도록 구현한다. 실제 Firebase 운영 DB·유료 TTL/Functions·실사용 데이터 배포는 별도 승인 게이트를 거친다.**
 > **[확정] 완성된 일기 전체의 기기 내 영구 사본은 백엔드 연결 후 전체 플로우 정상 작동을 확인한 다음에 검토**한다. 이 기능과 초안 이중 저장을 혼동하지 말 것.
 > 연계: docs/spec/44_Backend_Product_Policies_Drafts_Trash_Device_Backup_2026-12-01.md / docs/backend/claude-code-backend-implementation-2026-12-01.md / docs/qa/backend-end-to-end-release-matrix-2026-12-01.md
 
@@ -101,6 +101,8 @@ type SyncedDraft = {
 - 새 휴대전화 복원은 **마지막 성공 서버 동기화분**까지만 보장 가능. 정식 일기와 달리 작성 초안 자체는 보조 안전망이므로 앱 삭제/강제 종료/서버 장애 상황에서 완전 복구를 약속하지 않는다.
 
 ## 7. Claude Code 작업 추가 요구(현재 구현이라고 오인 금지)
+
+**실제 구현 계약, API별 요청/응답·정식 일기 commit·취소 후 지연 쓰기 차단·테스트 목록은 `docs/backend/dual-draft-sync-implementation-v1-2026-12-01.md`를 우선한다.**
 
 - PR #18 기존 신규 초안 autosaver를 **새 글/수정 모드별 key**로 확장하고, 각각 현재 entryId를 보존한다.
 - authenticated repository 및 backend drafts collection/API/Rules를 새로 설계·테스트한다. 운영 DB가 없으므로 로컬 fake UID & emulator에서 먼저 검증.
