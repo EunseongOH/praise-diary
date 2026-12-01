@@ -7,7 +7,7 @@
  *   reward window    complete only: the snowglobe reward canvas (SB-Balanced), gone before the end of the event
  * Every event canvas is removed when the event ends; the art clock keeps the idle I3 motion running.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefineCanvas } from './core/h3Refinement/RefineCanvas';
 import { newPose, poseI } from './core/h3Refinement/engine';
 import { CX, CY, FONT, VIEW } from './core/fullSnowflake/engine';
@@ -22,6 +22,7 @@ import { PRE } from './core/snowflakeCompletion/timeline';
 import { PresentationClock } from './clock';
 import type { EventTimeline } from './eventClock';
 import { registerSurface } from './reviewHooks';
+import { startSeedMotion, withSeedMotion } from './seedMotion';
 
 /** relay for the hidden after-save canvas: skips the immediate subscribe call → RefineCanvas builds its bitmaps once */
 class QuietRelay extends PresentationClock {
@@ -83,7 +84,9 @@ export function SnowflakeEvent(p: Props) {
   const [rwOn, setRwOn] = useState(() => rewardOn(tl.e));
   const [mounted, setMounted] = useState(() => mountOn(tl.e));
   useEffect(() => { const f = (e: number) => { setPh(pphase(e, w, !!final)); setRwOn(rewardOn(e)); setMounted(m => m || mountOn(e)); }; f(tl.e); return tl.subscribe(f); }, [tl, w, final, reward, mountAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => (ph === 'final' && final ? registerSurface(final) : undefined), [ph, final]);
+  // the replay keeps using `final`; only the settled canvas may idle, and only once the event is over
+  const settled = useMemo(() => (final ? withSeedMotion(final, Infinity) : null), [final]);
+  useEffect(() => (ph === 'final' && settled ? registerSurface(settled) : undefined), [ph, settled]);
   const showD14 = ph === 'before';
   const showReplay = ph !== 'final';
   const showD15 = mounted && !!final;
@@ -94,11 +97,11 @@ export function SnowflakeEvent(p: Props) {
     const warm = forward ? [] : Array.from({ length: 6 }, (_, j) => art(w.handoff[0] + j * 0.2));
     let tick = 0;
     return tl.clock.subscribe(t => {
-      if (forward) { relay.setTime(t); return; }
+      if (forward) { if (settled && tl.e >= w.len) startSeedMotion(settled, t); relay.setTime(t); return; }
       if (showD15 && warm.length && tl.e > mountAt + 0.15 && tl.e < w.handoff[0] - 0.5 && ++tick % 4 === 0) relay.setTime(warm.shift()!);
       relay.t = t;
     });
-  }, [tl, relay, forward, showD15, w, mountAt]);
+  }, [tl, relay, forward, showD15, w, mountAt, settled]);
   useEffect(() => { if (showD15) stats.d15MountAt = tl.e; }, [showD15]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -222,7 +225,7 @@ export function SnowflakeEvent(p: Props) {
   const abs = { position: 'absolute', inset: 0 } as const;
   return <div className="snowflake-artwork" data-snowflake="event" data-phase={ph} style={{ position: 'relative', width: '100%', aspectRatio: `${VIEW.width} / ${VIEW.height}` }}>
     {showD14 && <div ref={d14wrap} style={abs}><RefineCanvas is={B.is} clock={tl.clock} zoom={1} fx={CX} fy={CY} debug="off" render="optimized" label={p.label} /></div>}
-    {showD15 && final && <div ref={d15wrap} data-snowflake-final="" style={{ ...abs, opacity: 0 }}><RefineCanvas is={final.is} clock={relay} zoom={1} fx={CX} fy={CY} debug="off" render="optimized" label={p.label} /></div>}
+    {showD15 && settled && <div ref={d15wrap} data-snowflake-final="" style={{ ...abs, opacity: 0 }}><RefineCanvas is={settled.is} clock={relay} zoom={1} fx={CX} fy={CY} debug="off" render="optimized" label={p.label} /></div>}
     {showReplay && <canvas ref={rc} data-fx="replay" aria-hidden="true" style={{ ...abs, display: 'block', width: '100%', aspectRatio: `${VIEW.width} / ${VIEW.height}`, background: 'transparent', opacity: 0 }} />}
     {rwOn && <canvas ref={rw} data-fx="reward" aria-hidden="true" style={{ ...abs, width: '100%', height: '100%', pointerEvents: 'none' }} />}
   </div>;
