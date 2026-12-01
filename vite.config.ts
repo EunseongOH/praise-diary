@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => {
   // engine nor its worker is emitted into the build. ON (review builds): the real module and its worker are bundled.
   const snowflake = loadEnv(mode, '.', 'VITE_').VITE_SNOWFLAKE_ARTWORK === '1';
   return {
+    // Fixed at build time. When it is off (the default), the emulator code and the Firebase SDK are left out of the build.
+    define: { 'import.meta.env.VITE_DRAFT_SYNC_EMULATOR': JSON.stringify(loadEnv(mode, '.', 'VITE_').VITE_DRAFT_SYNC_EMULATOR ?? '') },
     plugins: [aitDevtools.vite(), react()],
     server: { host: '0.0.0.0' },
     resolve: { alias: snowflake ? [] : [{ find: /^\.\/snowflake\/SnowflakeArtwork$/, replacement: '/src/graphics/snowflake/disabled.ts' }] },

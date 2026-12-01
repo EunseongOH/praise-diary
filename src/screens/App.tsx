@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
-import { createDraftStore, createDraftWriter, formatDraftExpiry, isWorthRestoring, newDraft, sameContent, slotFor, type DraftWriter, type LocalDraftV2 } from '../data/draftRecovery';
+import { DraftSyncError, type CommitReceipt } from '../data/access/contract';
+import type { DiaryBackend } from '../data/backend';
+import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } from '../data/draftRecovery';
+import { createDrafts, type DraftSession, type FoundDraft } from '../data/draftSync';
 import { createDeviceStorage } from '../data/draftStorage';
 import { AppBar, BottomNavigation, Button, Dialog, EmptyState, SegmentedChoice, SettingRow, Stack, TextAction, TextInput, Toast, Toggle } from '../components/ui';
 import type { MainTab } from '../components/ui';
@@ -19,7 +22,7 @@ import { COPY, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
 import { SNOWFLAKE_ARTWORK, SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { pickPrompts, type Prompt } from '../data/prompts';
-import { loadState, saveState, writtenDays, dateHasEntry, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
+import { initialState, loadState, saveState, reconcileRediscoveryUnlock, writtenDays, dateHasEntry, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
 import { MONTH_THEMES, UPCOMING_MONTHS, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
@@ -29,18 +32,22 @@ type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graph
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
 
-const DRAFT_READ_TIMEOUT_MS = 3_000;
 const revisionOf = (entry: DiaryEntry) => entry.revision ?? 1;
 const contentOf = (entry: DiaryEntry) => ({ entryDate: entry.entryDate, title: entry.title ?? '', body: entry.body, referencePrompt: entry.referencePrompt });
 /** stale: the saved diary changed after this edit draft was started, so it must not be continued over it. */
-type DraftToRestore = { draft: LocalDraftV2; edit?: DiaryEntry; stale: boolean };
+type DraftToRestore = FoundDraft & { edit?: DiaryEntry; stale: boolean };
 function restoreCopy({ draft, edit, stale }: DraftToRestore) {
   const copy = stale ? COPY.draft.stale : edit ? COPY.draft.edit : COPY.draft.new;
-  return { ...copy, description: copy.description(formatDraftExpiry(draft.lastEditedAtClient)) };
+  return { ...copy, description: copy.description(formatDraftExpiry(draftExpiresAt(draft))) };
 }
 
-export default function App() {
-  const [state, setState] = useState<PrototypeState>(loadState);
+/** With a backend, diaries stay in memory only and a save succeeds only after the server confirms it.
+ * Without one, this is the sessionStorage demo, and drafts stay on this device.
+ */
+export default function App({ backend }: { backend?: DiaryBackend }) {
+  const [state, setState] = useState<PrototypeState>(() => backend
+    ? reconcileRediscoveryUnlock({ ...initialState(), entries: backend.entries, boundaryHour: backend.boundaryHour })
+    : loadState());
   const [nowForPreview, setNowForPreview] = useState(currentPreviewTime);
   // Only explicit review URLs show the unapproved entry animation. Product default is unchanged.
   const [entryScenario, setEntryScenario] = useState<EntryScenario | null>(() =>
@@ -73,8 +80,12 @@ export default function App() {
   // Build-time flag: only true for .ait review bundles; ordinary web reviews are unchanged.
   const nativeNav = import.meta.env.VITE_AIT_NATIVE_NAV === '1';
   const aitReview = import.meta.env.VITE_AIT_REVIEW_BUILD === '1';
-  const [draftStore] = useState(() => createDraftStore(createDeviceStorage(nativeNav)));
-  const draftWriter = useRef<DraftWriter | null>(null);
+  const [drafts] = useState(() => createDrafts(backend
+    ? { storage: { ...createDeviceStorage(nativeNav), scope: backend.scope, migrateV1: false }, sync: backend }
+    : { storage: createDeviceStorage(nativeNav) }));
+  const draftWriter = useRef<DraftSession | null>(null);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const openingDraftRef = useRef(false);
   const [draftToRestore, setDraftToRestore] = useState<DraftToRestore | null>(null);
   const nativeBackRef = useRef<() => void>(() => {});
@@ -126,7 +137,7 @@ export default function App() {
   const activeMainTab: MainTab = mainScreens.includes(page.screen) ? page.screen as MainTab : 'home';
 
   const persist = (next: PrototypeState) => {
-    if (!saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
+    if (!backend && !saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
     setState(next); return true;
   };
   useEffect(() => {
@@ -146,6 +157,7 @@ export default function App() {
     tile?.focus({preventScroll:true});window.scrollTo(0,saved.scroll);
   },[page.screen]);
   const navigate = (next: Page) => {
+    if (savingRef.current) return;
     if (page.screen === 'write' && (writerBody.trim() || writerTitle.trim()) && !draftSaved) {
       setLeaveWriting(true); return;
     }
@@ -155,12 +167,14 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
   const back = () => {
+    if (savingRef.current) return;
     if (page.screen === 'write' && (writerBody.trim() || writerTitle.trim()) && !draftSaved) { setLeaveWriting(true); return; }
     setPage(stack.at(-1) ?? { screen: 'home' });
     setStack(previous => previous.slice(0, -1));
     window.scrollTo(0, 0);
   };
   const toTab = (tab: MainTab) => {
+    if (savingRef.current) return;
     setPendingDraw(null);
     collectionReturn.current=null;
     archiveReturn.current=null;
@@ -195,9 +209,9 @@ export default function App() {
   }, [nativeNav]);
 
   const openWriter = (edit?: DiaryEntry, restored?: LocalDraftV2) => {
-    const draft = restored ?? newDraft(edit ? contentOf(edit) : { entryDate: today, title: '', body: '' },
+    const draft = restored ?? drafts.create(edit ? contentOf(edit) : { entryDate: today, title: '', body: '' },
       edit && { id: edit.id, revision: revisionOf(edit) });
-    draftWriter.current = createDraftWriter(draftStore, draft);
+    draftWriter.current = drafts.open(draft);
     setWriterDate(draft.entryDate);
     setWriterTitle(draft.title);
     setWriterBody(draft.body);
@@ -209,61 +223,86 @@ export default function App() {
     setDraftSaved(false);
     navigate({ screen: 'write', editId: edit?.id });
   };
-  /** Only a draft for this exact write or edit button. Rejects if this device's drafts cannot be read in time. */
+  /** Only a draft for this exact write or edit button. Rejects if the drafts cannot be checked safely. */
   const findDraft = async (edit?: DiaryEntry) => {
-    const slot = slotFor(edit);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const draft = await Promise.race([
-      draftStore.read(slot),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('draft_read_timeout')), DRAFT_READ_TIMEOUT_MS); }),
-    ]).finally(() => clearTimeout(timer));
-    if (!draft) return null;
-    // Nothing left to restore, or the diary was already saved but its draft could not be removed.
-    const finished = edit ? sameContent(draft, contentOf(edit)) : !isWorthRestoring(draft) || state.entries.some(e => e.id === draft.draftId);
-    if (!finished) return draft;
-    await draftStore.remove(slot, draft.draftId).catch(() => {});
+    const found = await drafts.find(edit);
+    if (!found) return null;
+    // Nothing changed, or the diary was already saved but its draft could not be removed.
+    const finished = edit ? sameContent(found.draft, contentOf(edit)) : state.entries.some(e => e.id === found.draft.draftId);
+    if (!finished) return found;
+    await drafts.discard(found.draft).catch(() => {});
     return null;
   };
-  const startWrite = (edit?: DiaryEntry) => {
-    if (openingDraftRef.current || draftToRestore) return;
+  /** The newest saved version, or null if it was deleted. If the server cannot be reached, saving still checks it. */
+  const latestEntry = async (entry: DiaryEntry) => {
+    if (!backend) return entry;
+    const latest = await backend.getEntry(entry.id).catch(() => entry);
+    setState(current => ({ ...current, entries: latest
+      ? current.entries.map(e => e.id === latest.id ? latest : e)
+      : current.entries.filter(e => e.id !== entry.id) }));
+    return latest;
+  };
+  /** One lookup at a time. Its result is ignored if the user has moved to another screen. */
+  const lookUp = (work: () => Promise<() => void>) => {
+    if (openingDraftRef.current || savingRef.current) return;
     openingDraftRef.current = true;
     const from = pageRef.current;
-    // Not awaited: the store runs one operation at a time, so the read below already follows this write.
-    void draftWriter.current?.release().catch(() => {});
-    void findDraft(edit).catch(() => null).then(draft => {
-      // Storage is an auxiliary safety net, never a prerequisite for writing. A draft that could not be read is never overwritten.
-      if (pageRef.current !== from) return;
-      if (draft) setDraftToRestore({ draft, edit, stale: edit !== undefined && draft.baseRevision !== revisionOf(edit) });
-      else openWriter(edit);
-    }).finally(() => { openingDraftRef.current = false; });
+    void work().then(show => { if (pageRef.current === from) show(); }).finally(() => { openingDraftRef.current = false; });
   };
+  const isStale = ({ draft }: FoundDraft, edit?: DiaryEntry) => edit !== undefined && draft.baseRevision !== revisionOf(edit);
+  const openOrAsk = (target?: DiaryEntry) => {
+    // Not awaited: the store runs one operation at a time, so the lookup below already follows this write.
+    void draftWriter.current?.release().catch(() => {});
+    lookUp(async () => {
+      const edit = target && await latestEntry(target);
+      if (edit === null) return () => { setToast(COPY.draft.entryMissing); back(); };
+      // Storage is an auxiliary safety net, never a prerequisite for writing. A draft that could not be read is never overwritten.
+      const found = await findDraft(edit).catch(() => null);
+      return () => found ? setDraftToRestore({ ...found, edit, stale: isStale(found, edit) }) : openWriter(edit);
+    });
+  };
+  const startWrite = (target?: DiaryEntry) => { if (!draftToRestore) openOrAsk(target); };
   const resumeDraft = () => {
     if (!draftToRestore) return;
     const { edit, stale } = draftToRestore;
-    if (stale) { setDraftToRestore(null); return; }
+    // Closed at once: while this lookup runs, the same draft must not also be discarded.
+    setDraftToRestore(null);
+    if (stale) return;
     // Check the account and expiry again now, not only when the popup opened.
     // Never reveal a previous Toss user's draft.
-    void findDraft(edit).then(draft => {
-      setDraftToRestore(null);
-      if (!draft) setToast('작성하던 내용의 보관 시간이 지났어요.');
-      openWriter(edit, draft ?? undefined);
-    }).catch(() => {
-      setDraftToRestore(null);
-      setToast('작성하던 내용을 확인할 수 없어요.');
-    });
+    lookUp(() => findDraft(edit).then(found => () => {
+      if (found && isStale(found, edit)) { setDraftToRestore({ ...found, edit, stale: true }); return; }
+      if (!found) setToast('작성하던 내용의 보관 시간이 지났어요.');
+      else if (found.keptOther) setToast(COPY.draft.keptOther);
+      openWriter(edit, found?.draft);
+    }, () => () => setToast('작성하던 내용을 확인할 수 없어요.')));
   };
   const startNewAfterDraft = () => {
     if (!draftToRestore) return;
-    const { draft, edit } = draftToRestore;
+    const { draft, edit, keptOther } = draftToRestore;
     setDraftToRestore(null);
-    void draftStore.remove(slotFor(edit), draft.draftId).catch(() => {});
-    openWriter(edit);
+    const discarded = drafts.discard(draft).catch(() => {});
+    // The other device's version is offered next. Only the draft in this popup was discarded.
+    if (keptOther) void discarded.then(() => openOrAsk(edit)); else openWriter(edit);
   };
-  const saveEntry = () => {
-    if (!writerBody.trim()) return;
+  const saveEntry = async () => {
+    const writer = draftWriter.current;
+    if (!writerBody.trim() || savingRef.current) return;
+    let receipt: CommitReceipt | undefined;
+    if (writer?.commit) {
+      // Locked until the answer arrives: nothing typed or tapped now could be lost or cancel the save.
+      savingRef.current = true; setSaving(true);
+      try {
+        receipt = await writer.commit({ entryDate: writerDate, title: writerTitle, body: writerBody, referencePrompt: selectedPromptText });
+      } catch (error) {
+        const code = error instanceof DraftSyncError ? error.code : 'unavailable';
+        setToast(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
+        return;
+      } finally { savingRef.current = false; setSaving(false); }
+    }
     if (page.editId) {
-      if (!persist({ ...state, entries: state.entries.map(entry => entry.id === page.editId ? { ...entry, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: revisionOf(entry) + 1 } : entry) })) return;
-      void draftWriter.current?.discard().catch(() => {});
+      if (!persist({ ...state, entries: state.entries.map(entry => entry.id === page.editId ? { ...entry, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: receipt?.revision ?? revisionOf(entry) + 1 } : entry) })) return;
+      if (!receipt) void writer?.discard().catch(() => {});
       setDraftSaved(true);
       setPage(stack.at(-1) ?? { screen: 'detail', entryId: page.editId }); setStack(previous => previous.slice(0,-1));
       setToast('수정한 내용을 저장했어요.'); return;
@@ -272,7 +311,7 @@ export default function App() {
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
     const beforeDays = writtenDays(state.entries, month);
-    const next: DiaryEntry = { id: draftWriter.current?.current().draftId ?? makeId(), createdAt: new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText };
+    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...(receipt ? { revision: receipt.revision } : {}) };
     const newCount = state.entries.length + 1;
     const unlockTime = !state.letterDrawUnlockedAt && newCount >= 10 ? new Date().toISOString() : state.letterDrawUnlockedAt;
     const afterDays = beforeDays + (dateHasEntry(state.entries, writerDate) ? 0 : 1);
@@ -282,7 +321,7 @@ export default function App() {
     const mode = target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
     const feedback = selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (!persist({ ...state, entries: [...state.entries, next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter })) return;
-    void draftWriter.current?.discard().catch(() => {});
+    if (!receipt) void writer?.discard().catch(() => {});
     setDraftSaved(true);
     setArtworkPhase(SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'preparing' : 'settled');
     setStack([]);
@@ -291,8 +330,9 @@ export default function App() {
   };
   const deleteOne = () => {
     if (!confirmDelete) return;
+    if (backend) { setConfirmDelete(null); setToast(COPY.draft.notConnected); return; }
     if (!persist(removeDiary(state,confirmDelete))) return;
-    void draftStore.remove(slotFor({ id: confirmDelete })).catch(() => {});
+    void drafts.forget({ id: confirmDelete }).catch(() => {});
     setConfirmDelete(null); back();
     setToast('일기를 삭제했어요.');
   };
@@ -328,8 +368,16 @@ export default function App() {
   const allMonths = Array.from(new Set([...MONTH_THEMES.map(m => m.month), ...UPCOMING_MONTHS, todayMonth, ...state.entries.map(e => monthOf(e.entryDate))])).sort().reverse();
   const homeMonths = [...new Set([...allMonths, viewMonth])].sort();
   const noteCounts=reflectionCounts(state.reflections);
+  const saveBoundary = async (hour: number) => {
+    // The server uses this setting to check "today" and "yesterday", so it must be saved there first.
+    try { await backend?.saveBoundaryHour(hour); } catch { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return; }
+    if (backend) setState(current => ({ ...current, boundaryHour: hour }));
+    else if (!persist({ ...state, boundaryHour: hour })) return;
+    setToast('하루가 바뀌는 시간을 변경했어요.');
+  };
   const saveIdeas = () => {
     if (!monthIdea.trim() || !page.month) return;
+    if (backend) { setToast(COPY.draft.notConnected); return; }
     if (!persist({ ...state, ideas: [...state.ideas, { id: makeId(), month: page.month!, text: monthIdea.trim(), createdAt: new Date().toISOString() }] })) return;
     setMonthIdea(''); setToast('시연용으로 의견을 보관했어요.'); back();
   };
@@ -346,6 +394,7 @@ export default function App() {
   const readerEntry = page.screen==='memory'?drawn:page.screen==='detail'?currentEntry:undefined;
   const isReader = page.screen==='memory'||page.screen==='detail';
   const saveReflection = (entryId:string, body:string, date:string, id?:string) => {
+    if (backend) { setToast(COPY.draft.notConnected); return false; }
     const now=new Date().toISOString();
     const next=upsertReflection(state,{id:id??makeId(),entryId,body,reflectionDate:date,createdAt:now,updatedAt:now});
     return next?persist(next):false;
@@ -354,7 +403,7 @@ export default function App() {
   const pendingEntry = pendingDraw ? state.entries.find(e=>e.id===pendingDraw.id) : undefined;
   const isDrawing = page.screen==='rediscover'&&Boolean(pendingEntry);
   const renderReader=(entry:DiaryEntry,mode:'random'|'direct')=><DiaryContent key={entry.id} entry={entry} reflections={reflectionsFor(state,entry.id)} mode={mode} date={koreanClock(nowForPreview).date}
-    onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>persist(removeReflection(state,entry.id,id))}
+    onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>!backend&&persist(removeReflection(state,entry.id,id))}
     onEditEntry={()=>startWrite(entry)} onDeleteEntry={()=>setConfirmDelete(entry.id)}/>;
   const isArchiveF=page.screen==='list'&&!page.day&&(!reviewMode||listVariant==='F');
   return <div className="app-shell" data-drawing={isDrawing} data-native-nav={nativeNav ? 'true' : 'false'}>
@@ -379,9 +428,9 @@ export default function App() {
         onArt={() => navigate({screen:'graphic',month:viewMonth})}
         onIdea={() => navigate({screen:'idea',month:viewMonth})}/>}
 
-      {page.screen === 'write' && <WriterLayout editing={Boolean(page.editId)} date={writerDate} today={today} yesterday={yesterday} onDate={value=>{setWriterDate(value);setPromptDay(value===yesterday?'yesterday':'today');}}
+      {page.screen === 'write' && <WriterLayout saving={saving} editing={Boolean(page.editId)} date={writerDate} today={today} yesterday={yesterday} onDate={value=>{setWriterDate(value);setPromptDay(value===yesterday?'yesterday':'today');}}
         title={writerTitle} titleOpen={writerTitleOpen} onTitle={setWriterTitle} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={setWriterBody}
-        prompts={writerPrompts} promptOpen={promptVisible} onPromptOpen={setPromptVisible} selectedText={selectedPromptText} onSelect={value=>{setPromptSelected(value);setPromptDay(writerDate===yesterday?'yesterday':'today');}} onClearPrompt={()=>{setPromptSelected(null);setExistingPrompt(undefined);}} onRefreshPrompts={()=>setWriterPrompts(previous=>pickPrompts(previous))} onSave={saveEntry}/>}
+        prompts={writerPrompts} promptOpen={promptVisible} onPromptOpen={setPromptVisible} selectedText={selectedPromptText} onSelect={value=>{setPromptSelected(value);setPromptDay(writerDate===yesterday?'yesterday':'today');}} onClearPrompt={()=>{setPromptSelected(null);setExistingPrompt(undefined);}} onRefreshPrompts={()=>setWriterPrompts(previous=>pickPrompts(previous))} onSave={()=>void saveEntry()}/>}
 
       {page.screen === 'saved' && <div className="space-stack immersive-detail">
         <div className="month-detail-title"><span className="eyebrow">{page.day && formatDay(page.day)}</span><h1 className="page-title">{page.mode === 'complete' && artworkPhase !== 'settled' ? '칭찬을 남겼어요.' : (page.savedText ?? savedMessage(monthTheme,page.mode ?? 'growth'))}</h1></div>
@@ -425,7 +474,7 @@ export default function App() {
         <div className="setting-section"><h2>서비스 정보</h2><SettingRow title="이용 안내 및 문의" onClick={() => navigate({screen:'information'})} /></div>
       </Stack>}
       {page.screen === 'boundary' && <div className="space-stack"><div className="page-intro"><h1 className="page-title">하루를 언제 마무리할까요?</h1><p className="description">{COPY.settings.boundaryHelp}</p></div>
-        <div className="radio-list" role="radiogroup" aria-label="하루가 바뀌는 시간">{[0,1,2,3,4].map(hour => <label className="radio-row" key={hour}><input type="radio" name="boundary" checked={state.boundaryHour===hour} onChange={() => {if(persist({...state,boundaryHour:hour}))setToast('하루가 바뀌는 시간을 변경했어요.');}} />{hour===0?'오전 12:00 (기본)':`오전 ${hour}:00`}</label>)}</div>
+        <div className="radio-list" role="radiogroup" aria-label="하루가 바뀌는 시간">{[0,1,2,3,4].map(hour => <label className="radio-row" key={hour}><input type="radio" name="boundary" checked={state.boundaryHour===hour} onChange={() => void saveBoundary(hour)} />{hour===0?'오전 12:00 (기본)':`오전 ${hour}:00`}</label>)}</div>
         <p className="small-caption">{COPY.settings.boundarySaved}</p>
       </div>}
       {page.screen === 'records' && <div className="space-stack"><p className="description">기록 삭제는 되돌릴 수 없으니 신중하게 선택해 주세요.</p>
@@ -443,6 +492,6 @@ export default function App() {
       onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}
     {deleteAllStage===1 && <Dialog title="모든 칭찬일기를 삭제할까요?" description={COPY.deletion.impact} confirmLabel="계속" danger onConfirm={() => setDeleteAllStage(2)} onCancel={() => setDeleteAllStage(0)} />}
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
-    {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => {if(!persist({...state,entries:[],reflections:[]}))return;void draftStore.clearAll().catch(() => {});setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');}} onCancel={() => setDeleteAllStage(0)} />}
+    {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => {if(backend){setDeleteAllStage(0);setToast(COPY.draft.notConnected);return;}if(!persist({...state,entries:[],reflections:[]}))return;void drafts.clearAll().catch(() => {});setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');}} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
 }
