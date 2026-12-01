@@ -61,7 +61,8 @@ test('AIT sandbox tests REAL idle, first, growth, same-day, completion, reduced 
  assert.match(engine,/function SnowflakeFirstGrowth/);
  assert.match(css,/@keyframes snowflake-first-grow/);
  assert.match(smoke,/idle motion must move glyphs/);
- assert.match(smoke,/First-day bottom→top reveal/);
+ assert.match(smoke,/First-day centre-out reveal/);
+ assert.match(css,/@keyframes snowflake-first-grow \{[^@]*from \{ clip-path: circle\(0 at 50% 50%\)/);
  assert.match(smoke,/canvas\[data-fx="reward"\]/);
  assert.match(smoke,/OS prefers-reduced-motion/);
  assert.match(app,/aitReview && sandboxSnowflakeOpen/);
