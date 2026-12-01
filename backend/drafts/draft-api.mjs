@@ -3,21 +3,29 @@
  * `db` is firebase-admin Firestore, which bypasses Security Rules, so this file checks everything itself. The owner
  * is always the verified ID token's user. All times come from the server clock. No text is ever logged.
  *
- *   userLifecycle/{uid}                   ownerEpoch, contentEpoch, status. Outside users/{uid}, so deleting a user's
- *                                         data cannot reset the epochs. Missing = { 1, 1, 'active' }.
- *   users/{uid}/writingSessions/{draftId} no text. Proves the server checked the date. Once closed it stays closed,
- *                                         so a late request cannot bring that draft back. Keep closed sessions longer
+ *   userLifecycle/{uid}                   joinedAt, ownerEpoch, contentEpoch, status. Outside users/{uid}, so deleting a
+ *                                         user's data cannot reset them. GET /account creates it once, with the server's
+ *                                         time. "Delete all" must only raise contentEpoch and keep joinedAt. Account
+ *                                         closure sets status 'withdrawn' and withdrawnAt after all data is deleted.
+ *   users/{uid}/writingSessions/{draftId} no text. Holds the date the server checked. Once closed it stays closed, so
+ *                                         a late request cannot bring that draft back. Keep closed sessions longer
  *                                         than any device could still retry them.
  *   users/{uid}/drafts/{slot}             the only copy of draft text: new-current or edit-{entryId}
  *   users/{uid}/operations/{mutationId}   no text. Receipt of a saved diary, for retries after a lost response.
  *
  * A new diary's ID is its draftId, so one draft can become only one diary.
+ *
+ * A new diary's date must be between the first day of the month the user joined (never before SERVICE_START) and
+ * today in Korea. Every begin, put and commit checks this. An edited diary always keeps its own date.
  */
 import { randomUUID } from 'node:crypto';
 
 const HOUR = 3_600_000;
 const DRAFT_TTL_MS = 12 * HOUR;
 const MAX_BODY_BYTES = 128 * 1024;
+const SERVICE_START = '2026-12-01';
+/** Everything here can be created only by this server, or only for a diary that already exists. */
+const DIARY_DATA = ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations'];
 
 class ApiError extends Error {
   constructor(status, code, details = {}) { super(code); this.status = status; this.code = code; this.details = details; }
@@ -36,8 +44,7 @@ const EPOCHS = { ownerEpoch: isCount, contentEpoch: isCount };
 const CONTENT = { entryDate: isDate, title: isText(500), body: isText(12_000), 'referencePrompt?': isText(500) };
 const COPY = { draftId: isId, sessionId: isId, writerId: isId, mutationId: isId, clientChangeSeq: isCount };
 const SCHEMAS = {
-  begin: { draftId: isId, mode: v => v === 'new' || v === 'edit', entryDate: isDate, 'entryId?': isId, 'baseRevision?': isCount,
-    'continuesDraftId?': isId, ...EPOCHS },
+  begin: { draftId: isId, mode: v => v === 'new' || v === 'edit', entryDate: isDate, 'entryId?': isId, 'baseRevision?': isCount, ...EPOCHS },
   put: { ...COPY, expectedServerVersion: isCount, ...CONTENT, ...EPOCHS },
   close: { draftId: isId, reason: v => v === 'discard' || v === 'replace', ...EPOCHS },
   commit: { ...COPY, knownServerVersion: isCount, ...CONTENT, ...EPOCHS },
@@ -61,7 +68,7 @@ function slotParts(slot) {
 }
 
 // ---- stored data ----
-const millis = value => value.toMillis();
+const millis = value => value.toMillis ? value.toMillis() : value.getTime();
 const contentOf = ({ entryDate, title = '', body = '', referencePrompt }) =>
   ({ entryDate, title, body, ...(referencePrompt ? { referencePrompt } : {}) });
 const sameContent = (a, b) => JSON.stringify(contentOf(a)) === JSON.stringify(contentOf(b));
@@ -78,10 +85,21 @@ const holdsSlot = (draft, account, now) => isLive(draft, account, now) &&
 const validUntil = (session, draft) =>
   millis(draft?.draftId === session.draftId && draft.status === 'active' ? draft.expiresAt : session.expiresAt);
 
-function readAccount(snapshot) {
-  const account = { ownerEpoch: 1, contentEpoch: 1, status: 'active', ...snapshot.data() };
+function readAccount(data) {
+  const account = { ownerEpoch: 1, contentEpoch: 1, status: 'active', ...data };
   if (account.status !== 'active') throw gone('epoch_changed');
   return account;
+}
+const kstDate = at => new Date(at + 9 * HOUR).toISOString().slice(0, 10);
+/** null = the join time is unknown. It is never guessed, so no new diary can be written until it has been restored. */
+function earliestEntryDate({ joinedAt }) {
+  if (!joinedAt) return null;
+  const joinMonth = kstDate(millis(joinedAt)).slice(0, 8) + '01';
+  return joinMonth > SERVICE_START ? joinMonth : SERVICE_START;
+}
+function assertNewDate(account, entryDate, at) {
+  const earliest = earliestEntryDate(account);
+  if (!earliest || entryDate < earliest || entryDate > kstDate(at)) throw invalid('date_not_allowed');
 }
 function assertEpochs(account, request) {
   if (!sameEpochs(account, request)) throw gone('epoch_changed');
@@ -92,46 +110,64 @@ function assertUsable(session, draft, account, now) {
   if (session.status === 'committed') throw gone('committed', { commit: session.commit });
   if (now >= validUntil(session, draft)) throw gone('expired');
 }
-function assertSession(session, request) {
+function assertSession(session, request, account, at) {
   if (session.sessionId !== request.sessionId) throw gone('closed');
   if (session.entryDate !== request.entryDate) throw invalid('date_not_allowed');
+  if (session.mode === 'new') assertNewDate(account, request.entryDate, at);
 }
 /** An entry in the trash cannot be edited. (The trash itself is a later stage.) */
 const isEditable = entry => entry.exists && !entry.data().deletedAt && (entry.data().status ?? 'active') === 'active';
 
-/** maxSessionMs is PROPOSED, not approved. Without a limit, small edits could keep an old date open forever. */
-export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now, maxSessionMs = 48 * HOUR, minPutIntervalMs = 5_000 }) {
+export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now, minPutIntervalMs = 5_000 }) {
   if (!db || typeof verifyIdToken !== 'function' || !Array.isArray(allowedOrigins) || !allowedOrigins.length ||
       allowedOrigins.some(origin => !/^https:\/\/[^*]+$|^http:\/\/127\.0\.0\.1:\d+$/.test(origin))) {
     throw Error('Firestore, verified ID tokens and exact origins are required');
   }
-  const paths = uid => {
+  const paths = (uid, signedInAt) => {
     const user = db.collection('users').doc(uid);
     return {
+      signedInAt,
+      all: name => user.collection(name),
       account: db.collection('userLifecycle').doc(uid),
       session: id => user.collection('writingSessions').doc(id),
       draft: slot => user.collection('drafts').doc(slot),
       operation: id => user.collection('operations').doc(id),
       entry: id => user.collection('entries').doc(id),
       index: id => user.collection('entryIndex').doc(id),
-      preferences: user.collection('preferences').doc('current'),
     };
   };
 
-  async function getAccount(ref) {
-    return { ...epochsOf(readAccount(await ref.account.get())), serverNow: now() };
+  /** The first call after sign-in also joins. Repeated or simultaneous calls never change joinedAt. */
+  function getAccount(ref) {
+    return db.runTransaction(async tx => {
+      let account = (await tx.get(ref.account)).data();
+      const at = now();
+      // Joining again needs a new sign-in, so a device that was still signed in cannot reopen a closed account.
+      const rejoins = account?.status === 'withdrawn' && account.withdrawnAt && ref.signedInAt > millis(account.withdrawnAt);
+      if (!account || rejoins) {
+        const found = await Promise.all(DIARY_DATA.map(name => tx.get(ref.all(name).limit(1))));
+        // With data but no join record, this is not a new user. After closure, old data must never be shown again.
+        if (found.every(({ empty }) => empty)) {
+          account = { ownerEpoch: (account?.ownerEpoch ?? 0) + 1, contentEpoch: (account?.contentEpoch ?? 0) + 1,
+            status: 'active', joinedAt: new Date(at) };
+          tx.set(ref.account, account);
+        }
+      }
+      account = readAccount(account);
+      return { ...epochsOf(account), earliestEntryDate: earliestEntryDate(account), serverNow: at };
+    });
   }
 
   /** Also used when the user picks another date: the server checks the new date again. */
   function beginDraft(ref, input) {
-    const request = parse(input, SCHEMAS.begin), { draftId, mode, entryDate, entryId, baseRevision, continuesDraftId } = request;
+    const request = parse(input, SCHEMAS.begin), { draftId, mode, entryDate, entryId, baseRevision } = request;
     const isEdit = mode === 'edit';
     if (isEdit !== (entryId !== undefined) || isEdit !== (baseRevision !== undefined)) throw invalid();
     const slotKey = isEdit ? `edit-${entryId}` : 'new-current';
     return db.runTransaction(async tx => {
-      const [accountDoc, sessionDoc, draftDoc, checkDoc, continuedDoc] = await tx.getAll(ref.account, ref.session(draftId),
-        ref.draft(slotKey), isEdit ? ref.entry(entryId) : ref.preferences, ref.session(continuesDraftId ?? draftId));
-      const at = now(), account = readAccount(accountDoc), draft = draftDoc.data();
+      const [accountDoc, sessionDoc, draftDoc, entryDoc] = await tx.getAll(ref.account, ref.session(draftId),
+        ref.draft(slotKey), ...(isEdit ? [ref.entry(entryId)] : []));
+      const at = now(), account = readAccount(accountDoc.data()), draft = draftDoc.data();
       assertEpochs(account, request);
       let session = sessionDoc.data();
       if (session) {
@@ -139,27 +175,18 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
         if (session.slotKey !== slotKey) throw invalid();
       }
       if (isEdit) {
-        if (!isEditable(checkDoc)) throw new ApiError(404, 'entry_missing');
-        const entry = checkDoc.data();
+        if (!isEditable(entryDoc)) throw new ApiError(404, 'entry_missing');
+        const entry = entryDoc.data();
         if (entry.entryDate !== entryDate) throw invalid('date_not_allowed');
         if (entry.revision !== baseRevision) throw conflict('revision_changed');
-      }
+      } else assertNewDate(account, entryDate, at);
       if (session?.entryDate === entryDate && session.baseRevision === baseRevision) return { sessionId: session.sessionId };
 
-      // A copy split off after a conflict keeps the date and deadline that the server already checked.
-      const old = continuesDraftId && continuesDraftId !== draftId ? continuedDoc.data() : undefined;
-      const continued = !session && old?.status === 'active' && old.slotKey === slotKey && old.entryDate === entryDate &&
-        sameEpochs(old, account) && at < validUntil(old, draft) ? old : undefined;
-      if (!isEdit && !continued) {
-        const boundaryHour = checkDoc.data()?.boundaryHour ?? 0;
-        const serviceDate = daysAgo => new Date(at + (9 - boundaryHour - 24 * daysAgo) * HOUR).toISOString().slice(0, 10);
-        if (entryDate !== serviceDate(0) && entryDate !== serviceDate(1)) throw invalid('date_not_allowed');
-      }
       session = {
         draftId, slotKey, mode, entryDate, ...(isEdit ? { entryId, baseRevision } : {}), ...epochsOf(account), status: 'active',
         sessionId: session?.sessionId ?? randomUUID(),
-        serverStartedAt: session?.serverStartedAt ?? continued?.serverStartedAt ?? new Date(at),
-        expiresAt: session?.expiresAt ?? (continued ? new Date(validUntil(continued, draft)) : new Date(at + DRAFT_TTL_MS)),
+        serverStartedAt: session?.serverStartedAt ?? new Date(at),
+        expiresAt: session?.expiresAt ?? new Date(at + DRAFT_TTL_MS),
       };
       tx.set(ref.session(draftId), session);
       return { sessionId: session.sessionId };
@@ -171,7 +198,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     if (draftId !== null && !isId(draftId)) throw invalid();
     const [accountDoc, draftDoc, entryDoc, sessionDoc] = await db.getAll(ref.account, ref.draft(slot),
       entryId ? ref.entry(entryId) : ref.account, draftId ? ref.session(draftId) : ref.account);
-    const at = now(), account = readAccount(accountDoc), draft = draftDoc.data();
+    const at = now(), account = readAccount(accountDoc.data()), draft = draftDoc.data();
     const readable = holdsSlot(draft, account, at) && (mode === 'new' || isEditable(entryDoc));
     let session = null;
     if (draftId && sessionDoc.exists) {
@@ -196,10 +223,10 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const request = parse(input, SCHEMAS.put), { draftId, writerId, mutationId, clientChangeSeq } = request;
     return db.runTransaction(async tx => {
       const [accountDoc, sessionDoc, draftDoc] = await tx.getAll(ref.account, ref.session(draftId), ref.draft(slot));
-      const at = now(), account = readAccount(accountDoc), session = sessionDoc.data(), draft = draftDoc.data();
+      const at = now(), account = readAccount(accountDoc.data()), session = sessionDoc.data(), draft = draftDoc.data();
       assertEpochs(account, request);
       assertUsable(session, draft, account, at);
-      assertSession(session, request);
+      assertSession(session, request, account, at);
       if (session.slotKey !== slot) throw invalid();
       const answer = (saved, ackedChangeSeq) =>
         ({ serverVersion: saved.serverVersion, ackedChangeSeq, expiresAt: millis(saved.expiresAt), serverNow: at });
@@ -218,8 +245,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
         const waitMs = millis(mine.serverSavedAt) + minPutIntervalMs - at;
         if (waitMs > 0) throw new ApiError(429, 'rate_limited', { retryAfterMs: waitMs });
       }
-      const expiresAt = new Date(Math.min(at + DRAFT_TTL_MS, millis(session.serverStartedAt) + maxSessionMs));
-      if (at >= expiresAt.getTime()) throw gone('expired');
+      const expiresAt = new Date(at + DRAFT_TTL_MS);
       const saved = {
         schemaVersion: 2, draftId, slotKey: slot, mode: session.mode, sessionId: session.sessionId,
         ...(session.mode === 'edit' ? { entryId: session.entryId, baseRevision: session.baseRevision } : {}),
@@ -238,9 +264,11 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const request = parse(input, SCHEMAS.close), { draftId, reason } = request;
     return db.runTransaction(async tx => {
       const [accountDoc, sessionDoc, draftDoc] = await tx.getAll(ref.account, ref.session(draftId), ref.draft(slot));
-      const account = readAccount(accountDoc), session = sessionDoc.data(), draft = draftDoc.data();
+      const account = readAccount(accountDoc.data()), session = sessionDoc.data(), draft = draftDoc.data();
       // After "delete all", every older draft is already invalid.
       if (!sameEpochs(account, request)) return { status: 'closed' };
+      // A user who has not joined has no drafts. A record here would look like old data and block joining.
+      if (!accountDoc.exists && !session) return { status: 'closed' };
       if (session && session.slotKey !== slot) throw invalid();
       if (session && session.status !== 'active') return { status: session.status };
       const at = new Date(now());
@@ -256,7 +284,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     if (!request.body.trim()) throw invalid();
     return db.runTransaction(async tx => {
       const [accountDoc, operationDoc, sessionDoc] = await tx.getAll(ref.account, ref.operation(mutationId), ref.session(draftId));
-      const at = now(), account = readAccount(accountDoc), session = sessionDoc.data();
+      const at = now(), account = readAccount(accountDoc.data()), session = sessionDoc.data();
       assertEpochs(account, request);
       if (operationDoc.exists) {
         const { contentEpoch: _epoch, ownerEpoch: _owner, draftId: savedDraftId, ...receipt } = operationDoc.data();
@@ -267,7 +295,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       }
       const draft = session && (await tx.get(ref.draft(session.slotKey))).data();
       assertUsable(session, draft, account, at);
-      assertSession(session, request);
+      assertSession(session, request, account, at);
       const mine = draft?.draftId === draftId && draft.status === 'active' ? draft : undefined;
       // Finishing the draft removes its server text. Never remove another device's text that this one has not seen.
       if (mine && mine.lastWriterId !== writerId && mine.serverVersion !== request.knownServerVersion && !sameContent(mine, request)) {
@@ -303,7 +331,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
   async function getCommitStatus(ref, mutationId) {
     if (!isId(mutationId)) throw invalid();
     const [accountDoc, operationDoc] = await db.getAll(ref.account, ref.operation(mutationId));
-    const account = readAccount(accountDoc);
+    const account = readAccount(accountDoc.data());
     if (!operationDoc.exists) return { commit: null };
     const { draftId: _draftId, ownerEpoch, contentEpoch, ...receipt } = operationDoc.data();
     assertEpochs(account, { ownerEpoch, contentEpoch });
@@ -321,7 +349,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     }
     // As in the Security Rules, only the verified Toss sign-in (custom token) is accepted.
     if (!isId(user?.uid) || user.firebase?.sign_in_provider !== 'custom') throw new ApiError(401, 'unauthorized');
-    return paths(user.uid);
+    return paths(user.uid, user.auth_time * 1000);
   }
   async function readJson(request) {
     if (!(request.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/json')) throw new ApiError(415, 'invalid');

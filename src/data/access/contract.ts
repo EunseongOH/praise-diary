@@ -78,8 +78,6 @@ export type CommitReceipt = {
 /** The server issues a session only after checking the date. It also expires, so it is checked again on every save. */
 export type BeginDraftRequest = AccountEpochs & {
   draftId: string; entryDate: string;
-  /** A copy split off after a conflict keeps the old draft's already checked date and deadline. */
-  continuesDraftId?: string;
 } & ({ mode: 'new' } | { mode: 'edit'; entryId: string; baseRevision: number });
 type DraftWrite = AccountEpochs & DraftContent & {
   draftId: string; sessionId: string; writerId: string; mutationId: string; clientChangeSeq: number;
@@ -100,7 +98,9 @@ export type DraftLookup = AccountEpochs & {
   session: { status: 'active' | 'expired' | 'closed' } | { status: 'committed'; commit: CommitReceipt } | null;
 };
 export interface DraftSyncGateway {
-  getAccount(): Promise<AccountEpochs & { serverNow: number }>;
+  /** The first call after sign-in also records when the user joined. earliestEntryDate is the first date a new diary may
+   * have. null = the join time is unknown, so no new diary can be written. */
+  getAccount(): Promise<AccountEpochs & { earliestEntryDate: string | null; serverNow: number }>;
   beginDraft(request: BeginDraftRequest): Promise<{ sessionId: string }>;
   getDraft(slot: DraftSlot, draftId?: string): Promise<DraftLookup>;
   putDraft(slot: DraftSlot, request: PutDraftRequest): Promise<PutDraftResult>;

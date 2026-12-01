@@ -3,8 +3,9 @@
 // ONLY after the server-to-server mTLS authentication-code exchange.
 //
 // Every entry and its text-free entryIndex document change in one transaction.
-// Only the server (backend/drafts/draft-api.mjs) creates diaries. Rules cannot check that
-// a date was really chosen as today or yesterday, or that "delete all" did not happen since.
+// Only the server (backend/drafts/draft-api.mjs) creates diaries. It checks the date against the
+// month the user joined and today's date in Korea, and that "delete all" did not happen since.
+// userLifecycle holds the join time: clients can neither read nor write it.
 // Known limit: updatedAt of a direct edit comes from the client.
 rules_version = '2';
 service cloud.firestore {
