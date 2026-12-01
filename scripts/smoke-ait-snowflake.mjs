@@ -99,10 +99,10 @@ try {
   const clipBefore = await firstEl.evaluate(el => getComputedStyle(el).clipPath);
   await sleep(420);
   const clipAfter = await firstEl.evaluate(el => getComputedStyle(el).clipPath);
-  assert.notEqual(clipAfter, clipBefore, 'First-day bottom→top reveal must animate its clip-path');
+  assert.notEqual(clipAfter, clipBefore, 'First-day centre-out reveal must animate its clip-path');
   await waitPaint(page);
   await page.locator('[data-snowflake="first-growth"][data-phase="settled"]').waitFor({ timeout: 6000 });
-  console.log('PASS first-day 0→1 growth: animated bottom-up reveal and settled');
+  console.log('PASS first-day 0→1 growth: animated centre-out reveal and settled');
 
   // Date 4→5: the actual Saved event must progress to settled (not just render a static canvas).
   await clickScenario(page, '새 날짜 성장', 'growth');

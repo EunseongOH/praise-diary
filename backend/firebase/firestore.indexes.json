@@ -1,0 +1,26 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "entries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entryDate", "order": "DESCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "entryIndex",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "entryDate", "order": "DESCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "entries", "fieldPath": "body", "indexes": [] },
+    { "collectionGroup": "entries", "fieldPath": "title", "indexes": [] },
+    { "collectionGroup": "entries", "fieldPath": "referencePrompt", "indexes": [] },
+    { "collectionGroup": "reflections", "fieldPath": "body", "indexes": [] }
+  ]
+}

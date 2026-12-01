@@ -55,9 +55,11 @@ export interface DiaryRepository {
   markArtworkSeen(artworkKey: string): Promise<void>;
 }
 
+/** unavailable = offline / timeout: a write may or may not have reached the server, so never show it as saved. */
+export type DiaryAccessErrorCode = 'invalid' | 'conflict' | 'not_found' | 'unauthorized' | 'unavailable';
 export class DiaryAccessError extends Error {
-  readonly code: 'invalid' | 'conflict' | 'not_found' | 'unauthorized';
-  constructor(code: 'invalid' | 'conflict' | 'not_found' | 'unauthorized', message: string) {
+  readonly code: DiaryAccessErrorCode;
+  constructor(code: DiaryAccessErrorCode, message: string) {
     super(message);
     this.code = code;
     this.name = 'DiaryAccessError';

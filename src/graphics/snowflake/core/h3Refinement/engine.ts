@@ -44,7 +44,8 @@ export const CORE_MOTION = {
 export type CoreOpts = { share: number; period: number; strength: number };
 export const defaultCore = (): CoreOpts => ({ share: 0.2, period: 20, strength: 1 });
 
-export type Mover = { i: number; slot: number; edge: number; cell: number; group: 0 | 1; ox: number; oy: number; oz: number; nx: number; ny: number; R: number; Rz: number; amp: number; ph: number; size: number; rot: number; rest: number };
+export type Mover = { i: number; slot: number; edge: number; cell: number; group: 0 | 1; ox: number; oy: number; oz: number; nx: number; ny: number; R: number; Rz: number; amp: number; ph: number; size: number; rot: number; rest: number;
+  startAt?: number }; // app addition (day-1 seed, see ../../seedMotion.ts): at rest until this art time; undefined = the unchanged I3 mover
 export type IState = HState & {
   design: IVariant; halo: HaloMode; core: CoreOpts & { on: boolean }; omegaCore: number;
   movers: Mover[]; moverOf: Int32Array; dynamic: Uint8Array; roi: number[];
@@ -105,6 +106,13 @@ function orbit(m: Mover, th: number, amp: number) {
   const cc = 1 - amp * (1 - c);
   return { x: m.ox + m.nx * lat, y: m.oy + m.ny * lat, z: m.oz - m.Rz * (1 - c) * amp, c: cc, sz: 1 - (C.depthSize * (1 - cc)) / 2 };
 }
+/** 1 for every I3 mover; a day-1 seed mover eases from rest (0) to full motion (1) */
+const SEED_EASE = 6;
+export function moverGain(m: Mover, t: number) {
+  if (m.startAt === undefined) return 1;
+  const x = Math.max(0, Math.min(1, (t - m.startAt) / SEED_EASE));
+  return x * x * (3 - 2 * x);
+}
 export const coreTheta = (is: IState, m: Mover, t: number) => is.omegaCore * t + m.ph;
 
 /** what the renderer draws for active glyph i at time t (core movers: own orbit; everything else: Gate 2H H3 = 2G poseAt) */
@@ -112,7 +120,8 @@ export function poseI(is: IState, i: number, t: number, out: Pose): Pose {
   const mi = is.moverOf[i]!;
   if (mi < 0) return poseAt(is.rs, i, t, out);
   const m = is.movers[mi]!;
-  const p = orbit(m, coreTheta(is, m, t), m.amp);
+  const gain = moverGain(m, t);
+  const p = orbit(m, coreTheta(is, m, t), m.amp * gain);
   const f = (1 + p.c) / 2;
   const k = CAMERA / (CAMERA - p.z);
   const size = m.size * p.sz, squash = 1 - (1 - C.squashMin) * (1 - Math.abs(p.c));
@@ -121,14 +130,22 @@ export function poseI(is: IState, i: number, t: number, out: Pose): Pose {
   out.a = cr; out.b = sr; out.c = -sr * squash; out.d = cr * squash;
   out.visible = true; out.level = 0;
   out.opacity = m.rest * (C.opacityMin + (1 - C.opacityMin) * Math.pow(f, C.opacityGamma));
-  out.spark = Math.pow(f, 3);
+  out.spark = Math.pow(f, 3) * gain;
   return out;
 }
 
 /** light: core movers follow their current depth with the theme's strand rule; everything else = Gate 2H lightOf */
 export function lightI(is: IState, i: number, t: number, f: Pose, out: Light): Light {
-  if (is.moverOf[i]! < 0) return lightOf(is, i, t, f, out);
+  const mi = is.moverOf[i]!;
+  if (mi < 0) return lightOf(is, i, t, f, out);
   const T = is.theme.lighting;
+  const gain = moverGain(is.movers[mi]!, t);
+  if (gain < 1) { // day-1 seed easing in: blend from the glyph's own resting light
+    const front = gain > 0 ? Math.cbrt(f.spark / gain) : 1, rest = is.staticL[i]!;
+    out.L = rest + gain * (T.strand.min + (1 - T.strand.min) * Math.pow(front, T.strand.gamma) - rest);
+    out.tier = gain > 0 && out.L >= T.frontGlow.from ? 1 : 0;
+    return out;
+  }
   out.tier = 0;
   out.L = T.strand.min + (1 - T.strand.min) * Math.pow(Math.cbrt(f.spark), T.strand.gamma);
   if (out.L >= T.frontGlow.from) out.tier = 1;

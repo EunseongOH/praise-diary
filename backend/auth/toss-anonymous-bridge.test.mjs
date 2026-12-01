@@ -58,3 +58,15 @@ test('server refuses to initialize without verified exchange and signed session 
   assert.throws(() => makeTossAnonymousBridge({ allowedOrigins: [origin], issueSession: () => {} }));
   assert.throws(() => makeTossAnonymousBridge({ allowedOrigins: ['http://insecure.example.test'], exchangeCodeWithToss: () => {}, issueSession: () => {} }));
 });
+test('a rejected origin is never named in the CORS response', async () => {
+  const handle = makeTossAnonymousBridge({
+    allowedOrigins: ['https://allowed.example'],
+    exchangeCodeWithToss: async () => { throw Error('must not be called'); },
+    issueSession: async () => { throw Error('must not be called'); },
+  });
+  for (const method of ['OPTIONS', 'POST']) {
+    const response = await handle(new Request('https://auth.example/session', { method, headers: { Origin: 'https://evil.example' } }));
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
+  }
+});

@@ -3,7 +3,8 @@ import type { DiaryReflection, MonthId } from '../types.ts';
 
 /** Per authenticated session only. Never share between users, log out = clear().
  * Inflight deduplication avoids repeated home ↔ calendar ↔ collection reads.
- * Every successful write invalidates the affected month(s).
+ * Every successful write invalidates the affected month. A failed one clears everything: its response may have
+ * been lost after the server saved it, or another device changed the diary first.
  */
 export class CachedDiaryRepository implements DiaryRepository {
   private readonly months = new Map<MonthId, EntryRecord[]>();
@@ -37,20 +38,24 @@ export class CachedDiaryRepository implements DiaryRepository {
   listArchivePage(q: PageRequest) { return this.source.listArchivePage(q); }
   listYearIndex(year: number) { return this.source.listYearIndex(year); }
   getEntry(id: string) { return this.source.getEntry(id); }
+  private async write<T>(work: Promise<T>): Promise<T> {
+    try { return await work; } catch (error) { this.clear(); throw error; }
+  }
   async createEntry(draft: EntryDraft) {
-    const saved = await this.source.createEntry(draft);
+    const saved = await this.write(this.source.createEntry(draft));
     this.invalidateMonth(saved.entryDate.slice(0, 7) as MonthId);
     return saved;
   }
   async updateEntry(edit: EntryEdit) {
-    const saved = await this.source.updateEntry(edit);
+    const saved = await this.write(this.source.updateEntry(edit));
     this.invalidateMonth(saved.entryDate.slice(0, 7) as MonthId);
     return saved;
   }
   async deleteEntry(id: string, expectedRevision: number) {
-    const before = await this.source.getEntry(id);
-    const ok = await this.source.deleteEntry(id, expectedRevision);
-    if (ok && before) this.invalidateMonth(before.entryDate.slice(0, 7) as MonthId);
+    const ok = await this.write(this.source.deleteEntry(id, expectedRevision));
+    // The cache already knows the month: no extra server read. If it does not, a load may still be running, so clear.
+    const month = [...this.months].find(([, entries]) => entries.some(e => e.id === id))?.[0];
+    if (month) this.invalidateMonth(month); else this.clear();
     return ok;
   }
   listReflections(entryId: string) { return this.source.listReflections(entryId); }

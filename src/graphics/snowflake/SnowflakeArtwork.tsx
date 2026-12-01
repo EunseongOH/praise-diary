@@ -75,7 +75,7 @@ export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, la
   if (!E.length) return null;
   // First-ever praise: no "before" snapshot exists. The previous event pipeline
   // required B and therefore waited forever, leaving the save experience stuck.
-  // Reveal the actual first-day Canvas bottom→top instead, then keep its I3 idle motion.
+  // Reveal the actual first-day Canvas from its centre instead, then keep its I3 idle motion.
   if (event && event.before.length === 0) {
     if (!state) return <div className="snowflake-artwork" data-snowflake="pending" aria-hidden="true" />;
     return <SnowflakeFirstGrowth key={event.id} id={event.id} snap={state} label={label} onPlaybackState={onPlaybackState} />;

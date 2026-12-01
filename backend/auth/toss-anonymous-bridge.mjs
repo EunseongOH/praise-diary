@@ -28,7 +28,7 @@ export function makeTossAnonymousBridge({ exchangeCodeWithToss, issueSession, al
   });
   return async function handle(request) {
     const origin = request.headers.get('Origin');
-    if (!origin || !allowedOrigins.includes(origin)) return response(403, { error: 'origin_not_allowed' }, origin);
+    if (!origin || !allowedOrigins.includes(origin)) return response(403, { error: 'origin_not_allowed' });
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: {
         'Access-Control-Allow-Origin': origin,
