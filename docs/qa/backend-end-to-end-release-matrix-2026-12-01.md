@@ -1,5 +1,8 @@
 # 다정록 백엔드 | 사용자 여정·보안·데이터 복원 QA 매트릭스 v0.1
 
+> **추가 검수:** `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`의 `DATEWIN-01~22`는 신규 날짜 정책 구현 후 반드시 검수. 이 QA 문서의 '오늘/어제만 작성'을 가정한 항목은 DATEWIN 규칙으로 대체하며 예전 48시간 상한은 검수 대상에서 제외한다. 총 검수 시나리오의 집계가 중복될 수 있으므로 결과 보고 시 별도 표시.
+
+
 2026-12-01. **여기 적힌 시험은 앞으로 실행해야 할 체크리스트다. 문서 생성은 테스트 PASS가 아니다.**
 기준: docs/spec/44_Backend_Product_Policies_Drafts_Trash_Device_Backup_2026-12-01.md, docs/backend/claude-code-backend-implementation-2026-12-01.md.
 
