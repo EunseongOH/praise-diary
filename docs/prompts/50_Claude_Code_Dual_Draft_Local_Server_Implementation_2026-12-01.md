@@ -1,5 +1,8 @@
 # Claude Code 실행 프롬프트 — 다정록 기기 + 서버 신규·수정 초안
 
+> **후속 사용자 확정:** 날짜 정책은 `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`, 실행 프롬프트는 `docs/prompts/51_Claude_Code_Entry_Date_Window_Calendar_Write_2026-12-01.md` 우선. 아래의 오늘/어제 제한 및 48시간 유예 가정은 최신 정책으로 교체한다.
+
+
 아래 내용을 **Claude Code의 현재 다정록 저장소 작업 세션에 그대로 전달**한다.
 
 ---
