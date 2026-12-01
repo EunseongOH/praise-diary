@@ -85,7 +85,7 @@ firebase deploy --only firestore:rules --project dajeongrok-a5f49
 비밀값은 채팅, GitHub, `VITE_` 환경변수에 넣지 않는다.
 
 - 앱인토스 콘솔의 `dajeongrok` 앱 권한과 QR 테스트 환경
-- 해당 미니앱의 mTLS 인증서와 개인키. 서버의 비밀 저장소에만 보관
+- 해당 미니앱의 mTLS 인증서와 개인키(사용자가 발급함). 등록 전 확인과 Secret Manager 절차는 [`toss-auth-mtls.md`](toss-auth-mtls.md)를 따른다
 - 인증 브리지의 HTTPS 주소와 허용할 WebView 출처
 - 사용자 ID를 만드는 32자 이상의 HMAC 비밀값과 백업·교체 절차
 - custom token을 발급할 최소 권한의 서버 계정. 가능하면 JSON 키를 만들지 않음

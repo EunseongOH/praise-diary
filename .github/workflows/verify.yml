@@ -28,7 +28,7 @@ jobs:
       - name: Verify portable diary repository and Toss auth-code boundary
         run: |
           node --experimental-strip-types --test tests/access-contract.test.ts tests/toss-session-client.test.ts
-          node --test backend/auth/toss-anonymous-bridge.test.mjs backend/auth/verified-user-id.test.mjs
+          npm run test:auth
       - name: Setup Java for the Firestore emulator
         uses: actions/setup-java@v4
         with:
@@ -52,6 +52,8 @@ jobs:
         run: npm run bundle:ait:review
       - name: Smoke test December Canvas in exact sandbox build assets
         run: node scripts/smoke-ait-snowflake.mjs
+      - name: Check the source and every built app for secrets before uploading artifacts
+        run: npm run check:secrets
       - name: Upload sandbox-only Apps-in-Toss bundle
         if: success()
         uses: actions/upload-artifact@v4
