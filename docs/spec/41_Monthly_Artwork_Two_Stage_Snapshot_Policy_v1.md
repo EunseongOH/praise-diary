@@ -1,5 +1,7 @@
 # 다정록 월간 작품 2단계 스냅샷 정책 v1.0
 
+> **마감 시점과 마감 후 수정은 `47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md`를 우선한다.** 달은 하루 경계를 적용한 서비스 날짜가 다음 달이 될 때 마감한다. 마감 후 새로 쓰거나 수정한 글은 작품에 반영하지 않는다. 삭제·탈퇴 때 원문과 파생 데이터를 지우는 원칙은 그대로다.
+
 **정책 확정 2026-11-27 · 사용자 승인**  
 **설계 명세만 반영 — 실제 snapshot 저장 코드·IndexedDB 보안·클라우드 배포는 아직 구현하지 않음.**  
 관련: `37_Entry_Experience_Real_Artwork_Preview_v1.md`, `38_Backend_Privacy_Cost_Architecture_v0.1.md`, `40_Service_Wide_Data_Access_and_Backend_Decision_v0.2.md`.
