@@ -89,5 +89,5 @@
 - **로컬 `demo-dajeongrok-local` Auth/Firestore Emulator에서 실사용자 없는 테스트 먼저**, 보안 rules/A·B 계정 분리/캐시/데이터 revision. 신규 DB 지역(서울 우선 검토)은 생성 후 변경 불가. 사용자 승인 없이 DB 생성/Blaze 과금/Rules·Functions 배포·실 데이터 조작 금지.
 - Rules 초안 `reduceMotion`와 앱 계약 `reducedMotion` 차이, 회고 내장배열과 Repository 1:N 차이는 실제 adapter 구현 전 확정/테스트 필요. Firebase SDK를 화면 컴포넌트에 직접 분산 연결하지 않는다.
 
-## 작품 성장 방향·글자 반영 범위 [2026-12-01 사용자 확정]
-- `docs/handoff/48_User_Decisions_Artwork_Growth_and_Glyphs_2026-12-01.md`가 위의 "아래→위" 규칙보다 우선한다. 눈꽃은 중심→바깥으로 자라고, 이후 작품은 모양에 맞는 방향을 고른다. 본문 글자는 후보이며 전부 보일 필요는 없지만, 보이는 글자의 출처는 정확해야 한다.
+## 작품 성장 방향·글자 반영 범위·1일차 움직임 [2026-12-01 사용자 확정]
+- `docs/handoff/48_User_Decisions_Artwork_Growth_and_Glyphs_2026-12-01.md`가 위의 "아래→위" 규칙보다 우선한다. 눈꽃은 중심→바깥으로 자라고, 이후 작품은 모양에 맞는 방향을 고른다. 본문 글자는 후보이며 전부 보일 필요는 없지만, 보이는 글자의 출처는 정확해야 한다. 눈꽃은 1일차부터 일부 글자가 움직인다.

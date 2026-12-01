@@ -51,29 +51,30 @@ Repository, 캐시, 브리지 문제는 아직 화면에 연결되지 않은 코
 
 ## 최종 로컬 검사
 
-기준 커밋은 `c05dd59`다. 이후에는 실패한 테스트의 기대값과 문서만 바꿨다.
+1일차 모션을 포함한 커밋 `2062883`에서 모든 단계를 다시 실행했고, 이후에는 문서만 바꿨다.
 
 | 검사 | 결과 |
 |---|---|
 | `npm run check` | **PASS** |
-| Playwright E2E | **PASS** 65/65 |
+| Playwright E2E | **PASS** 67/67 |
 | 데이터 계약·토스 클라이언트 | **PASS** 14/14 |
 | 인증 브리지·사용자 ID | **PASS** 7/7 |
-| 출시 준비·앱인토스 연동 | 첫 실행 **FAIL** 8/9 → 수정 후 **PASS** |
+| 출시 준비·앱인토스 연동 | **PASS** 9/9 (`c05dd59`에서는 **FAIL** 8/9, `5837ed4`에서 수정) |
 | D1 스키마(선택하지 않은 비교안) | **PASS** |
-| Firestore 에뮬레이터 `npm run test:firebase` | **PASS** 18/18 (`c05dd59` 커밋 직전의 같은 코드) |
+| Firestore 에뮬레이터 `npm run test:firebase` | **PASS** 18/18 |
 | `npm run bundle:ait:review` | **PASS** (샌드박스 전용) |
 | `node scripts/smoke-ait-snowflake.mjs` | **PASS** (모션 경로 6개, Chromium) |
-| `npm run audit:ait:strict` | 예상대로 종료 코드 1, **출시 차단 유지** |
-| GitHub CI(Node 24) | 결과는 이 브랜치의 PR에서 확인 |
+| `npm run audit:ait:strict` | `c05dd59`에서 예상대로 종료 코드 1, **출시 차단 유지** |
+| GitHub CI(Node 24) | `7a5cf3a`(1일차 모션 추가 전) **PASS**. 이후 커밋의 결과는 PR #17에서 확인 |
 
-출시 준비·앱인토스 연동 검사의 첫 실패는 테스트가 예전 "bottom→top" 문구를 요구해서 생겼다. 새 문구와 실제 CSS 키프레임을 확인하도록 바꿨다.
+`c05dd59`에서 출시 준비·앱인토스 연동 검사가 실패한 것은 테스트가 예전 "bottom→top" 문구를 요구했기 때문이다. 새 문구와 실제 CSS 키프레임을 확인하도록 바꿨다.
 
 ## 정책과 구현의 차이
 
 | 항목 | 상태 |
 |---|---|
 | 눈꽃은 중심→바깥으로 성장 | **PASS** ([48번 결정](../handoff/48_User_Decisions_Artwork_Growth_and_Glyphs_2026-12-01.md)) |
+| 눈꽃은 1일차부터 일부 글자가 움직임 | **PASS** (데스크톱 브라우저, [48번 결정](../handoff/48_User_Decisions_Artwork_Growth_and_Glyphs_2026-12-01.md)) |
 | 12월 목표 미정(`targetDays: null`) | **PASS**. 15일 완성 연출은 검수용 |
 | 1월 작품은 제작 전 | **PASS**. 가짜 미리보기를 보여주지 않음 |
 | 앱 화면과 Repository 연결, 영구 저장 | **NOT_RUN**. 실제 인증을 확인한 뒤 별도 PR에서 진행 |
@@ -83,8 +84,7 @@ Repository, 캐시, 브리지 문제는 아직 화면에 연결되지 않은 코
 
 ## 결정이 필요한 항목
 
-1. 1일차 눈꽃에도 유휴 모션을 넣을지. 현재 움직이는 글자는 28개 중 0개다.
-2. 12월 정식 목표 일수
-3. 늦게 동기화된 일기를 받아줄 유예 시간
-4. 실제 Firebase 설정 변경. [승인 절차](../backend/firebase-setup-and-approval-gates.md)에 따라 하나씩 결정
-5. 의존성 버전을 고정할 lockfile을 추가할지
+1. 12월 정식 목표 일수
+2. 늦게 동기화된 일기를 받아줄 유예 시간
+3. 실제 Firebase 설정 변경. [승인 절차](../backend/firebase-setup-and-approval-gates.md)에 따라 하나씩 결정
+4. 의존성 버전을 고정할 lockfile을 추가할지
