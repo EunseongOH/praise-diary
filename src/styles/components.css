@@ -124,14 +124,23 @@
 .home-calendar-day[aria-pressed=true][aria-current=date] .home-calendar-day__mark{box-shadow:inset 0 0 0 var(--focus-width) var(--accent),inset 0 0 0 calc(var(--focus-width) + 1px) var(--accent-ink)}
 .home-calendar-day.has-entry[aria-pressed=true] .home-calendar-day__mark::after{content:'';position:absolute;inset-block-end:var(--calendar-entry-dot);inline-size:var(--calendar-entry-dot);block-size:var(--calendar-entry-dot);border-radius:50%;background:currentColor}
 @media(forced-colors:active){.home-calendar-day[aria-pressed=true] .home-calendar-day__mark{outline:var(--focus-width) solid Highlight}}
-.ui-date-backdrop{padding-inline:var(--space-1)}
-.ui-date-dialog{display:flex;flex-direction:column;gap:var(--gap-controls);width:min(100%,var(--date-dialog-width));padding:var(--period-padding) var(--date-dialog-inset)}
-.ui-date-dialog .small-caption{padding-inline:var(--space-2);font-size:var(--type-meta);text-align:center}
-/* Always six weeks high, so the month buttons do not move while the user presses them. */
-.ui-date-dialog .home-calendar-grid{grid-template-rows:auto repeat(6,minmax(var(--touch),auto))}
-.ui-date-dialog .ui-period-grid{min-height:var(--date-months-height)}
-.ui-date-dialog .home-calendar-day[aria-current=date]:not([aria-pressed=true]) .home-calendar-day__mark{box-shadow:inset 0 0 0 1px var(--field-border)}
-.ui-date-dialog .home-calendar-day:not(:disabled):not([aria-pressed=true]):hover .home-calendar-day__mark{background:var(--surface-green)}
+.ui-date-backdrop{align-items:flex-end;padding:0}
+.ui-date-sheet{display:flex;flex-direction:column;gap:var(--gap-controls);width:min(100%,var(--content-width));padding:var(--period-padding) var(--date-sheet-inset) calc(var(--period-padding) + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-md) var(--radius-md) 0 0}
+/* With large text the sheet scrolls. Its parts are never squeezed over each other. */
+.ui-date-sheet>*{flex:none}
+/* The heading stays in the middle, also when there is no arrow on one or both sides. */
+.ui-date-header{display:grid;grid-template-columns:var(--touch) minmax(0,1fr) var(--touch);align-items:center}
+.ui-date-header>*{grid-row:1}
+.ui-date-header>.ui-icon-button:first-child{grid-column:1}
+.ui-date-header>.ui-period-heading{grid-column:2}
+.ui-date-header>.ui-icon-button:last-child{grid-column:3}
+/* Six weeks and two lines of text always fit, so the buttons do not move while the user presses them. */
+.ui-date-sheet .home-calendar-grid{grid-template-rows:auto repeat(6,minmax(var(--touch),auto))}
+.ui-date-sheet .ui-period-grid{min-height:var(--date-months-height)}
+.ui-date-note{min-height:calc(2 * 1.5 * var(--type-meta));text-align:center}
+.ui-date-note .small-caption{color:var(--muted);font-size:var(--type-meta);line-height:1.5;word-break:keep-all}
+.ui-date-sheet .home-calendar-day[aria-current=date]:not([aria-pressed=true]) .home-calendar-day__mark{box-shadow:inset 0 0 0 1px var(--field-border)}
+.ui-date-sheet .home-calendar-day:not(:disabled):not([aria-pressed=true]):hover .home-calendar-day__mark{background:var(--surface-green)}
 @media(max-width:348px){.home-integrated>.home-calendar-area{grid-column:1/-1;padding-inline:var(--calendar-narrow-inset);overflow-x:auto}}
 /* Writer uses the same fields and actions in all three review layouts. */
 .app-content--writer{padding-block-start:var(--gap-component)}

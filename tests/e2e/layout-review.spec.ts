@@ -41,7 +41,7 @@ for(const width of [320,390,430]){
  await page.keyboard.press('ArrowDown');await page.keyboard.press('Escape');await expect(popup).toHaveCount(0);await expect(monthSelect).toBeFocused();
  await page.getByRole('button',{name:'칭찬 남기기',exact:true}).click();
  const date=page.getByRole('button',{name:/^일기를 남길 날짜/});await expect(page.locator('.writer-layout')).toHaveAttribute('data-variant','A');
- await date.click();await page.getByRole('dialog').locator('[data-date="2026-12-09"]').click();const yesterday=await date.getAttribute('data-value');
+ await date.click();await page.getByRole('dialog').locator('[data-date="2026-12-09"]').click();await page.getByRole('dialog').getByRole('button',{name:'12월 9일로 변경'}).click();const yesterday=await date.getAttribute('data-value');
  const body=page.getByRole('textbox',{name:'나에게 남길 칭찬'});await body.fill('검수 기록');
  const disclosure=page.getByRole('button',{name:'어떤 칭찬을 남길지 고민되나요?'});await disclosure.click();
  const questions=page.locator('.ui-prompt-option');await expect(questions).toHaveCount(2);const initial=await questions.allTextContents();await page.getByRole('button',{name:'다른 질문 보기'}).click();await expect(questions).toHaveCount(2);const refreshed=await questions.allTextContents();expect(refreshed.every(q=>!initial.includes(q))).toBeTruthy();const prompt=questions.first();await expect(prompt).toBeVisible();

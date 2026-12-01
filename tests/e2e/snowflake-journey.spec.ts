@@ -121,6 +121,7 @@ test('rediscovery stays open after deleting to 9 and then everything; delete-all
   expect((await stored(page)).entries).toHaveLength(9); // nothing is deleted before the last step
   await dialog.getByRole('button', { name: '모두 삭제하기' }).click();
   await expect(page.getByText('모든 칭찬일기를 삭제했어요.')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__snowflakeReview?.builds() ?? 0)).toBe(0); // FREEZE-10: no text in the artwork cache
   const state = await stored(page);
   expect([state.entries, state.reflections]).toEqual([[], []]);
   expect(state.letterDrawUnlockedAt).toBeTruthy();
@@ -132,7 +133,23 @@ test('rediscovery stays open after deleting to 9 and then everything; delete-all
   expect(errors).toEqual([]);
 });
 
-test('a diary saved to an earlier date is in the same artwork on every screen', async ({ page }) => {
+test('FREEZE-10: deleting a diary also clears its text from the artwork cache in memory', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = await start(page, THREE);
+  await sources(page, 3);
+  const builds = () => page.evaluate(() => window.__snowflakeReview!.builds());
+  expect(await builds()).toBeGreaterThan(0);
+  await openFromCalendar(page, day(16), '제목 b');
+  await button(page, '일기 삭제하기').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제하기' }).click();
+  await expect.poll(builds).toBe(0); // a new, empty cache
+  await backToArtwork(page);
+  expect(ids(await sources(page, 2))).toEqual(['a', 'c']);
+  expect(await builds()).toBe(1); // only the new state was built
+  expect(errors).toEqual([]);
+});
+
+test('a diary saved to an earlier date of this month is in the same artwork on every screen', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = await start(page, THREE);
   await sameEverywhere(page, 3);
@@ -188,7 +205,8 @@ test('a failed save keeps the draft and never shows success; leaving asks first;
   await expect(body).toHaveValue('지켜야 할 가상 초안');
 
   await page.getByRole('button', { name: /^일기를 남길 날짜/ }).click();
-  await page.locator('.ui-date-dialog [data-date="2026-12-19"]').click();
+  await page.locator('.ui-date-sheet [data-date="2026-12-19"]').click();
+  await page.getByRole('button', { name: '12월 19일로 변경' }).click();
   await expect(body).toHaveValue('지켜야 할 가상 초안');
   await save.click();
   await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();

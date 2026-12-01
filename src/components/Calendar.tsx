@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import { COPY } from '../content/copy';
 import { shiftMonth } from '../data/themes';
 import type { MonthId } from '../data/types';
-import { formatDay, formatMonth, isWritable, monthOf, type EntryWindow } from '../lib/date';
+import { formatDay, formatMonth, isMonthClosed, isWritable, monthOf, shortDay, type EntryWindow } from '../lib/date';
 import { Icon } from './icons';
-import { ActionGroup, IconButton, TextAction, useModal } from './ui';
+import { ActionGroup, Button, IconButton, TextAction, useModal } from './ui';
 
 /** Calendar layout uses calendar dates, not device timezone or diary-day boundary. */
 export function calendarCells(month: MonthId): Array<string | null> {
@@ -64,43 +64,48 @@ export function DatePicker({ open, onOpenChange, ...props }: DatePickerProps & {
   return <div className="ui-compact-select">
     <button type="button" className="ui-compact-select__trigger" aria-label={`일기를 남길 날짜: ${date === today ? '오늘, ' : ''}${formatDay(date)}`}
       aria-haspopup="dialog" aria-expanded={open} data-value={date} onClick={() => onOpenChange(true)}>
-      <span className="ui-compact-select__label">{date === today ? `오늘 · ${date.slice(5).replace('-', '.')}` : formatDay(date)}</span>
+      <span className="ui-compact-select__label">{shortDay(date)}</span>
       <Icon name="chevron-down" size="inline"/>
     </button>
-    {open && createPortal(<DateDialog {...props} onClose={() => onOpenChange(false)}/>, document.body)}
+    {open && createPortal(<DateSheet {...props} onClose={() => onOpenChange(false)}/>, document.body)}
   </div>;
 }
 
-function DateDialog({ date, today, window: range, onChange, onClose }: DatePickerProps & { onClose: () => void }) {
+/** Nothing changes until the date is confirmed. */
+function DateSheet({ date, today, window: range, onChange, onClose }: DatePickerProps & { onClose: () => void }) {
   const last = monthOf(range.latest);
   const first = range.earliest !== null && range.earliest < range.latest ? monthOf(range.earliest) : last;
   const within = (month: MonthId) => month < first ? first : month > last ? last : month;
+  const [picked, setPicked] = useState(date);
   const [view, setView] = useState<{ month: MonthId; choosingMonth: boolean; focus?: string }>(
     () => ({ month: within(monthOf(date)), choosingMonth: false }));
   const { month, choosingMonth } = view, year = month.slice(0, 4);
   const panel = useRef<HTMLElement>(null), heading = useRef<HTMLButtonElement>(null);
   useModal(panel, onClose, ['[aria-pressed=true]', '[aria-current=date]:not(:disabled)']);
-  // After moving, the focused button may be gone or disabled. Focus must not leave the calendar.
+  // After moving, the focused button may be gone. Focus must not leave the calendar.
   useEffect(() => {
     const active = document.activeElement;
     const target = view.focus && panel.current?.querySelector<HTMLElement>(`[data-date="${view.focus}"]:not(:disabled)`);
     if (target) target.focus();
     else if (!active || !panel.current?.contains(active) || active.matches(':disabled')) heading.current?.focus();
   }, [view]);
-  const move = (by: number) => setView({ month: within(shiftMonth(month, choosingMonth ? by * 12 : by)), choosingMonth });
-  const canMove = (by: number) => {
+  // An arrow exists only if there is a month (or year) in that direction.
+  const arrow = (by: -1 | 1) => {
     const [at, end] = [month, by < 0 ? first : last].map(m => choosingMonth ? m.slice(0, 4) : m) as [string, string];
-    return by < 0 ? at > end : at < end;
+    return (by < 0 ? at > end : at < end) && <IconButton icon={by < 0 ? 'chevron-left' : 'chevron-right'}
+      label={`${by < 0 ? '이전' : '다음'} ${choosingMonth ? '해' : '달'}`}
+      onClick={() => setView({ month: within(shiftMonth(month, choosingMonth ? by * 12 : by)), choosingMonth })}/>;
   };
-  const unit = choosingMonth ? '해' : '달';
+  const title = <span aria-live="polite">{choosingMonth ? `${year}년` : formatMonth(month)}</span>;
   return <div className="dialog-backdrop ui-date-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <section ref={panel} className="dialog ui-date-dialog" role="dialog" aria-modal="true" aria-label="일기를 남길 날짜 선택">
-      <div className="ui-period-header">
-        <IconButton icon="chevron-left" label={`이전 ${unit}`} disabled={!canMove(-1)} onClick={() => move(-1)}/>
-        <button ref={heading} type="button" className="ui-period-heading" aria-expanded={choosingMonth} onClick={() => setView({ month, choosingMonth: !choosingMonth })}>
-          <span aria-live="polite">{choosingMonth ? `${year}년` : formatMonth(month)}</span><Icon name="chevron-down" size="inline"/>
-        </button>
-        <IconButton icon="chevron-right" label={`다음 ${unit}`} disabled={!canMove(1)} onClick={() => move(1)}/>
+    <section ref={panel} className="dialog ui-date-sheet" role="dialog" aria-modal="true" aria-label="일기를 남길 날짜 선택">
+      <div className="ui-date-header">
+        {arrow(-1)}
+        {first === last ? <div className="ui-period-heading">{title}</div>
+          : <button ref={heading} type="button" className="ui-period-heading" aria-expanded={choosingMonth} onClick={() => setView({ month, choosingMonth: !choosingMonth })}>
+            {title}<Icon name="chevron-down" size="inline"/>
+          </button>}
+        {arrow(1)}
       </div>
       {choosingMonth ? <div className="ui-period-grid" role="group" aria-label="월 선택" onKeyDown={arrowKeys(3)}>
         {Array.from({ length: 12 }, (_, i) => {
@@ -108,12 +113,14 @@ function DateDialog({ date, today, window: range, onChange, onClose }: DatePicke
           return <button key={value} type="button" className="ui-period-cell" aria-label={formatMonth(value)} aria-pressed={value === month}
             disabled={value < first || value > last} onClick={() => setView({ month: value, choosingMonth: false })}>{i + 1}월</button>;
         })}
-      </div> : <CalendarGrid month={month} label={`${formatMonth(month)} 날짜 선택`} today={today} selected={date} window={range}
-        onSelect={day => { onChange(day); onClose(); }}/>}
-      <p className="small-caption">{windowText(range)}</p>
+      </div> : <CalendarGrid month={month} label={`${formatMonth(month)} 날짜 선택`} today={today} selected={picked} window={range} onSelect={setPicked}/>}
+      <div className="ui-date-note" aria-live="polite">
+        {!choosingMonth && isMonthClosed(`${month}-01`, today) && <p className="small-caption">{COPY.write.pastMonth}</p>}
+      </div>
       <ActionGroup>
         <TextAction onClick={() => setView({ month: within(monthOf(today)), choosingMonth: false, focus: today })}>오늘로 이동</TextAction>
         <TextAction onClick={onClose}>닫기</TextAction>
+        <Button size="compact" disabled={!isWritable(picked, range)} onClick={() => { onChange(picked); onClose(); }}>{shortDay(picked)}로 변경</Button>
       </ActionGroup>
     </section>
   </div>;

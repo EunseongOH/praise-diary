@@ -13,6 +13,7 @@ import { DiaryContent } from '../components/DiaryContent';
 import { JarArtwork } from '../components/JarArtwork';
 import { stackCount } from '../graphics/rediscover-motion.mjs';
 import { ArtworkSlot } from '../graphics/ArtworkSlot';
+import { clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
@@ -23,13 +24,14 @@ import { COPY, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
 import { SNOWFLAKE_ARTWORK, SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { findPrompt, pickPrompts, type Prompt, type PromptDay } from '../data/prompts';
-import { initialState, loadState, saveState, reconcileRediscoveryUnlock, writtenDays, dateHasEntry, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
+import { initialState, loadState, saveState, reconcileRediscoveryUnlock, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
-import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isWritable, koreanClock, monthOf, relativeDay, serviceDate, todayAndYesterday, type EntryWindow } from '../lib/date';
+import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, todayAndYesterday, type EntryWindow } from '../lib/date';
 
 type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'information';
+/** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
 
@@ -312,7 +314,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const saveEntry = async () => {
     const writer = draftWriter.current;
     if (!writerBody.trim() || savingRef.current) return;
-    const { entryWindow } = datesAt(readClock());
+    const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
     let receipt: CommitReceipt | undefined;
     if (writer?.commit) {
@@ -326,8 +328,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         return;
       } finally { savingRef.current = false; setSaving(false); }
     }
+    // With a backend, only the server decides this.
+    const closed = receipt ? receipt.artworkClosed : isMonthClosed(writerDate, serviceDate(now, state.boundaryHour));
     if (page.editId) {
-      if (!persist({ ...state, entries: state.entries.map(entry => entry.id === page.editId ? { ...entry, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: receipt?.revision ?? revisionOf(entry) + 1 } : entry) })) return;
+      if (!persist({ ...state, entries: state.entries.map(entry => entry.id === page.editId ? { ...entry, ...artworkFields(entry, writerBody.trim(), closed), title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: receipt?.revision ?? revisionOf(entry) + 1 } : entry) })) return;
       if (!receipt) void writer?.discard().catch(() => {});
       setDraftSaved(true);
       setPage(stack.at(-1) ?? { screen: 'detail', entryId: page.editId }); setStack(previous => previous.slice(0,-1));
@@ -337,20 +341,20 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
     const beforeDays = writtenDays(state.entries, month);
-    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...(receipt ? { revision: receipt.revision } : {}) };
+    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, writerBody.trim(), closed), ...(receipt ? { revision: receipt.revision } : {}) };
     const newCount = state.entries.length + 1;
     const unlockTime = !state.letterDrawUnlockedAt && newCount >= 10 ? new Date().toISOString() : state.letterDrawUnlockedAt;
-    const afterDays = beforeDays + (dateHasEntry(state.entries, writerDate) ? 0 : 1);
+    const afterDays = writtenDays([...state.entries, next], month);
     // The 15-day target is NOT confirmed for December. Only a deliberate review query may preview that policy.
     const previewGoal = SNOWFLAKE_REVIEW && new URLSearchParams(window.location.search).get('goalPreview') === '15' && theme?.kind === 'snowflake' ? 15 : undefined;
     const target = previewGoal ?? theme?.targetDays ?? null;
-    const mode = target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
-    const feedback = selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
+    const mode = closed ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
+    const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (!persist({ ...state, entries: [...state.entries, next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter })) return;
     if (!receipt) void writer?.discard().catch(() => {});
     setDraftSaved(true);
     setSelectedDay(null);
-    setArtworkPhase(SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'preparing' : 'settled');
+    setArtworkPhase(mode && SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'preparing' : 'settled');
     setStack([]);
     setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: feedback.text });
     if (unlockTime && !state.letterDrawUnlockedAt) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
@@ -359,12 +363,13 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!confirmDelete) return;
     if (backend) { setConfirmDelete(null); setToast(COPY.draft.notConnected); return; }
     if (!persist(removeDiary(state,confirmDelete))) return;
+    void clearArtworkCaches();
     void drafts.forget({ id: confirmDelete }).catch(() => {});
     setConfirmDelete(null); back();
     setToast('일기를 삭제했어요.');
   };
   const entryToDelete = confirmDelete ? state.entries.find(e => e.id === confirmDelete) : undefined;
-  const lastOnDate = entryToDelete ? state.entries.filter(e => e.entryDate === entryToDelete.entryDate).length === 1 : false;
+  const lastOnDate = entryToDelete ? artworkEntries(state.entries, monthOf(entryToDelete.entryDate)).filter(e => e.entryDate === entryToDelete.entryDate).length === 1 : false;
   const eligibleForRediscovery = state.entries; // Prototype: recently written eligible; minimum age is not yet agreed.
   const drawn = eligibleForRediscovery.find(e => e.id === drawnId);
   const completeDraw = (id:string) => {
@@ -451,7 +456,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     <main className={`app-content ${!isTabPage ? 'app-content--no-tabs' : ''} ${page.screen === 'home' ? 'app-content--home-integrated' : ''} ${page.screen==='write'?'app-content--writer':''} ${isArchiveF?'app-content--archive-f':''}`} id="main-content">
       {page.screen === 'home' && <HomeShell month={viewMonth} months={homeMonths} mode={homeMode} today={today} window={entryWindow}
         selectedDay={homeDay} onSelectDay={setSelectedDay}
-        theme={themeFor(viewMonth)} entries={monthEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
+        theme={themeFor(viewMonth)} entries={monthEntries(state.entries, viewMonth)} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
         onMonth={month => { setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeMode(mode); setSelectedDay(null); }}
         onWrite={() => startWrite(undefined, homeDay)} onSettings={() => navigate({screen:'settings'})}
         onDay={day => navigate({screen:'list', month:viewMonth, day})}
@@ -466,7 +471,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
       {page.screen === 'saved' && <div className="space-stack immersive-detail">
         <div className="month-detail-title"><span className="eyebrow">{page.day && formatDay(page.day)}</span><h1 className="page-title">{page.mode === 'complete' && artworkPhase !== 'settled' ? '칭찬을 남겼어요.' : (page.savedText ?? savedMessage(monthTheme,page.mode ?? 'growth'))}</h1></div>
-        {<div className="illustration-stage"><ArtworkSlot theme={monthTheme} writtenDays={writtenDays(state.entries,currentMonth)} letterCount={monthEntries(state.entries,currentMonth).length} entries={monthEntries(state.entries,currentMonth)} letterSource={monthEntries(state.entries,currentMonth).map(e => e.body).join(' ')} reducedMotion={state.reducedMotion} fromWrittenDays={page.mode === 'growth' || page.mode === 'complete' ? page.previousWrittenDays : undefined} variant="saved" playback={page.entryId ? { kind: page.mode ?? 'growth', eventId: page.entryId } : undefined} onPlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)} /></div>}
+        {page.mode && <div className="illustration-stage"><ArtworkSlot theme={monthTheme} writtenDays={writtenDays(state.entries,currentMonth)} letterCount={artworkEntries(state.entries,currentMonth).length} entries={artworkEntries(state.entries,currentMonth)} letterSource={artworkEntries(state.entries,currentMonth).map(e => e.body).join(' ')} reducedMotion={state.reducedMotion} fromWrittenDays={page.mode === 'growth' || page.mode === 'complete' ? page.previousWrittenDays : undefined} variant="saved" playback={page.entryId ? { kind: page.mode ?? 'growth', eventId: page.entryId } : undefined} onPlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)} /></div>}
         <p className="description text-center">칭찬을 잘 남겼어요.</p>
         {showArtworkWait && artworkPhase === 'preparing' && <p className="saved-artwork-status" role="status">지난 칭찬들이 모여 눈꽃을 피울 준비를 하고 있어요.</p>}
         <div className="action-stack"><Button onClick={() => startWrite()}>칭찬 하나 더 남기기</Button><Button variant="secondary" onClick={() => { setStack([]); setPage({screen:'home'}); }}>홈으로 돌아가기</Button></div>
@@ -518,12 +523,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     </main>
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
     {toast && <Toast message={toast} />}
-    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate)} 덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.`} confirmLabel="삭제하기" danger onConfirm={deleteOne} onCancel={() => setConfirmDelete(null)} />}
+    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} 덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.`} confirmLabel="삭제하기" danger onConfirm={deleteOne} onCancel={() => setConfirmDelete(null)} />}
     {leaveWriting && <Dialog title="작성을 그만할까요?" description="아직 저장하지 않은 내용이 사라질 수 있어요." confirmLabel="작성 그만하기" danger onConfirm={confirmLeave} onCancel={() => setLeaveWriting(false)} />}
     {draftToRestore && <Dialog {...restoreCopy(draftToRestore)} onConfirm={resumeDraft}
       onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}
     {deleteAllStage===1 && <Dialog title="모든 칭찬일기를 삭제할까요?" description={COPY.deletion.impact} confirmLabel="계속" danger onConfirm={() => setDeleteAllStage(2)} onCancel={() => setDeleteAllStage(0)} />}
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
-    {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => {if(backend){setDeleteAllStage(0);setToast(COPY.draft.notConnected);return;}if(!persist({...state,entries:[],reflections:[]}))return;void drafts.clearAll().catch(() => {});setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');}} onCancel={() => setDeleteAllStage(0)} />}
+    {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => {if(backend){setDeleteAllStage(0);setToast(COPY.draft.notConnected);return;}if(!persist({...state,entries:[],reflections:[]}))return;void clearArtworkCaches();void drafts.clearAll().catch(() => {});setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');}} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
 }

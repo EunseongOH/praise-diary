@@ -87,7 +87,8 @@ const serverDraft = async (name = 'new-current') => (await collection('drafts').
 const entries = async (user = 'A') => (await collection('entries', user).orderBy('createdAt').get()).docs.map(d => ({ id: d.id, ...d.data() }) as { id: string; body: string; entryDate: string; revision: number });
 const day = (page: Page, date: string) => page.locator(`.home-integrated [data-date="${date}"]`);
 const writerDate = (page: Page) => page.getByRole('button', { name: /^일기를 남길 날짜/ });
-const pick = (page: Page, date: string) => page.locator(`.ui-date-dialog [data-date="${date}"]`);
+const pick = (page: Page, date: string) => page.locator(`.ui-date-sheet [data-date="${date}"]`);
+const confirmDate = (page: Page) => page.locator('.ui-date-sheet').getByRole('button', { name: /로 변경$/ }).click();
 const calendar = (page: Page) => page.getByRole('button', { name: '달력으로 보기' }).click();
 async function showMonth(page: Page, name: string, list = '달력 월 선택') {
   await page.getByRole('combobox', { name: list }).click();
@@ -409,7 +410,7 @@ test('DD-08/09/15: an edit draft follows its diary across devices; a changed or 
   expect((await entries()).map(e => e.id)).toEqual([first!.id]);
 });
 
-test('DD-10/11/19: a draft started on New Year\'s Eve is restored after midnight, saved to December 31, and ends after 12 hours', async ({ browser }) => {
+test('DD-10/11/19, FREEZE-06: a draft started on New Year\'s Eve is restored after midnight and saved to December 31, but December\'s artwork is final', async ({ browser }) => {
   const phone = await openDevice(browser, { time: '2026-12-31T23:50:00+09:00' });
   await openWriter(phone);
   await body(phone).fill('한 해의 마지막 글');
@@ -424,19 +425,21 @@ test('DD-10/11/19: a draft started on New Year\'s Eve is restored after midnight
   await save(phone).click();
   await expect(savedScreen(phone)).toBeVisible();
   await expect(phone.getByText('2026년 12월 31일')).toBeVisible();
-  await expect(phone.locator('canvas, svg').first()).toBeVisible();
+  await expect(phone.locator('.artwork-slot')).toHaveCount(0);
   expect((await entries()).map(e => e.entryDate)).toEqual(['2026-12-31']);
   expect((await collection('entryIndex').get()).docs.map(d => d.data().entryDate)).toEqual(['2026-12-31']);
 
-  // It counts for December's artwork, not January's.
+  // It is a December record, but it is in neither December's nor January's artwork.
   await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
   const month = phone.getByRole('combobox', { name: '작품 월 선택' });
   await expect(month).toContainText('2027년 1월');
   await expect(phone.getByText('1일의 칭찬')).toHaveCount(0);
   await month.click();
   await phone.getByRole('option', { name: '2026년 12월' }).click();
-  await expect(phone.getByText('1일의 칭찬')).toBeVisible();
-  await expect(phone.getByRole('img', { name: /12월의 눈꽃, 1일의 칭찬으로 자란 작품/ }).first()).toBeVisible();
+  await expect(phone.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
+  await calendar(phone);
+  await expect(phone.locator('.home-calendar-day.has-entry')).toHaveAttribute('data-date', '2026-12-31');
+  await phone.getByRole('button', { name: '작품으로 보기' }).click();
 
   await save(phone).click(); // a past month has only the + button, which has the same name
   await body(phone).fill('열두 시간 뒤에 사라질 초안');
@@ -464,6 +467,7 @@ test('a date the server refuses keeps the text, never changes the date silently,
   expect([(await slot(phone)).body, (await slot(phone)).entryDate, await entries()]).toEqual(['서버가 거절한 날짜의 글', '2027-03-20', []]);
   await writerDate(phone).click();
   await pick(phone, '2027-03-18').click();
+  await confirmDate(phone);
   await save(phone).click();
   await expect(savedScreen(phone)).toBeVisible();
   expect((await entries()).map(e => [e.entryDate, e.body])).toEqual([['2027-03-18', '서버가 거절한 날짜의 글']]);
@@ -482,7 +486,7 @@ test('DATEWIN-05: a wrong device clock never chooses the date, also when it chan
     await writerDate(phone).click();
     await expect(pick(phone, '2027-03-01')).toBeEnabled(); // both joined in March
     await expect(pick(phone, '2027-03-21')).toBeDisabled();
-    await expect(phone.getByRole('button', { name: '이전 달' })).toBeDisabled();
+    await expect(phone.getByRole('button', { name: '이전 달' })).toHaveCount(0); // FREEZE-05: the join month is the only month
     await phone.keyboard.press('Escape');
     await body(phone).fill('시계가 틀린 기기의 글');
     await save(phone).click();
@@ -491,7 +495,7 @@ test('DATEWIN-05: a wrong device clock never chooses the date, also when it chan
   }
 });
 
-test('DATEWIN-04/07/12/13/14: a past date from the calendar, changed in the writer, follows the draft to another device and its own month', async ({ browser }) => {
+test('DATEWIN-04/07/12/13/14: a past date from the calendar, changed in the writer, follows the draft to another device; the closed month gets only the record', async ({ browser }) => {
   await joined('2026-12-20T12:00:00+09:00'); // joined months ago
   const phone = await openDevice(browser, { time: '2027-03-10T12:00:00+09:00' });
   await calendar(phone);
@@ -509,6 +513,7 @@ test('DATEWIN-04/07/12/13/14: a past date from the calendar, changed in the writ
   await writerDate(phone).click();
   await phone.getByRole('button', { name: '다음 달' }).click();
   await pick(phone, '2027-01-15').click();
+  await confirmDate(phone);
   await expect(body(phone)).toHaveValue('그대로인 본문');
   await expect.poll(async () => (await collection('writingSessions').doc(draftId).get()).data()!.entryDate).toBe('2027-01-15');
   await pass(phone, 26_000);
@@ -531,7 +536,7 @@ test('DATEWIN-04/07/12/13/14: a past date from the calendar, changed in the writ
   expect((await collection('entryIndex').get()).docs.map(d => d.data().entryDate)).toEqual(['2027-01-15']);
 
   await tablet.reload(); // counted from what the server stored
-  for (const [month, days] of [['2026년 12월', 0], ['2027년 3월', 0], ['2027년 1월', 1]] as const) {
+  for (const [month, days] of [['2026년 12월', 0], ['2027년 3월', 0], ['2027년 1월', 0]] as const) {
     await showMonth(tablet, month, '작품 월 선택');
     await expect(tablet.locator('.home-artwork-count')).toHaveText(`${days}일의 칭찬`);
   }
@@ -539,27 +544,88 @@ test('DATEWIN-04/07/12/13/14: a past date from the calendar, changed in the writ
   await expect(tablet.locator('.home-calendar-day.has-entry')).toHaveAttribute('data-date', '2027-01-15');
   await tablet.getByRole('button', { name: '도감' }).click();
   await tablet.locator('.month-tile[data-month="2027-01"]').click();
-  await expect(tablet.locator('.collection-meta')).toHaveText('1일의 칭찬');
+  await expect(tablet.locator('.collection-meta')).toHaveText('작품에 담긴 칭찬이 없어요');
 });
 
-test('DATEWIN-13: a diary added to December later grows December\'s artwork', async ({ browser }) => {
-  await joined('2026-12-31T23:59:59+09:00');
-  const phone = await openDevice(browser, { time: '2027-02-08T12:00:00+09:00' });
+test('FREEZE-06/07/08/12: after December closes, new records and edits never redraw, recompute or replay its artwork', async ({ browser }) => {
+  await joined('2026-12-20T12:00:00+09:00');
+  const old = await openDevice(browser, { time: '2026-12-20T12:00:00+09:00' });
+  await writeDiary(old, '12월에 남긴 칭찬 한마디');
+  await old.context().close();
+
+  const phone = await openDevice(browser, { time: '2027-01-08T12:00:00+09:00' });
+  // Set here, because `reducedMotion` in the Playwright config has no effect.
+  await phone.emulateMedia({ reducedMotion: 'reduce' });
+  let workers = 0;
+  phone.on('worker', () => { workers++; }); // the artwork is computed in a worker
+  const artwork = async () => {
+    if (await phone.getByRole('button', { name: '작품으로 보기' }).count()) await phone.getByRole('button', { name: '작품으로 보기' }).click();
+    await showMonth(phone, '2026년 12월', '작품 월 선택');
+    await expect(phone.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
+    const canvas = phone.locator('.home-artwork-stage canvas').first();
+    await expect(canvas).toBeVisible({ timeout: 30_000 });
+    await expect(phone.locator('.home-artwork-stage [data-snowflake="static"]')).toHaveAttribute('data-live', 'off');
+    let last = '';
+    // Motion is off, so the picture is final as soon as two reads in a row are equal.
+    await expect.poll(async () => { const previous = last; last = await canvas.evaluate(e => (e as HTMLCanvasElement).toDataURL()); return last === previous; }).toBe(true);
+    return last;
+  };
+  const before = await artwork();
+  const blank = await phone.locator('.home-artwork-stage canvas').first().evaluate(e => {
+    const { width, height } = e as HTMLCanvasElement;
+    return Object.assign(document.createElement('canvas'), { width, height }).toDataURL();
+  });
+  expect(before).not.toBe(blank);
+  const computed = workers;
+  expect(computed).toBeGreaterThan(0);
+
   await calendar(phone);
-  await showMonth(phone, '2026년 12월');
-  for (const text of ['늦게 남긴 첫 칭찬', '같은 날 둘째 칭찬']) {
-    await day(phone, '2026-12-05').click();
-    await phone.getByRole('button', { name: '12월 5일의 칭찬 남기기' }).click();
-    await body(phone).fill(text);
-    await save(phone).click();
-    await expect(savedScreen(phone)).toBeVisible();
-    await expect(phone.getByRole('img', { name: /12월의 눈꽃, 1일의 칭찬으로 자란 작품/ }).first()).toBeVisible();
-    await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
+  await day(phone, '2026-12-27').click();
+  await phone.getByRole('button', { name: '12월 27일의 칭찬 남기기' }).click();
+  await writerDate(phone).click();
+  await expect(phone.getByText('지난달에 대한 칭찬은 기록은 남지만, 작품에는 반영되지 않아요.', { exact: true })).toHaveCount(1);
+  await phone.keyboard.press('Escape');
+  await body(phone).fill('1월에 쓴 12월 글');
+  await save(phone).click();
+  await expect(savedScreen(phone)).toBeVisible();
+  await expect(phone.locator('.artwork-slot, canvas')).toHaveCount(0);
+  await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
+  await expect(phone.locator('.home-calendar-day.has-entry')).toHaveCount(2);
+  expect(await artwork() === before).toBe(true);
+
+  await calendar(phone);
+  await day(phone, '2026-12-20').click();
+  await phone.getByRole('button', { name: '이날의 칭찬 보기' }).click();
+  await phone.getByRole('button', { name: /12월에 남긴 칭찬 한마디/ }).click();
+  await edit(phone);
+  await body(phone).fill('1월에 완전히 새로 고쳐 쓴 본문');
+  await phone.getByRole('button', { name: '수정 완료' }).click();
+  await expect(phone.getByText('수정한 내용을 저장했어요.')).toBeVisible();
+  await phone.getByRole('button', { name: '뒤로가기' }).click();
+  await expect(phone.getByText('1월에 완전히 새로 고쳐 쓴 본문')).toBeVisible();
+  await phone.getByRole('button', { name: '뒤로가기' }).click();
+  expect(await artwork() === before).toBe(true);
+  for (let i = 0; i < 2; i++) { // opening the old month again and again
+    await phone.getByRole('button', { name: '도감' }).click();
+    await phone.locator('.month-tile[data-month="2026-12"]').click();
+    await expect(phone.locator('.collection-meta')).toHaveText('1일의 칭찬');
+    await expect(phone.locator('.collection-detail-stage canvas').first()).toBeVisible();
+    await phone.getByRole('button', { name: '뒤로가기' }).click();
+    await phone.getByRole('button', { name: '홈', exact: true }).click();
   }
-  expect((await entries()).map(e => e.entryDate)).toEqual(['2026-12-05', '2026-12-05']);
+  expect(workers).toBe(computed); // nothing was computed again
+
+  // The server decided this, and a new start from its data draws the same picture.
+  expect((await entries() as Array<{ entryDate: string; body: string; artworkExcluded?: true; artworkBody?: string }>)
+    .map(e => [e.entryDate, e.body, e.artworkExcluded, e.artworkBody])).toEqual([
+    ['2026-12-20', '1월에 완전히 새로 고쳐 쓴 본문', undefined, '12월에 남긴 칭찬 한마디'],
+    ['2026-12-27', '1월에 쓴 12월 글', true, undefined]]);
   await phone.reload();
-  await expect(phone.locator('.home-artwork-count')).toHaveText('0일의 칭찬'); // February
-  await showMonth(phone, '2026년 12월', '작품 월 선택');
+  expect(await artwork() === before).toBe(true);
+
+  await showMonth(phone, '2027년 1월', '작품 월 선택');
+  await expect(phone.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
+  await writeDiary(phone, '1월 글');
   await expect(phone.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
 });
 
@@ -571,8 +637,9 @@ test('DATEWIN-17/18: someone who joins at 01:00 with a 03:00 boundary starts in 
   await openWriter(phone);
   await expect(writerDate(phone)).toHaveAttribute('data-value', '2027-01-01'); // December 31 would be before the join month
   await writerDate(phone).click();
-  await expect(phone.getByRole('button', { name: '이전 달' })).toBeDisabled();
-  await expect(phone.getByText('2027년 1월 1일부터 오늘까지 날짜를 선택할 수 있어요.')).toBeVisible();
+  // FREEZE-05: December cannot be opened, so there is no arrow and no note.
+  await expect(phone.locator('.ui-date-header button')).toHaveCount(0);
+  await expect(phone.locator('.ui-date-note p')).toHaveCount(0);
   await phone.keyboard.press('Escape');
   await body(phone).fill('가입 첫 새벽의 글');
   await save(phone).click();
@@ -603,6 +670,7 @@ test('DATEWIN-20: the answer for an older date, arriving after the date was chan
   for (const date of ['2027-03-03', '2027-03-11']) {
     await writerDate(phone).click();
     await pick(phone, date).click();
+    await confirmDate(phone);
   }
   answers.shift()!();
   await expect.poll(() => asked).toEqual(['2027-03-20', '2027-03-11']); // the date in between is skipped

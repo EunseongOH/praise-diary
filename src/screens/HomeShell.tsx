@@ -11,7 +11,8 @@ type HomeProps = {
   month: MonthId; months: MonthId[]; mode: HomeMode; today: string; window: EntryWindow;
   /** Only in the calendar, and only a date of the month on screen. Both write buttons use it. Without it, they use today. */
   selectedDay?: string; onSelectDay: (day: string | null) => void;
-  theme?: MonthTheme; entries: DiaryEntry[]; reducedMotion: boolean;
+  /** entries: every record, for the calendar. artwork: only what this month's artwork is made of. */
+  theme?: MonthTheme; entries: DiaryEntry[]; artwork: DiaryEntry[]; reducedMotion: boolean;
   onMonth: (month: MonthId) => void; onMode: (mode: HomeMode) => void;
   onWrite: () => void; onSettings: () => void; onDay: (day: string) => void;
   onMonthEntries: () => void; onAllEntries: () => void; onArt: () => void;
@@ -22,7 +23,7 @@ export function HomeShell(p: HomeProps) {
   const current = p.month === monthOf(p.today);
   // A month opens on its first day in Korea, even if the user's diary day is still in the month before.
   const future = p.month > monthOf(p.window.latest);
-  const days = new Set(p.entries.map(e => e.entryDate));
+  const days = new Set(p.entries.map(e => e.entryDate)), artworkDays = new Set(p.artwork.map(e => e.entryDate)).size;
   const monthIndex = p.months.indexOf(p.month);
   const writeLabel = p.selectedDay ? `${shortDay(p.selectedDay)}의 칭찬 남기기`
     : !current ? COPY.home.newEntry : days.has(p.today) ? '칭찬 하나 더 남기기' : '칭찬 하나 남기기';
@@ -53,10 +54,10 @@ export function HomeShell(p: HomeProps) {
       {p.theme && <h1 className="home-artwork-title">{p.theme.title}</h1>}
       <div className="home-artwork-stage">
         {p.theme ? <button className="illustration-stage__view" type="button" onClick={p.onArt} aria-label="월간 작품 보기">
-          <ArtworkSlot theme={p.theme} writtenDays={days.size} letterCount={p.entries.length} entries={p.entries} reducedMotion={p.reducedMotion} letterSource={p.entries.map(e => e.body).join(' ')}/>
-        </button> : <ArtworkSlot writtenDays={days.size} letterCount={p.entries.length} entries={p.entries}/>}
+          <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}/>
+        </button> : <ArtworkSlot writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork}/>}
       </div>
-      <p className="home-artwork-count">{days.size}일의 칭찬</p>
+      <p className="home-artwork-count">{artworkDays}일의 칭찬</p>
       {current && days.size === 0 && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
     </> : <div className="home-calendar-area">
       <CalendarGrid month={p.month} label={`${formatMonth(p.month)} 기록 달력`} today={p.today} selected={p.selectedDay} window={p.window}

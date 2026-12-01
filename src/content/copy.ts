@@ -18,6 +18,8 @@ export const COPY = {
     bodyHint: '오늘의 나에게 칭찬 한마디를 남겨보세요.',
     bodyHintPast: '그날의 나에게 칭찬 한마디를 남겨보세요.',
     dateRange: (first: string) => `${first}부터 오늘까지 날짜를 선택할 수 있어요.`,
+    /** Approved wording: do not change. Shown only while the date calendar shows a closed month. */
+    pastMonth: '지난달에 대한 칭찬은 기록은 남지만, 작품에는 반영되지 않아요.',
     dateUnknown: '지금은 새 일기를 저장할 수 없어요. 작성한 내용은 그대로 있어요.',
     save: '칭찬 남기기', edit: '수정 완료',
     changeDay: (date: string) => `${date}의 일기로 기록돼요.`,
@@ -51,6 +53,7 @@ export const COPY = {
     locked: '아직 공개되지 않았어요.',
     suggest: '이런 그래픽은 어때요? 의견 남기기',
     monthEntries: '이달의 칭찬 보기',
+    recordsOnly: '작품에 담긴 칭찬이 없어요',
   },
   settings: {
     title: '설정', boundary: '하루가 바뀌는 시간',
@@ -82,7 +85,8 @@ export function savedMessage(theme: MonthTheme | undefined, mode: 'growth' | 'ad
   return snow ? '눈꽃이 조금 더 피어났어요.' : '붉은 양이 조금 더 자랐어요.';
 }
 
-export function deleteImpact(theme: MonthTheme | undefined, lastOnDate: boolean): string {
+export function deleteImpact(theme: MonthTheme | undefined, lastOnDate: boolean, inArtwork = true): string {
+  if (!inArtwork) return '작품에 담기지 않은 일기라 작품은 그대로예요.';
   if (!lastOnDate) return '이 일기를 삭제하면 그래픽에서 해당 글자가 사라져요.';
   if (theme?.kind === 'snowflake') return '12월의 눈꽃이 조금 녹아요.';
   if (theme?.kind === 'sheep') return '1월의 붉은 양이 조금 작아져요.';

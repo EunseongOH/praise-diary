@@ -27,6 +27,14 @@ const body = (page: Page) => page.getByRole('textbox', { name: '나에게 남길
 const writerDate = (page: Page) => page.getByRole('button', { name: /^일기를 남길 날짜/ });
 const picker = (page: Page) => page.getByRole('dialog', { name: '일기를 남길 날짜 선택' });
 const pick = (page: Page, date: string) => picker(page).locator(`[data-date="${date}"]`);
+const confirm = (page: Page) => picker(page).getByRole('button', { name: /로 변경$/ });
+const note = (page: Page) => page.getByText('지난달에 대한 칭찬은 기록은 남지만, 작품에는 반영되지 않아요.', { exact: true });
+const heading = (page: Page) => picker(page).locator('.ui-period-heading');
+async function choose(page: Page, date: string) {
+  await pick(page, date).click();
+  await confirm(page).click();
+  await expect(picker(page)).toHaveCount(0);
+}
 const back = (page: Page) => button(page, '뒤로가기').click();
 const save = (page: Page) => page.locator('.writer-layout .ui-button--full');
 async function showMonth(page: Page, label: string, list = '달력 월 선택') {
@@ -41,7 +49,7 @@ test('DATEWIN-06/08: the artwork home, and a calendar without a selected date, a
   await expect(bottom(page)).toHaveText('이달의 칭찬 보기'); // as before
   await plus(page).click();
   await expect(writerDate(page)).toHaveAttribute('data-value', '2027-03-20');
-  await expect(writerDate(page)).toHaveText('오늘 · 03.20');
+  await expect(writerDate(page)).toHaveText('3월 20일');
   await back(page);
 
   await button(page, '달력으로 보기').click(); // still January
@@ -135,16 +143,18 @@ test('future dates and dates before the first allowed one cannot be selected; ev
   await plus(page).click();
   await expect(writerDate(page)).toHaveAttribute('data-value', '2027-08-20');
   await writerDate(page).click();
-  await expect(button(page, '다음 달')).toBeDisabled();
-  await picker(page).locator('.ui-period-heading').click();
+  await expect(button(page, '다음 달')).toHaveCount(0); // no empty arrow is left
+  await heading(page).click();
+  await expect(button(page, '다음 해')).toHaveCount(0);
   await expect(picker(page).getByRole('button', { name: '2027년 9월' })).toBeDisabled();
   await button(page, '이전 해').click();
-  await expect(button(page, '이전 해')).toBeDisabled();
+  await expect(button(page, '이전 해')).toHaveCount(0);
+  await expect(button(page, '다음 해')).toBeVisible();
   await expect(picker(page).getByRole('button', { name: '2026년 11월' })).toBeDisabled();
   await expect(picker(page).getByRole('button', { name: '2026년 12월' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('DATEWIN-12/13: changing the date keeps the title, text and question, and the diary counts for its own month', async ({ page }) => {
+test('DATEWIN-12/13, FREEZE-06/09: changing the date keeps the title, text and question; a past month gets the record, but its artwork stays', async ({ page }) => {
   await start(page);
   await plus(page).click();
   await button(page, '제목 추가').click();
@@ -159,17 +169,21 @@ test('DATEWIN-12/13: changing the date keeps the title, text and question, and t
 
   for (const [date, word] of [['2027-03-19', '어제 '], ['2027-03-02', '그날 '], ['2027-03-20', '오늘 ']] as const) {
     await writerDate(page).click();
-    await pick(page, date).click();
-    await expect(picker(page)).toHaveCount(0);
+    await choose(page, date);
     await expect(writerDate(page)).toBeFocused();
     await expect(chosen).toContainText(word);
   }
   await expect(chosen).toContainText(question);
   await writerDate(page).click();
-  await picker(page).locator('.ui-period-heading').click();
+  await heading(page).click();
   await picker(page).getByRole('button', { name: '2027년 2월' }).click();
   await pick(page, '2027-02-28').click();
-  await expect(writerDate(page)).toHaveText('2027년 2월 28일');
+  await page.keyboard.press('Escape'); // not confirmed, so nothing changes
+  await expect(writerDate(page)).toHaveAttribute('data-value', '2027-03-20');
+  await writerDate(page).click();
+  await button(page, '이전 달').click();
+  await choose(page, '2027-02-28');
+  await expect(writerDate(page)).toHaveText('2월 28일');
   await expect(page.getByRole('textbox', { name: '제목 (선택)' })).toHaveValue('지켜야 할 제목');
   await expect(body(page)).toHaveValue('지켜야 할 본문');
   await expect.poll(() => draft(page)).toMatchObject({ entryDate: '2027-02-28', title: '지켜야 할 제목', body: '지켜야 할 본문' });
@@ -181,12 +195,16 @@ test('DATEWIN-12/13: changing the date keeps the title, text and question, and t
   await page.getByRole('alertdialog').getByRole('button', { name: '이어서 작성하기' }).click();
   await expect(writerDate(page)).toHaveAttribute('data-value', '2027-02-28');
   await writerDate(page).click();
-  await pick(page, '2027-02-03').click();
+  await expect(note(page)).toBeVisible(); // reopened on February
+  await choose(page, '2027-02-03');
+  await expect(note(page)).toHaveCount(0); // never on the writing screen itself
   await expect(chosen).toContainText('그날 ');
   await save(page).click();
   await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();
   await expect(page.getByText('2027년 2월 3일')).toBeVisible();
-  expect((await saved(page)).at(-1)).toMatchObject({ entryDate: '2027-02-03', title: '지켜야 할 제목', body: '지켜야 할 본문' });
+  await expect(page.getByRole('heading', { name: '칭찬을 남겼어요.' })).toBeVisible();
+  await expect(page.locator('.artwork-slot')).toHaveCount(0); // no artwork is drawn or animated
+  expect((await saved(page)).at(-1)).toMatchObject({ entryDate: '2027-02-03', artworkExcluded: true, title: '지켜야 할 제목', body: '지켜야 할 본문' });
   await expect.poll(() => draft(page)).toBeNull();
 
   // "One more" after a past date starts with today.
@@ -196,29 +214,145 @@ test('DATEWIN-12/13: changing the date keeps the title, text and question, and t
   await button(page, '홈으로 돌아가기').click();
   await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬'); // March is unchanged
   await showMonth(page, '2027년 2월', '작품 월 선택');
-  await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
+  await expect(page.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
   await button(page, '달력으로 보기').click();
   await expect(page.locator('.home-calendar-day.has-entry')).toHaveAttribute('data-date', '2027-02-03');
+  await button(page, '이달의 칭찬 보기').click();
+  await expect(page.getByText('지켜야 할 제목')).toBeVisible();
+  await back(page);
   await button(page, '도감').click();
   await page.locator('.month-tile[data-month="2027-02"]').click();
-  await expect(page.locator('.collection-meta')).toHaveText('1일의 칭찬');
+  await expect(page.locator('.collection-meta')).toHaveText('작품에 담긴 칭찬이 없어요');
+  await button(page, '이달의 칭찬 보기').click();
+  await expect(page.getByText('지켜야 할 제목')).toBeVisible();
 });
 
-test('several diaries on one past date add one day', async ({ page }) => {
+test('FREEZE-07: several diaries on one past date of this month add one day', async ({ page }) => {
   await start(page);
   for (const text of ['같은 날 첫 글', '같은 날 둘째 글']) {
     await button(page, '달력으로 보기').click();
-    await showMonth(page, '2027년 1월');
-    await day(page, '2027-01-10').click();
+    await day(page, '2027-03-10').click();
     await bottom(page).click();
+    await writerDate(page).click();
+    await expect(note(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await body(page).fill(text);
     await save(page).click();
+    await expect(page.locator('.artwork-slot')).toHaveCount(1);
     await button(page, '홈으로 돌아가기').click();
     await expect(selected(page)).toHaveCount(0);
     await button(page, '작품으로 보기').click();
-    await expect(page.locator('.home-artwork-count')).toHaveText('2일의 칭찬'); // January 4 and 10
+    await expect(page.locator('.home-artwork-count')).toHaveText('2일의 칭찬'); // March 7 and 10
   }
-  expect((await saved(page)).filter(e => e.entryDate === '2027-01-10')).toHaveLength(2);
+  expect((await saved(page)).filter(e => e.entryDate === '2027-03-10')).toHaveLength(2);
+  expect(JSON.stringify(await saved(page))).not.toContain('artwork');
+});
+
+test('FREEZE-01/02/03/04/05: the note appears only for a past month, and arrows only where a month can be opened', async ({ page }) => {
+  // FREEZE-01: the launch month. There is nowhere to move, so there is no arrow, month list or note.
+  await start(page, { now: '2026-12-20T12:00:00+09:00', entries: [] });
+  await plus(page).click();
+  await expect(writerDate(page)).toHaveText('12월 20일');
+  await writerDate(page).click();
+  await expect(heading(page)).toHaveText('2026년 12월');
+  await expect(picker(page).locator('.ui-date-header button, .ui-date-header svg')).toHaveCount(0);
+  await expect(note(page)).toHaveCount(0);
+  await expect(picker(page).locator('p')).toHaveCount(0);
+
+  // FREEZE-02~04: January of someone who could already write in December.
+  await page.clock.setFixedTime(new Date('2027-01-08T12:00:00+09:00'));
+  await page.reload();
+  await plus(page).click();
+  await writerDate(page).click();
+  for (let i = 0; i < 2; i++) {
+    await expect(note(page)).toHaveCount(0);
+    await expect(button(page, '다음 달')).toHaveCount(0);
+    await expect(pick(page, '2027-01-09')).toBeDisabled();
+    await button(page, '이전 달').click();
+    await expect(heading(page)).toHaveText('2026년 12월');
+    await expect(note(page)).toHaveCount(1);
+    await expect(note(page)).toBeVisible();
+    await expect(button(page, '이전 달')).toHaveCount(0);
+    await expect(pick(page, '2026-12-27')).toBeEnabled();
+    const style = await note(page).evaluate(e => { const { fontSize, color, backgroundColor } = getComputedStyle(e); return { fontSize, color, backgroundColor }; });
+    expect(style).toEqual({ fontSize: '13px', color: 'rgb(184, 174, 200)', backgroundColor: 'rgba(0, 0, 0, 0)' }); // --type-meta, --muted
+    await heading(page).click(); // the list of months is not a past month
+    await expect(note(page)).toHaveCount(0);
+    await heading(page).click();
+    await button(page, '다음 달').click();
+  }
+  // Closing and reopening checks the shown month again: it opens on the date's own month.
+  await button(page, '이전 달').click();
+  await pick(page, '2026-12-27').click();
+  await expect(confirm(page)).toHaveText('12월 27일로 변경');
+  await button(page, '닫기').click();
+  await expect(writerDate(page)).toHaveText('1월 8일');
+  await writerDate(page).click();
+  await expect(note(page)).toHaveCount(0);
+});
+
+test('FREEZE-06/08: adding or editing a past month\'s records changes its calendar and lists, but not its artwork', async ({ page }) => {
+  await start(page, { now: '2027-01-08T12:00:00+09:00', entries: [entry('dec', '2026-12-20', '마감 때의 본문')] });
+  const decemberArtwork = async () => {
+    await button(page, '홈').click();
+    if (await button(page, '작품으로 보기').count()) await button(page, '작품으로 보기').click();
+    await showMonth(page, '2026년 12월', '작품 월 선택');
+    return page.locator('.home-artwork-count').innerText();
+  };
+  expect(await decemberArtwork()).toBe('1일의 칭찬');
+  await button(page, '달력으로 보기').click();
+  await day(page, '2026-12-27').click();
+  await bottom(page).click();
+  await body(page).fill('1월에 쓴 12월 글');
+  await save(page).click();
+  await expect(page.locator('.artwork-slot')).toHaveCount(0);
+  await button(page, '홈으로 돌아가기').click();
+  await expect(page.locator('.home-calendar-day.has-entry')).toHaveCount(2);
+
+  await page.locator('[data-date="2026-12-20"]').click();
+  await button(page, '이날의 칭찬 보기').click();
+  await page.getByRole('button', { name: /마감 때의 본문/ }).click();
+  await button(page, '일기 수정하기').click();
+  await body(page).fill('1월에 고친 본문');
+  await button(page, '수정 완료').click();
+  await expect(page.getByText('1월에 고친 본문')).toBeVisible();
+  await expect(page.getByText('마감 때의 본문')).toHaveCount(0); // records and search use the new text only
+  expect(await saved(page)).toMatchObject([{ id: 'dec', body: '1월에 고친 본문', artworkBody: '마감 때의 본문' },
+    { entryDate: '2026-12-27', artworkExcluded: true }]);
+  await back(page); await back(page);
+  expect(await decemberArtwork()).toBe('1일의 칭찬');
+  await showMonth(page, '2027년 1월', '작품 월 선택');
+  await expect(page.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
+
+  // FREEZE-10: deleting says what happens to the artwork, and deletes the old text as well.
+  await button(page, '내가 남긴 칭찬 보기').click();
+  await page.getByRole('button', { name: /1월에 쓴 12월 글/ }).click();
+  await button(page, '일기 삭제하기').click();
+  await expect(page.getByRole('alertdialog')).toContainText('작품에 담기지 않은 일기라 작품은 그대로예요.');
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제하기' }).click();
+  await page.getByRole('button', { name: /1월에 고친 본문/ }).click();
+  await button(page, '일기 삭제하기').click();
+  await expect(page.getByRole('alertdialog')).toContainText('12월의 눈꽃이 조금 녹아요.');
+  await page.getByRole('alertdialog').getByRole('button', { name: '삭제하기' }).click();
+  expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }))).not.toContain('마감 때의 본문');
+});
+
+test('FREEZE: a month closes with the diary day (03:00), and the note follows it', async ({ page }) => {
+  for (const [now, closed] of [['2027-01-01T02:59:00+09:00', false], ['2027-01-01T03:00:00+09:00', true]] as const) {
+    await start(page, { now, entries: [], boundaryHour: 3 });
+    await plus(page).click();
+    await writerDate(page).click();
+    if (closed) await button(page, '이전 달').click();
+    await expect(heading(page)).toHaveText('2026년 12월');
+    await expect(note(page)).toHaveCount(closed ? 1 : 0);
+    await choose(page, '2026-12-31');
+    await body(page).fill(`마감 ${closed ? '뒤' : '앞'}의 글`);
+    await save(page).click();
+    await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();
+    await expect(page.locator('.artwork-slot')).toHaveCount(closed ? 0 : 1);
+    await button(page, '홈으로 돌아가기').click();
+  }
+  expect((await saved(page) as Array<{ artworkExcluded?: true }>).map(e => e.artworkExcluded)).toEqual([undefined, true]);
 });
 
 test('DATEWIN-14/15: a restored draft keeps its own date; "start over" uses the date that was selected', async ({ page }) => {
@@ -270,8 +404,9 @@ test('a draft with a date that is not allowed keeps its text and date, and can b
     await expect(save(page)).toBeDisabled();
     await expect(body(page)).toHaveValue('날짜만 틀린 글');
     await writerDate(page).click();
-    await expect(picker(page).locator('.ui-period-heading')).toHaveText(date < '2027' ? '2026년 12월' : '2027년 3월');
-    await pick(page, date < '2027' ? '2026-12-01' : '2027-03-20').click();
+    await expect(heading(page)).toHaveText(date < '2027' ? '2026년 12월' : '2027년 3월');
+    await expect(confirm(page)).toBeDisabled(); // the draft's own date cannot be confirmed
+    await choose(page, date < '2027' ? '2026-12-01' : '2027-03-20');
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(body(page)).toHaveValue('날짜만 틀린 글');
     await save(page).click();
@@ -288,7 +423,8 @@ test('the day boundary only suggests a date: after midnight the new date, month 
   await writerDate(page).click();
   await button(page, '다음 달').click();
   await expect(pick(page, '2027-01-02')).toBeDisabled();
-  await pick(page, '2027-01-01').click();
+  await expect(note(page)).toHaveCount(0);
+  await choose(page, '2027-01-01');
   await body(page).fill('새해 첫 새벽의 글');
   await save(page).click();
   await expect(page.getByText('2027년 1월 1일')).toBeVisible();
@@ -341,13 +477,19 @@ for (const [width, font] of [[320, '100%'], [320, '200%'], [390, '100%'], [430, 
     await writerDate(page).focus();
     await page.keyboard.press('Enter');
     await expect(pick(page, '2027-03-07')).toBeFocused();
-    const metrics = await picker(page).evaluate(dialog => {
-      const box = dialog.getBoundingClientRect();
-      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, sideScroll: dialog.scrollWidth > dialog.clientWidth,
-        small: [...dialog.querySelectorAll('button')].filter(b => { const r = b.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9; }).map(b => b.textContent) };
+    const metrics = () => picker(page).evaluate(sheet => {
+      const box = sheet.getBoundingClientRect(), boxes = [...sheet.children].map(e => e.getBoundingClientRect());
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, sideScroll: sheet.scrollWidth > sheet.clientWidth,
+        small: [...sheet.querySelectorAll('button')].filter(b => { const r = b.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9; }).map(b => b.textContent),
+        // A part that is squeezed lets its text run over the next one, although the boxes themselves do not overlap.
+        overlap: boxes.some((b, i) => i > 0 && b.top < boxes[i - 1]!.bottom - 0.5) || [...sheet.children].some(e => e.scrollHeight > e.clientHeight + 1) };
     });
-    expect(metrics).toMatchObject({ sideScroll: false, small: [] });
-    expect(metrics.left >= 0 && metrics.right <= width && metrics.top >= 0 && metrics.bottom <= 700).toBe(true);
+    const expectFits = async () => {
+      const m = await metrics();
+      expect(m).toMatchObject({ sideScroll: false, small: [], overlap: false });
+      expect(m.left >= 0 && m.right <= width && m.top >= 0 && Math.abs(m.bottom - 700) < 1).toBe(true); // a sheet at the bottom
+    };
+    await expectFits();
     await page.screenshot({ path: info.outputPath('picker.png') });
 
     await page.keyboard.press('ArrowUp'); // February is another page, so focus stays
@@ -357,33 +499,51 @@ for (const [width, font] of [[320, '100%'], [320, '200%'], [390, '100%'], [430, 
       if (i % 2) await page.keyboard.press('Tab');
       expect(await picker(page).evaluate(d => d.contains(document.activeElement))).toBe(true);
     }
-    // Moving to the first month disables the button that was pressed. Focus stays in the calendar.
-    const headingTop = async () => (await picker(page).locator('.ui-period-heading').boundingBox())!.y;
-    const top = await headingTop();
-    for (const month of ['2월', '1월', '2026년 12월']) { // five, six and five weeks
+    const headingTop = async () => (await heading(page).boundingBox())!;
+    const before = await headingTop();
+    for (const month of ['2월', '1월', '2026년 12월']) { // five, six and five weeks, with the note
       await button(page, '이전 달').focus();
       await page.keyboard.press('Enter');
-      await expect(picker(page).locator('.ui-period-heading')).toContainText(month);
-      if (font === '100%') expect(await headingTop()).toBeCloseTo(top, 0);
+      await expect(heading(page)).toContainText(month);
+      await expect(note(page)).toBeVisible();
+      await expectFits();
+      if (font === '100%') {
+        const now = await headingTop();
+        expect([now.x, now.y, now.width].map(Math.round)).toEqual([before.x, before.y, before.width].map(Math.round));
+      }
     }
-    await expect(picker(page).locator('.ui-period-heading')).toBeFocused();
+    await note(page).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('past.png') });
+    await confirm(page).scrollIntoViewIfNeeded();
+    await expect(confirm(page)).toBeInViewport({ ratio: 1 });
+    // The arrow that was pressed is gone in the first month. Focus stays in the calendar.
+    await expect(button(page, '이전 달')).toHaveCount(0);
+    await expect(heading(page)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(picker(page).getByRole('button', { name: '2026년 12월' })).toHaveAttribute('aria-pressed', 'true');
-    expect(Math.abs(await headingTop() - top)).toBeLessThan(8);
+    await expect(note(page)).toHaveCount(0);
+    await expectFits();
     await page.screenshot({ path: info.outputPath('months.png') });
     for (let i = 0; i < 2; i++) { // also when today's month is already shown
       await button(page, '오늘로 이동').click();
       await expect(pick(page, '2027-03-20')).toBeFocused();
     }
     await page.keyboard.press('ArrowLeft');
-    await expect(pick(page, '2027-03-19')).toBeFocused();
-    await page.keyboard.press('Escape'); // closes without changing the date
+    await page.keyboard.press('Enter'); // selected, but not confirmed
+    await expect(confirm(page)).toHaveText('3월 19일로 변경');
+    await page.keyboard.press('Escape');
     await expect(picker(page)).toHaveCount(0);
     await expect(writerDate(page)).toBeFocused();
     await expect(writerDate(page)).toHaveAttribute('data-value', '2027-03-07');
     await page.keyboard.press('Enter');
     await page.mouse.click(width / 2, 4); // outside
     await expect(picker(page)).toHaveCount(0);
+    await writerDate(page).press('Enter');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await confirm(page).press('Enter');
+    await expect(writerDate(page)).toBeFocused();
+    await expect(writerDate(page)).toHaveText('3월 8일');
     await expect(body(page)).toHaveValue('그대로 있어야 할 글');
     expect(await noSideScroll(page)).toBe(true);
   });
