@@ -403,7 +403,17 @@ test('DD-10/11/19: a draft started on New Year\'s Eve is restored after midnight
   expect((await entries()).map(e => e.entryDate)).toEqual(['2026-12-31']);
   expect((await collection('entryIndex').get()).docs.map(d => d.data().entryDate)).toEqual(['2026-12-31']);
 
-  await phone.getByRole('button', { name: '칭찬 하나 더 남기기' }).click();
+  // It counts for December's artwork, not January's.
+  await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
+  const month = phone.getByRole('combobox', { name: '작품 월 선택' });
+  await expect(month).toContainText('2027년 1월');
+  await expect(phone.getByText('1일의 칭찬')).toHaveCount(0);
+  await month.click();
+  await phone.getByRole('option', { name: '2026년 12월' }).click();
+  await expect(phone.getByText('1일의 칭찬')).toBeVisible();
+  await expect(phone.getByRole('img', { name: /12월의 눈꽃, 1일의 칭찬으로 자란 작품/ }).first()).toBeVisible();
+
+  await save(phone).click(); // a past month has only the + button, which has the same name
   await body(phone).fill('열두 시간 뒤에 사라질 초안');
   await phone.clock.runFor(2_600);
   await waitForSync('열두 시간 뒤에 사라질 초안');

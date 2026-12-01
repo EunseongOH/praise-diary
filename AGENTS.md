@@ -91,3 +91,9 @@
 
 ## 작품 성장 방향·글자 반영 범위·1일차 움직임 [2026-12-01 사용자 확정]
 - `docs/handoff/48_User_Decisions_Artwork_Growth_and_Glyphs_2026-12-01.md`가 위의 "아래→위" 규칙보다 우선한다. 눈꽃은 중심→바깥으로 자라고, 이후 작품은 모양에 맞는 방향을 고른다. 본문 글자는 후보이며 전부 보일 필요는 없지만, 보이는 글자의 출처는 정확해야 한다. 눈꽃은 1일차부터 일부 글자가 움직인다.
+
+## 초안 이중 저장·토스 인증 구현 현황 [2026-12-01]
+- 신규·수정 초안의 기기+서버 저장은 **에뮬레이터 전용 빌드에서만** 동작한다. 기본 앱은 기기에만 저장한다. 결과와 결정이 필요한 항목은 `docs/qa/dual-draft-results-2026-12-01.md`를 본다.
+- 화면에서는 `src/data/draftSync.ts`만 사용한다. 새 일기는 서버 API의 `commitEntry`로만 저장하며, Rules에서 클라이언트의 일기 생성을 다시 허용하지 않는다.
+- 토스 mTLS 인증과 Secret Manager 절차는 `docs/backend/toss-auth-mtls.md`를 따른다. 인증서·키·`AUTH_UID_PEPPER`는 저장소와 `VITE_` 환경변수에 넣지 않는다. 커밋 전에 `npm run check:secrets`를 실행한다.
+- `dist-draft-sync`는 누구나 임의의 이름으로 로그인할 수 있으므로 배포하지 않는다.
