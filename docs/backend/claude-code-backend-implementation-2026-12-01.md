@@ -1,5 +1,8 @@
 # 다정록 실제 백엔드 연결 | Claude Code 단계별 구현 명세 v0.1
 
+> **날짜 정책 최신화(2026-12-01):** `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`가 신규 날짜 범위/캘린더 작성 기본값의 정본. 오늘/어제 및 48시간 서버 예외 설계는 해당 사용자 결정으로 대체됨. 초기 기기+서버 초안 저장은 유지.
+
+
 > 2026-12-01. **구현 지침 초안. 실제 서비스 DB 변경을 승인한 문서가 아님.**
 > 읽기 순서: docs/spec/44_Backend_Product_Policies_Drafts_Trash_Device_Backup_2026-12-01.md → 이 문서 → docs/qa/backend-end-to-end-release-matrix-2026-12-01.md → docs/prompts/49_Claude_Code_Backend_Implementation_Gated_2026-12-01.md.
 > 기존 PR #17(베이스: feat/full-audit-firebase-20261201), PR #18(베이스: #17, 브랜치 feat/draft-recovery-12h-expiry-20261201)의 종속성을 확인. 병합/강제 push/rebase하지 말 것. 기존 다크 디자인시스템·실제 사용자 글자로 만드는 그래픽 엔진 변경 금지.
