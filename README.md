@@ -1,10 +1,20 @@
 # 칭찬일기 · Praise Diary
 
-> **2026-11-27 출시 상태: NOT READY.** 현재 저장소는 다정록의 웹 UI/UX 검수용 React/Vite 프로젝트이며, 실제 앱인토스 SDK·Toss 인증 교환·사용자별 클라우드 저장·개인정보 처리방침을 아직 연결하지 않았습니다. `npm run check`/Playwright 통과와 앱인토스 실출시는 다릅니다. 실제 사용자 일기를 입력하거나 출시하지 마세요.
+> **2026-12-01 출시 상태: NOT READY.** 현재 저장소는 다정록 React/Vite 웹 앱이며 **앱인토스 SDK 3.x와 샌드박스 .ait 번들까지 검수**했습니다. 그러나 **Toss 실제 mTLS 인증·사용자별 클라우드 영구 저장·계정 삭제/복원·개인정보 처리방침/실기기 검수는 아직 미완료**입니다. `npm run check`/Playwright 통과와 앱인토스 실출시는 다릅니다. 실제 사용자 일기를 입력하거나 출시하지 마세요.
 >
 > 앱인토스 콘솔 등록 초안과 정확한 출시 차단 요건: [등록 내용](docs/launch/01_App_Registration_Copy.md) · [P0 QA 매트릭스](docs/launch/02_P0_QA_and_Release_Gates.md). `npm run audit:ait`로 출고 상태를 확인하고, 실제 승인 전 `npm run audit:ait:strict`는 의도적으로 실패합니다. Vercel 재배포 및 main 병합은 별도 승인 시 진행합니다.
 
 내가 남긴 칭찬이 달마다 텍스트 그래픽으로 자라는 작은 일기. 앱인토스 출시를 목표로 설계하는 **디자인·UX 프로토타입**입니다.
+
+## Claude Code 전체 기능·그래픽·백엔드 작업 (2026-12-01)
+
+- **시작 문서**: [CLAUDE.md](CLAUDE.md)
+- **실제 수행할 프롬프트**: [46 Claude Code 통합 검수/개발 지시서](docs/prompts/46_Claude_Code_Full_Product_Graphics_Backend_Audit.md)
+- [43 사용자 확정 정책·디자인 결정](docs/handoff/43_Product_Decisions_2026-12-01.md)
+- [44 전체 화면/날짜별 글자 눈꽃·모션 QA 매트릭스](docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md)
+- [45 Toss 인증·Firebase/Supabase 백엔드 보안·비용·이관 준비](docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md)
+- [47 **기존 Firebase 프로젝트 `dajeongrok-a5f49`와 Claude Code 공식 플러그인/MCP 연결**](docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md) — 아직 Auth/Firestore가 설정됐다는 뜻은 아님.
+- **검수 코드 기준**: `fix/ait-snowflake-motion-full-qa` (PR #15), 이번 문서는 별도 Draft PR. `main` 직접 병합 금지.
 
 ## 로컬 실행
 
@@ -15,7 +25,7 @@ npm run dev
 ```
 
 - TypeScript + React 18 + Vite; 외부 디자인시스템의 룩앤필을 단순 복사하지 않고 공통 토큰과 인터랙션으로 재구성합니다.
-- 현재 시연 버전의 기록과 설정은 브라우저 **sessionStorage**에만 보관합니다. 실제 서버, 인증, 알림 발송, 앱인토스 SDK 연동은 아직 구현되지 않았습니다.
+- 현재 시연 버전의 기록과 설정은 브라우저 **sessionStorage**에만 보관합니다. Toss 실제 인증·서버 저장·알림 발송은 아직 미연결이며 **SDK 3.x의 테스트용 .ait 번들만** 연결되어 있습니다.
 - `.env.local`에 `VITE_DEMO_DATE`를 설정하면 지난달·현재 월·미공개 월을 확인할 수 있습니다. 시연 기록은 **가상 데이터**입니다.
 - **2026년 12월 특별 목표 일수는 미확정**이므로 15일 기준으로 임의 표시하지 않습니다.
 
@@ -48,7 +58,7 @@ npm run test:logic
 npm run build  # React 의존성 설치 후 실제 빌드 확인
 ```
 
-이 산출물을 작성한 환경에서는 npm 레지스트리 DNS 접속이 차단되어 `npm install`을 마치지 못했어. **TypeScript의 실제 타입 검사 및 Vite 빌드는 아직 확인되지 않았음**에 유의해. 색 대비·날짜 계산·TS 구문·정적 화면 UI는 별도로 검사했어.
+위 아래의 초기 작업 기록은 v0.1 당시 환경 설명입니다. **2026-11-27 PR #15에서는 Node24 GitHub Actions로 타입·브라우저 54건·실제 .ait 번들 및 샌드박스 눈꽃 모션 테스트가 통과**했습니다. 다만 전체 사용자 원문↔그래픽·실기기·서버/인증 검수는 별개이며 아직 미완료입니다.
 
 ## 출시 이전 필수 과제
 

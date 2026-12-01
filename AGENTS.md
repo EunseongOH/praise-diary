@@ -75,3 +75,16 @@
 - 모든 서비스 제공 팝업/검수 화면은 공통 커스텀 UI를 사용. `foundation/v13-native-popup-rules.md`와 `npm run check:popups` 준수. OS 키보드/권한창 및 보조기술은 예외.
 - 검색 전용 plain 입력의 포커스는 직선 하단선 1→2px; 범용 outline field와 동일하게 강제하지 않는다. 텍스트 필터는 위치 고정, 선택 강조색+밑줄, 불필요한 달력/체크 아이콘 제거. 기간은 연·월 그리드. 44px 터치 영역 및 키보드 초점 유지.
 - 사용자 검수용 독립 HTML은 비교 시안일 뿐 실제 React 통합 검증을 대체하지 않는다. 최신 커밋의 CI/build/E2E 성공 전 main 병합 금지. 검색어 및 일기/마음 원문은 로그·분석·URL에 포함하지 않는다.
+
+## 2026-12-01 Claude Code 통합 인수인계 (기존의 오래된 연구 지침보다 최신)
+- **우선 참고:** `CLAUDE.md`, `docs/prompts/46_Claude_Code_Full_Product_Graphics_Backend_Audit.md`, `docs/handoff/43_Product_Decisions_2026-12-01.md`, `docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md`, `docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md`.
+- 2026-11-27 PR #15 `fix/ait-snowflake-motion-full-qa`가 최신 기능 검수 브랜치. `main`에 PR #7~#15가 자동 병합된 것이 아니다. 실제 현재 브랜치/사용자 로컬 미커밋 파일 확인. 강제 reset/clean/merge/배포 금지.
+- 상단의 예전 안내 중 `npm run build` 미검증, SDK 미연결, 눈꽃 렌더러 미연결, 도감 A/B 미선정, 전체 UI 배경 `#0C1111` 등의 **오래된 당시 상태**는 더 이상 현재 구현의 사실이 아닐 수 있다. 현재 `src/styles/tokens.css`(다크 퍼플)·`src/graphics/artworkRegistry.ts`·`apps-in-toss.config.ts`·최신 커밋·CI 우선.
+- **도감 B형 연속 2열 확정**, 일기 아카이브 F안·검색 underline A, 공통 Popup v0.13 유지. 모든 그래픽 등장 화면에서 실제 본문 source ledger/날짜/시드/원문 revision/모션·완성·캐시 정합 테스트.
+- **12월 정식 목표 일수 미확정(targetDays:null)**, **1월 그래픽 아직 제작 전**, 실제 월별 스냅샷·Toss 인증·클라우드 원본 저장 아직 미완료. 샌드박스 모션 CI를 실제 WebView/전체 제품 출시 QA로 오인하지 않음.
+
+## 2026-12-01 기존 Firebase 프로젝트 (Claude Code 신규 필독)
+- 사용자가 **Firebase 프로젝트 `dajeongrok-a5f49`만 미리 생성**했음. **재생성 금지**, 프로젝트 요금제/Firestore/Auth/Web App/리전/Rules/Functions 실제 상태는 아직 확인 전. `docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md` 우선.
+- Claude Code 공식 Firebase plugin/MCP + Firebase CLI로 **명시된 Google 계정 권한의 이 프로젝트만** 확인. `firebase projects:list`의 반환 ID 검증; GitHub는 별개 `EunseongOH` 계정 확인. 실제 로그인 인증 정보는 공개하지 않음.
+- **로컬 `demo-dajeongrok-local` Auth/Firestore Emulator에서 실사용자 없는 테스트 먼저**, 보안 rules/A·B 계정 분리/캐시/데이터 revision. 신규 DB 지역(서울 우선 검토)은 생성 후 변경 불가. 사용자 승인 없이 DB 생성/Blaze 과금/Rules·Functions 배포·실 데이터 조작 금지.
+- Rules 초안 `reduceMotion`와 앱 계약 `reducedMotion` 차이, 회고 내장배열과 Repository 1:N 차이는 실제 adapter 구현 전 확정/테스트 필요. Firebase SDK를 화면 컴포넌트에 직접 분산 연결하지 않는다.
