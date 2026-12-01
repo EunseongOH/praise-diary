@@ -242,6 +242,56 @@ test('DD-15 (device): if the saved diary changed, its edit draft is kept and can
   expect((await stored(page, PREFIX + 'edit-a')).body).toBe('예전 원문에서 시작한 수정');
 });
 
+for (const width of [320, 390, 430]) {
+  test(`every recovery popup fits ${width}px, has 44px buttons, and keeps keyboard focus inside`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 720 });
+    await withTwoDiaries(page);
+    const check = async (name: string, title: string, buttons: string[]) => {
+      await expect(popup(page)).toContainText(title);
+      const box = (await popup(page).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await popup(page).evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+      for (const label of buttons) {
+        const button = (await popup(page).getByRole('button', { name: label }).boundingBox())!;
+        expect(button.height, label).toBeGreaterThanOrEqual(44);
+        expect(button.x + button.width, label).toBeLessThanOrEqual(box.x + box.width);
+      }
+      for (let i = 0; i < 5; i++) {
+        expect(await popup(page).evaluate(e => e.contains(document.activeElement))).toBe(true);
+        await page.keyboard.press('Tab');
+      }
+      await page.screenshot({ path: info.outputPath(`draft-popup-${name}-${width}.png`) });
+    };
+    await openWriter(page);
+    await body(page).fill('새 글의 초안');
+    await expectStored(page, '새 글의 초안');
+    await page.reload();
+    await openWriter(page);
+    await check('new', '작성하던 칭찬이 있어요', ['새로 작성하기', '이어서 작성하기']);
+    await page.keyboard.press('Escape');
+
+    await openDiary(page, '첫 번째 가상 일기');
+    await clickEdit(page);
+    await body(page).fill('고치는 중');
+    await expectStored(page, '고치는 중', PREFIX + 'edit-a');
+    await page.reload();
+    await openDiary(page, '첫 번째 가상 일기');
+    await clickEdit(page);
+    await check('edit', '수정하던 칭찬이 있어요', ['새로 수정하기', '수정 이어하기']);
+    await page.evaluate(key => {
+      const state = JSON.parse(sessionStorage.getItem(key)!);
+      state.entries[0].revision = 2;
+      sessionStorage.setItem(key, JSON.stringify(state));
+    }, DIARIES);
+    await page.reload();
+    await openDiary(page, '첫 번째 가상 일기');
+    await clickEdit(page);
+    await check('stale', '이 일기의 내용이 바뀌었어요', ['새로 수정하기', '최신 내용 보기']);
+  });
+}
+
 test('midnight during writing keeps the chosen date and question, and does not extend the deadline', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-31T23:58:00+09:00') });
   await page.goto('/');

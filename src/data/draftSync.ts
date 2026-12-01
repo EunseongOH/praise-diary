@@ -87,8 +87,15 @@ export type DraftSession = ReturnType<ReturnType<typeof createDrafts>['open']>;
 export function createDrafts({ storage, sync, now = Date.now }: { storage: DraftStorage; sync?: DraftSync; now?: () => number }) {
   const store = createDraftStore(storage, now);
 
-  /** Closes cancelled drafts on the server. Throws if one of them is still waiting. */
-  const flushClosing = async () => {
+  let closingChain: Promise<void> = Promise.resolve();
+  /** Closes cancelled drafts on the server. Throws if one of them is still waiting. One run at a time, so a close is not
+   * sent twice at once. Each run reads the list again, so it includes a draft cancelled during the previous run. */
+  const flushClosing = () => {
+    const next = closingChain.catch(() => {}).then(sendClosing);
+    closingChain = next;
+    return next;
+  };
+  const sendClosing = async () => {
     if (!sync) return;
     for (const { slot, ...request } of await store.closing()) {
       try { await sync.gateway.closeDraft(slot, { ...request, reason: 'discard' }); } catch (error) {

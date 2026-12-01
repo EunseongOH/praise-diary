@@ -10,23 +10,30 @@ import { PROJECT, adminAuth, adminDb, host, port } from '../firebase/support';
 const API = 'http://127.0.0.1:4180', HOUR = 3_600_000;
 /** The server clock runs normally, plus this offset. */
 const server = { offset: 0 };
-const log: Array<{ call: string; body: string; status: number }> = [];
+const log: Array<{ call: string; draftId: string; body: string; status: number }> = [];
 let listener: http.Server;
+let running = 0;
 
 test.beforeAll(async () => {
   const handle = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token),
     allowedOrigins: ['http://127.0.0.1:4177'], now: () => Date.now() + server.offset });
-  listener = http.createServer(async (request, response) => {
+  const answer = async (request: http.IncomingMessage, response: http.ServerResponse) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = Buffer.concat(chunks);
+    const sent = body.length ? JSON.parse(body.toString()) as { draftId?: string; body?: string } : {};
     const result: Response = await handle(new Request(API + request.url, {
       method: request.method, headers: request.headers as Record<string, string>, ...(body.length ? { body } : {}) }));
     if (request.method !== 'OPTIONS') {
-      log.push({ call: `${request.method} ${request.url!.split('?')[0]}`, body: body.length ? JSON.parse(body.toString()).body ?? '' : '', status: result.status });
+      log.push({ call: `${request.method} ${request.url!.split('?')[0]}`, draftId: sent.draftId ?? '', body: sent.body ?? '', status: result.status });
     }
     response.writeHead(result.status, Object.fromEntries(result.headers));
     response.end(Buffer.from(await result.arrayBuffer()));
+  };
+  listener = http.createServer((request, response) => {
+    running++;
+    // Counted until the work ends, not until the browser disconnects. A request cut off halfway is dropped.
+    void answer(request, response).catch(() => { response.destroy(); }).finally(() => { running--; });
   });
   await new Promise<void>(resolve => { listener.listen(4180, '127.0.0.1', resolve); });
 });
@@ -39,7 +46,11 @@ test.beforeEach(async () => {
   server.offset = 0;
   log.length = 0;
 });
-test.afterEach(async () => { await Promise.all(contexts.splice(0).map(c => c.close())); });
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map(c => c.close()));
+  // A closed browser does not stop a request the server is already handling. It must not reach the next test's data.
+  await expect.poll(() => running, { timeout: 30_000 }).toBe(0);
+});
 
 async function openDevice(browser: Browser, { user = 'A', time }: { user?: string; time?: string } = {}) {
   const context = await browser.newContext();
@@ -311,6 +322,7 @@ test('while a restore is being checked, the same draft cannot also be discarded'
   await openWriter(phone);
   await body(phone).fill('이어 쓸 글');
   await waitForSync('이어 쓸 글');
+  const { draftId } = (await serverDraft())!;
   await phone.reload();
   await openWriter(phone);
   await expect(popup(phone)).toBeVisible();
@@ -322,7 +334,8 @@ test('while a restore is being checked, the same draft cannot also be discarded'
   await openWriter(phone); // a second tap does nothing while the first is being checked
   answer();
   await expect(body(phone)).toHaveValue('이어 쓸 글');
-  expect(log.some(l => l.call.endsWith('/close'))).toBe(false);
+  expect(log.filter(l => l.call.endsWith('/close')).map(l => l.draftId === draftId ? 'this draft' : 'another draft')).toEqual([]);
+  expect((await serverDraft())!.status).toBe('active');
 });
 
 test('DD-08/09/15: an edit draft follows its diary across devices; a changed or deleted diary is never overwritten', async ({ browser }) => {
@@ -403,7 +416,17 @@ test('DD-10/11/19: a draft started on New Year\'s Eve is restored after midnight
   expect((await entries()).map(e => e.entryDate)).toEqual(['2026-12-31']);
   expect((await collection('entryIndex').get()).docs.map(d => d.data().entryDate)).toEqual(['2026-12-31']);
 
-  await phone.getByRole('button', { name: '칭찬 하나 더 남기기' }).click();
+  // It counts for December's artwork, not January's.
+  await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
+  const month = phone.getByRole('combobox', { name: '작품 월 선택' });
+  await expect(month).toContainText('2027년 1월');
+  await expect(phone.getByText('1일의 칭찬')).toHaveCount(0);
+  await month.click();
+  await phone.getByRole('option', { name: '2026년 12월' }).click();
+  await expect(phone.getByText('1일의 칭찬')).toBeVisible();
+  await expect(phone.getByRole('img', { name: /12월의 눈꽃, 1일의 칭찬으로 자란 작품/ }).first()).toBeVisible();
+
+  await save(phone).click(); // a past month has only the + button, which has the same name
   await body(phone).fill('열두 시간 뒤에 사라질 초안');
   await phone.clock.runFor(2_600);
   await waitForSync('열두 시간 뒤에 사라질 초안');

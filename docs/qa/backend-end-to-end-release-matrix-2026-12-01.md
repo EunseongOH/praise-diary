@@ -5,6 +5,8 @@
 
 **초안 이중 저장의 추가 상세 QA 24개(DD-01~DD-24)**는 `docs/backend/dual-draft-sync-implementation-v1-2026-12-01.md`의 §10에 있다. 아래 126개는 마스터 매트릭스이며, DD 시나리오는 교차 확인한다(합계 150개 계획 항목, 실행 결과 아님).
 
+**DD-01~DD-24 실행 결과(로컬·에뮬레이터):** [`dual-draft-results-2026-12-01.md`](dual-draft-results-2026-12-01.md). 아래 126개의 실행 결과는 아니다.
+
 ## 공통 규칙
 
 - PASS는 실제 재현/테스트 증거가 있을 때만. 실패나 환경 미지원은 FAIL/BLOCKED/NOT_RUN.

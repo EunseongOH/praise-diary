@@ -262,6 +262,24 @@ test('DD-16: cancelling offline is remembered without text, hides the server cop
   assert.equal(data.has('dajeongrok:draft:v2:uid-A:closing'), false);
 });
 
+test('a cancel is sent once, even while a lookup also waits for it; a second cancel is not missed', async t => {
+  const { drafts, log, server } = setup(t);
+  const started: string[] = [], answers: Array<() => void> = [];
+  server.close = (_slot: string, r: { draftId: string }) => { started.push(r.draftId); return new Promise<void>(resolve => { answers.push(resolve); }); };
+  const one = localDraft({ draftId: 'one' }), two = localDraft({ draftId: 'two' });
+  await drafts.discard(one);
+  const lookedUp = drafts.find();
+  await settle();
+  assert.deepEqual(started, ['one']);
+  await drafts.discard(two);
+  await settle();
+  answers[0]!(); await settle();
+  assert.deepEqual(started, ['one', 'two']);
+  answers[1]!(); await settle();
+  assert.equal(await lookedUp, null);
+  assert.deepEqual([started, log.closes], [['one', 'two'], ['one', 'two']]);
+});
+
 const serverDraft = (more: Partial<ServerDraft> = {}): ServerDraft => ({
   ...text('서버 글'), draftId: 'd1', sessionId: 's', mode: 'new', serverVersion: 3, lastWriterId: 'phone', lastChangeSeq: 5,
   startedAt: START - 2 * HOUR, acceptedEditAt: START - HOUR, expiresAt: START + 11 * HOUR, ...more });
