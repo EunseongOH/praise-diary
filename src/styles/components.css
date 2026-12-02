@@ -486,3 +486,12 @@
   font: inherit;
   font-size: 13px;
 }
+
+/* First-run artwork-home hint: quiet typography instead of a floating tour/modal. Sandbox only until real account state. */
+.home-first-hint{display:flex;align-items:flex-start;gap:var(--gap-component);padding:var(--space-3) 0;border-top:1px solid var(--divider);border-bottom:1px solid var(--divider)}
+.home-first-hint__copy{flex:1;min-width:0;display:grid;gap:var(--gap-text)}
+.home-first-hint__copy p{margin:0;color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);word-break:keep-all}
+.home-first-hint__copy .home-first-hint__title{color:var(--ink);font-weight:500}
+.home-first-hint__close{border:0;border-radius:var(--radius-sm);background:transparent;color:var(--muted);min-width:var(--touch);min-height:var(--touch);padding:var(--space-2);font:400 var(--type-meta)/1.5 var(--font-body)}
+.home-first-hint__close:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:calc(-1 * var(--focus-width))}
+@media (hover:hover){.home-first-hint__close:hover{background:var(--surface-green)}}
