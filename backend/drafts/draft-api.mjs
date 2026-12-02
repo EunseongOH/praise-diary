@@ -3,10 +3,12 @@
  * `db` is firebase-admin Firestore, which bypasses Security Rules, so this file checks everything itself. The owner
  * is always the verified ID token's user. All times come from the server clock. No text is ever logged.
  *
- *   userLifecycle/{uid}                   joinedAt, ownerEpoch, contentEpoch, status. Outside users/{uid}, so deleting a
- *                                         user's data cannot reset them. GET /account creates it once, with the server's
- *                                         time. "Delete all" must only raise contentEpoch and keep joinedAt. Account
- *                                         closure sets status 'withdrawn' and withdrawnAt after all data is deleted.
+ *   userLifecycle/{uid}                   joinedAt, ownerEpoch, contentEpoch, status, artworkClosedBefore. Outside
+ *                                         users/{uid}, so deleting a user's data cannot reset them. GET /account creates
+ *                                         it once, with the server's time. "Delete all" must only raise contentEpoch and
+ *                                         keep joinedAt. Account closure sets status 'withdrawn' and withdrawnAt after all
+ *                                         data is deleted.
+ *   users/{uid}/preferences/current       boundaryHour is changed only here (PUT /preferences/boundary-hour).
  *   users/{uid}/writingSessions/{draftId} no text. Holds the date the server checked. Once closed it stays closed, so
  *                                         a late request cannot bring that draft back. Keep closed sessions longer
  *                                         than any device could still retry them.
@@ -18,10 +20,10 @@
  * A new diary's date must be between the first day of the month the user joined (never before SERVICE_START) and
  * today in Korea. Every begin, put and commit checks this. An edited diary always keeps its own date.
  *
- * A month's artwork is final once the month closes. Only this file decides that, when a diary is saved:
- *   artworkExcluded  first saved after its month closed, so it is a record only. Also in the index. Never changes.
- *   artworkBody      edited after its month closed: the text the artwork still uses. It exists only inside the diary,
- *                    so deleting the diary also deletes this text.
+ * A month closes when the user's diary day (boundaryHour 0-4) enters the next month. Only this file decides it, when
+ * a new diary is saved: one first saved after its month closed gets `artworkExcluded`. It is a record only, also in the
+ * index, and an edit never changes that. A diary that is in an artwork always gives it its current text: an edit or a
+ * deletion corrects a closed artwork, so no earlier text is ever kept. That correction is not new growth.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -52,6 +54,7 @@ const SCHEMAS = {
   begin: { draftId: isId, mode: v => v === 'new' || v === 'edit', entryDate: isDate, 'entryId?': isId, 'baseRevision?': isCount, ...EPOCHS },
   put: { ...COPY, expectedServerVersion: isCount, ...CONTENT, ...EPOCHS },
   close: { draftId: isId, reason: v => v === 'discard' || v === 'replace', ...EPOCHS },
+  boundary: { boundaryHour: v => Number.isInteger(v) && v >= 0 && v <= 4, ...EPOCHS },
   commit: { ...COPY, knownServerVersion: isCount, ...CONTENT, ...EPOCHS },
 };
 /** Unknown fields are refused, so a uid, time or status sent by the client can never be used by mistake. */
@@ -106,18 +109,20 @@ function assertNewDate(account, entryDate, at) {
   const earliest = earliestEntryDate(account);
   if (!earliest || entryDate < earliest || entryDate > kstDate(at)) throw invalid('date_not_allowed');
 }
-/** A month closes when the user's diary day enters the next month. The date limit above never uses this setting. */
-function isMonthClosed(entryDate, preferences, at) {
+const boundaryOf = preferences => {
   const hour = preferences?.boundaryHour;
-  const boundaryHour = Number.isInteger(hour) && hour >= 0 && hour <= 4 ? hour : 0;
-  return entryDate.slice(0, 7) < kstDate(at - boundaryHour * HOUR).slice(0, 7);
+  return Number.isInteger(hour) && hour >= 0 && hour <= 4 ? hour : 0;
+};
+/** The month of the user's diary day. Every month before it is closed. */
+const serviceMonth = (preferences, at) => kstDate(at - boundaryOf(preferences) * HOUR).slice(0, 7);
+/** The date limit above never uses the day boundary. A later boundary never reopens a month: artworkClosedBefore
+ * remembers what the boundary before it had already closed. */
+function isMonthClosed(entryDate, preferences, account, at) {
+  const month = entryDate.slice(0, 7);
+  return month < serviceMonth(preferences, at) || month < (account.artworkClosedBefore ?? '');
 }
 /** Same rule as artworkFields() in src/data/store.ts. `old` is the saved diary before an edit. */
-function artworkFields(old, body, closed) {
-  if (old ? old.artworkExcluded : closed) return { artworkExcluded: true };
-  const artworkBody = old?.artworkBody ?? (closed ? old?.body : undefined);
-  return artworkBody === undefined || artworkBody === body ? {} : { artworkBody };
-}
+const artworkFields = (old, closed) => (old ? old.artworkExcluded : closed) ? { artworkExcluded: true } : {};
 function assertEpochs(account, request) {
   if (!sameEpochs(account, request)) throw gone('epoch_changed');
 }
@@ -143,7 +148,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
   const paths = (uid, signedInAt) => {
     const user = db.collection('users').doc(uid);
     return {
-      signedInAt,
+      uid, signedInAt,
       all: name => user.collection(name),
       account: db.collection('userLifecycle').doc(uid),
       session: id => user.collection('writingSessions').doc(id),
@@ -337,8 +342,8 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       }
       const { title, body, referencePrompt } = request;
       const { ownerId: _owner, ...savedMeta } = meta;
-      const artworkClosed = isMonthClosed(meta.entryDate, preferencesDoc.data(), at);
-      const artwork = artworkFields(old, body, artworkClosed);
+      const artworkClosed = isMonthClosed(meta.entryDate, preferencesDoc.data(), account, at);
+      const artwork = artworkFields(old, artworkClosed);
       const receipt = { ...savedMeta, entryId, mutationId, writerId, changeSeq: request.clientChangeSeq, artworkClosed };
       tx.set(ref.entry(entryId), { ...meta, body, ...(title ? { title } : {}), ...(referencePrompt ? { referencePrompt } : {}), ...artwork });
       tx.set(ref.index(entryId), { ...meta, reflectionCount, ...(artwork.artworkExcluded ? { artworkExcluded: true } : {}) });
@@ -346,6 +351,23 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       tx.set(ref.session(draftId), { ...session, status: 'committed', commit: receipt });
       if (mine) tx.set(ref.draft(session.slotKey), withoutText(mine, 'committed'));
       return receipt;
+    });
+  }
+
+  /** Before the boundary changes, the months it has already closed are recorded, so they stay closed. */
+  function saveBoundaryHour(ref, input) {
+    const request = parse(input, SCHEMAS.boundary);
+    return db.runTransaction(async tx => {
+      const [accountDoc, preferencesDoc] = await tx.getAll(ref.account, ref.preferences);
+      const at = now(), account = readAccount(accountDoc.data()), preferences = preferencesDoc.data();
+      assertEpochs(account, request);
+      const closedBefore = serviceMonth(preferences, at);
+      // Without a join record there is no diary to protect, and a record without joinedAt would block joining.
+      if (accountDoc.exists && closedBefore > (account.artworkClosedBefore ?? '')) tx.update(ref.account, { artworkClosedBefore: closedBefore });
+      const revision = (preferences?.revision ?? 1) + 1;
+      tx.set(ref.preferences, { ownerId: ref.uid, reducedMotion: false, rediscoverUnlockedAt: null, postGoalCopyCounter: 0,
+        ...preferences, boundaryHour: request.boundaryHour, revision });
+      return { revision, serverNow: at };
     });
   }
 
@@ -391,6 +413,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       case 'PUT drafts 2': return putDraft(ref, second, await readJson(request));
       case 'POST drafts 3': if (third === 'close') return closeDraft(ref, second, await readJson(request)); break;
       case 'POST entries 2': if (second === 'commit') return commitEntry(ref, await readJson(request)); break;
+      case 'PUT preferences 2': if (second === 'boundary-hour') return saveBoundaryHour(ref, await readJson(request)); break;
       case 'GET entries 3': if (second === 'operations') return getCommitStatus(ref, third); break;
     }
     throw new ApiError(404, 'invalid');

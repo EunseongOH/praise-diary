@@ -111,6 +111,8 @@ export interface DraftSyncGateway {
   closeDraft(slot: DraftSlot, request: AccountEpochs & { draftId: string; reason: 'discard' | 'replace' }): Promise<void>;
   commitEntry(request: CommitEntryRequest): Promise<CommitReceipt>;
   getCommitStatus(mutationId: string): Promise<CommitReceipt | null>;
+  /** Months that the old boundary had already closed stay closed. */
+  saveBoundaryHour(request: AccountEpochs & { boundaryHour: number }): Promise<void>;
 }
 const DRAFT_ERRORS = [
   'unauthorized', 'rate_limited', 'invalid', 'date_not_allowed', 'conflict',

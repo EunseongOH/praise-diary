@@ -92,10 +92,12 @@ test('cache de-duplicates reads, invalidates after successful write, can be clea
 test('provider codecs are reversible and reject wrong ownership', () => {
   const record: EntryRecord = { ...draft('stable-id', '2026-12-05'), revision: 2, updatedAt: '2026-12-06T00:00:00Z',
     title: '내가 해낸 일', referencePrompt: '무엇이 좋았나' };
-  for (const frozen of [{ ...record, artworkExcluded: true as const }, { ...record, artworkBody: '마감 때의 본문' }]) {
+  for (const frozen of [{ ...record, artworkExcluded: true as const }]) {
     assert.deepEqual(fromFirestoreDocument(frozen.id, toFirestoreDocument(frozen, 'u'), 'u'), frozen);
     assert.deepEqual(fromPostgresRow(toPostgresRow(frozen, 'u'), 'u'), frozen);
   }
+  // Text kept by an earlier build for a closed artwork is never read back.
+  assert.equal('artworkBody' in fromFirestoreDocument('x', { ...toFirestoreDocument(record, 'u'), artworkBody: '예전 본문' }, 'u'), false);
   const fire = toFirestoreDocument(record, 'firebase-uid-1');
   assert.deepEqual(fromFirestoreDocument(record.id, fire, 'firebase-uid-1'), record);
   assert.throws(() => fromFirestoreDocument(record.id, fire, 'firebase-uid-2'), { code: 'unauthorized' });

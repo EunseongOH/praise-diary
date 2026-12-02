@@ -20,6 +20,9 @@ export const COPY = {
     dateRange: (first: string) => `${first}부터 오늘까지 날짜를 선택할 수 있어요.`,
     /** Approved wording: do not change. Shown only while the date calendar shows a closed month. */
     pastMonth: '지난달에 대한 칭찬은 기록은 남지만, 작품에는 반영되지 않아요.',
+    /** After saving a diary whose month had closed. Together: "12월 31일의 칭찬으로 기록했어요. 마감된 작품에는 반영되지 않아요." */
+    savedClosed: (day: string) => `${day}의 칭찬으로 기록했어요.`,
+    notInArtwork: '마감된 작품에는 반영되지 않아요.',
     dateUnknown: '지금은 새 일기를 저장할 수 없어요. 작성한 내용은 그대로 있어요.',
     save: '칭찬 남기기', edit: '수정 완료',
     changeDay: (date: string) => `${date}의 일기로 기록돼요.`,

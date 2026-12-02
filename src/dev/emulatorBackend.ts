@@ -45,9 +45,6 @@ export async function connectEmulatorBackend(onAccountChanged: () => void): Prom
       return `uid:${uid}`;
     },
     getEntry: id => repository.getEntry(id),
-    async saveBoundaryHour(hour) {
-      const { revision } = await repository.getPreferences();
-      await repository.updatePreferences({ expectedRevision: revision, patch: { boundaryHour: hour } });
-    },
+    saveBoundaryHour: hour => gateway.saveBoundaryHour({ boundaryHour: hour, ownerEpoch, contentEpoch }),
   };
 }

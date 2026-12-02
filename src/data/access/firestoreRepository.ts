@@ -139,6 +139,8 @@ export class FirestoreDiaryRepository implements DiaryRepository {
     return this.run(async () => this.toPreferences((await getDocFromServer(this.ref('preferences', 'current'))).data()));
   }
   updatePreferences(edit: PreferencesEdit) {
+    // The server also records which months the old boundary had closed (PUT /preferences/boundary-hour).
+    if (edit.patch.boundaryHour !== undefined) return Promise.reject(new DiaryAccessError('unauthorized', '하루가 바뀌는 시간은 서버에서 저장해 주세요.'));
     return this.write(async tx => {
       const ref = this.ref('preferences', 'current');
       const next = nextPreferences(this.toPreferences((await tx.get(ref)).data()), edit);
