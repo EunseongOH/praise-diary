@@ -694,3 +694,61 @@ test('HTTP boundary: exact origins, no caching, and no text, path or provider de
     expect(() => makeDraftApi({ db: adminDb, verifyIdToken: async () => ({}), allowedOrigins })).toThrow();
   }
 });
+
+test('DEL-01: deleting one diary removes it, its index, reflections and edit draft text; only after the right revision', async () => {
+  const phone = await device('A'), b = await device('B');
+  const saved = await (await copy(phone.gateway, 'd1')).commit('지울 가상 칭찬', 1, 0);
+  await phone.repo.saveReflection({ id: 'r1', entryId: 'd1', body: '덧붙인 가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x' });
+  await (await copy(phone.gateway, 'e1', { edit: ['d1', saved.revision] })).put('고치던 가상 글', 1, 0);
+  const remove = (gateway: DraftSyncGateway, revision: number, epochs = EPOCHS) => gateway.deleteEntry('d1', { expectedRevision: revision, ...epochs });
+
+  expect(await codes(remove(phone.gateway, saved.revision + 1), remove(phone.gateway, saved.revision, { ownerEpoch: 1, contentEpoch: 2 })))
+    .toEqual(['revision_changed', 'epoch_changed']);
+  expect(await remove(b.gateway, saved.revision)).toBe(false); // the owner is the token's user: B never reaches A's diary
+  expect(await counts()).toEqual([1, 1]);
+  expect(await remove(phone.gateway, saved.revision)).toBe(true);
+  expect(await counts()).toEqual([0, 0]);
+  expect((await user().collection('reflections').get()).size).toBe(0);
+  expect(await stored('drafts/edit-d1')).toBeUndefined();
+  expect(await remove(phone.gateway, saved.revision)).toBe(false); // a retry after a lost answer
+  expect(JSON.stringify(await Promise.all(['writingSessions', 'operations'].map(async n => (await user().collection(n).get()).docs.map(d => d.data())))))
+    .not.toMatch(/가상/);
+});
+
+test('DEL-02: "delete all" raises contentEpoch first, deletes every diary and draft, keeps the join and settings', async () => {
+  const phone = await device('A'), tablet = await device('A'), b = await device('B');
+  await (await copy(phone.gateway, 'd1')).commit('가상 칭찬 하나', 1, 0);
+  await (await copy(b.gateway, 'b1')).commit('B의 가상 칭찬', 1, 0);
+  await phone.repo.saveReflection({ id: 'r1', entryId: 'd1', body: '가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x' });
+  const open = await copy(tablet.gateway, 'd2');
+  await open.put('다른 기기에서 쓰던 가상 글', 1, 0);
+  await setBoundary(phone.gateway, 3);
+  await phone.repo.markArtworkSeen('2026-12/first-visit');
+
+  expect(await phone.gateway.deleteAll(EPOCHS)).toEqual({ ownerEpoch: 1, contentEpoch: 2 });
+  for (const name of ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations']) {
+    expect((await user().collection(name).get()).size, name).toBe(0);
+  }
+  expect(await joinedAt()).toBe(JOINED);
+  expect(await stored('preferences/current')).toMatchObject({ boundaryHour: 3 });
+  expect(await phone.repo.hasSeenArtwork('2026-12/first-visit')).toBe(true);
+  expect(await counts('B')).toEqual([1, 1]);
+  // Every older draft, save and repeat is refused, so nothing deleted can come back and nothing newer is deleted.
+  expect(await codes(open.put('늦은 글', 2, 1), open.commit('늦은 글', 2, 1), phone.gateway.deleteAll(EPOCHS)))
+    .toEqual(['epoch_changed', 'epoch_changed', 'epoch_changed']);
+  expect(await phone.gateway.getAccount()).toMatchObject({ ownerEpoch: 1, contentEpoch: 2, earliestEntryDate: START });
+  expect(await counts()).toEqual([0, 0]);
+});
+
+test('DEL-03: closing the account stops every write, then deletes all of users/{uid}; a retry succeeds', async () => {
+  const phone = await device('A');
+  await (await copy(phone.gateway, 'd1')).commit('가상 칭찬', 1, 0);
+  await phone.repo.markArtworkSeen('2026-12/first-visit');
+  expect(await code(phone.gateway.withdraw({ ownerEpoch: 1, contentEpoch: 2 }))).toBe('epoch_changed');
+  await phone.gateway.withdraw(EPOCHS);
+  expect((await account().get()).data()).toMatchObject({ status: 'withdrawn', withdrawnAt: expect.anything() });
+  expect((await user().listCollections()).length).toBe(0);
+  await phone.gateway.withdraw(EPOCHS);
+  expect(await codes(phone.gateway.getAccount(), copy(phone.gateway, 'd2'))).toEqual(['epoch_changed', 'epoch_changed']);
+  expect(await counts('B')).toEqual([0, 0]);
+});

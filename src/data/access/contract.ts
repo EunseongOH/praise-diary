@@ -113,6 +113,12 @@ export interface DraftSyncGateway {
   getCommitStatus(mutationId: string): Promise<CommitReceipt | null>;
   /** Months that the old boundary had already closed stay closed. */
   saveBoundaryHour(request: AccountEpochs & { boundaryHour: number }): Promise<void>;
+  /** Deletes a diary with its reflections and edit draft. false: it was already gone. */
+  deleteEntry(entryId: string, request: AccountEpochs & { expectedRevision: number }): Promise<boolean>;
+  /** Deletes every diary, reflection and draft. Returns the new epochs; every older draft is refused from now on. */
+  deleteAll(request: AccountEpochs): Promise<AccountEpochs>;
+  /** Closes the account and deletes all of its data. Joining again needs a new sign-in. */
+  withdraw(request: AccountEpochs): Promise<void>;
 }
 const DRAFT_ERRORS = [
   'unauthorized', 'rate_limited', 'invalid', 'date_not_allowed', 'conflict',

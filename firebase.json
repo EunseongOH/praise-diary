@@ -3,6 +3,10 @@
     "rules": "backend/firebase/firestore.rules",
     "indexes": "backend/firebase/firestore.indexes.json"
   },
+  "functions": [{
+    "source": "backend", "codebase": "dajeongrok", "runtime": "nodejs22",
+    "ignore": ["node_modules", ".git", "firebase-debug.log", "tests", "migrations", "**/*.test.mjs", "auth/testing"]
+  }],
   "emulators": {
     "singleProjectMode": true,
     "auth": { "host": "127.0.0.1", "port": 9099 },

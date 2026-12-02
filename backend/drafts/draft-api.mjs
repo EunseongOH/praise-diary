@@ -55,6 +55,8 @@ const SCHEMAS = {
   put: { ...COPY, expectedServerVersion: isCount, ...CONTENT, ...EPOCHS },
   close: { draftId: isId, reason: v => v === 'discard' || v === 'replace', ...EPOCHS },
   boundary: { boundaryHour: v => Number.isInteger(v) && v >= 0 && v <= 4, ...EPOCHS },
+  epochs: EPOCHS,
+  remove: { expectedRevision: isCount, ...EPOCHS },
   commit: { ...COPY, knownServerVersion: isCount, ...CONTENT, ...EPOCHS },
 };
 /** Unknown fields are refused, so a uid, time or status sent by the client can never be used by mistake. */
@@ -371,6 +373,59 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     });
   }
 
+  /** Deletes one diary with its index, reflections and edit draft text, in one transaction. Returns deleted: false if it
+   * was already gone, so a retry after a lost answer succeeds. */
+  function deleteEntry(ref, entryId, input) {
+    const request = parse(input, SCHEMAS.remove);
+    if (!isId(entryId)) throw invalid();
+    return db.runTransaction(async tx => {
+      const notes = ref.all('reflections').where('entryId', '==', entryId);
+      const [accountDoc, entryDoc, draftDoc] = await tx.getAll(ref.account, ref.entry(entryId), ref.draft(`edit-${entryId}`));
+      const found = await tx.get(notes);
+      assertEpochs(readAccount(accountDoc.data()), request);
+      if (!entryDoc.exists) return { deleted: false, serverNow: now() };
+      if (entryDoc.data().revision !== request.expectedRevision) throw conflict('revision_changed');
+      found.docs.forEach(note => tx.delete(note.ref));
+      tx.delete(ref.entry(entryId)); tx.delete(ref.index(entryId));
+      // The only other copy of its text. A late save of that draft then finds no diary and is refused.
+      if (draftDoc.exists) tx.delete(draftDoc.ref);
+      return { deleted: true, serverNow: now() };
+    });
+  }
+
+  /** "Delete all": a new contentEpoch first, so every older draft, retry and save is refused from now on, then the data.
+   * joinedAt, artworkClosedBefore, preferences and what the user has already seen stay. A failure part way leaves the
+   * new epoch in place: the app reloads the account and the user can delete again with the new epochs. A repeat with the
+   * old epochs is refused, so it can never delete diaries written after the first deletion. */
+  async function deleteAll(ref, input) {
+    const request = parse(input, SCHEMAS.epochs);
+    const epochs = await db.runTransaction(async tx => {
+      const accountDoc = await tx.get(ref.account), account = readAccount(accountDoc.data());
+      if (!accountDoc.exists) throw gone('epoch_changed');
+      assertEpochs(account, request);
+      tx.update(ref.account, { contentEpoch: account.contentEpoch + 1 });
+      return { ownerEpoch: account.ownerEpoch, contentEpoch: account.contentEpoch + 1 };
+    });
+    await Promise.all(DIARY_DATA.map(name => db.recursiveDelete(ref.all(name))));
+    return { ...epochs, serverNow: now() };
+  }
+
+  /** Account closure: the account is closed first, so nothing can be written any more, then all of users/{uid} goes.
+   * Joining again needs a new sign-in after withdrawnAt (see getAccount) and starts with nothing. */
+  async function withdraw(ref, input) {
+    const request = parse(input, SCHEMAS.epochs);
+    await db.runTransaction(async tx => {
+      const accountDoc = await tx.get(ref.account), data = accountDoc.data();
+      if (data?.status === 'withdrawn') return; // a retry after a lost answer
+      const account = readAccount(data);
+      if (!accountDoc.exists) throw gone('epoch_changed');
+      assertEpochs(account, request);
+      tx.update(ref.account, { status: 'withdrawn', withdrawnAt: new Date(now()) });
+    });
+    await db.recursiveDelete(db.collection('users').doc(ref.uid));
+    return { serverNow: now() };
+  }
+
   async function getCommitStatus(ref, mutationId) {
     if (!isId(mutationId)) throw invalid();
     const [accountDoc, operationDoc] = await db.getAll(ref.account, ref.operation(mutationId));
@@ -408,11 +463,16 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const [first, second, third] = parts;
     switch (`${request.method} ${first} ${parts.length}`) {
       case 'GET account 1': return getAccount(ref);
+      case 'POST account 2':
+        if (second === 'delete-all') return deleteAll(ref, await readJson(request));
+        if (second === 'withdraw') return withdraw(ref, await readJson(request));
+        break;
       case 'POST draft-sessions 1': return beginDraft(ref, await readJson(request));
       case 'GET drafts 2': return getDraft(ref, second, url.searchParams.get('draftId'));
       case 'PUT drafts 2': return putDraft(ref, second, await readJson(request));
       case 'POST drafts 3': if (third === 'close') return closeDraft(ref, second, await readJson(request)); break;
       case 'POST entries 2': if (second === 'commit') return commitEntry(ref, await readJson(request)); break;
+      case 'POST entries 3': if (third === 'delete') return deleteEntry(ref, second, await readJson(request)); break;
       case 'PUT preferences 2': if (second === 'boundary-hour') return saveBoundaryHour(ref, await readJson(request)); break;
       case 'GET entries 3': if (second === 'operations') return getCommitStatus(ref, third); break;
     }
