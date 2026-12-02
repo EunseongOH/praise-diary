@@ -8,6 +8,7 @@ dist/
 coverage/
 dist-snowflake/
 dist-draft-sync/
+dist-ait-unpacked/
 artifacts/snowflake-service-review/
 
 # Apps-in-Toss bundle outputs and server auth/crypto credentials (never commit)

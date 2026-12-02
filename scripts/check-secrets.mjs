@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Fails if a secret, or a file that usually holds one, could reach the public repository or the app bundle.
  * Prints only file names, line numbers and rule names, never the matching text. Extra folders can be passed as arguments.
- * A safety net, not proof: it cannot recognise every secret, and it does not read compressed .ait files or Git history.
+ * A safety net, not proof: it cannot recognise every secret or read Git history. It cannot read .ait files either:
+ * `npm run bundle:ait:review` unpacks the bundle into dist-ait-unpacked/, which is scanned like the app.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,7 +31,7 @@ const EMULATOR_ONLY = /demo-dajeongrok-local|emulatorUser/;
 export function findSecrets(file, text) {
   const bundled = /^(?:src|dist[^/]*)\//.test(file);
   const rules = [...RULES, ...(bundled ? [['server-only-name-in-app', SERVER_ONLY]] : []),
-    ...(file.startsWith('dist/') ? [['emulator-code-in-app', EMULATOR_ONLY]] : [])];
+    ...(/^dist(?:-ait-unpacked)?\//.test(file) ? [['emulator-code-in-app', EMULATOR_ONLY]] : [])];
   return rules.flatMap(([rule, pattern]) => {
     const match = pattern.exec(text);
     return match ? [`${file}:${text.slice(0, match.index).split('\n').length} ${rule}`] : [];

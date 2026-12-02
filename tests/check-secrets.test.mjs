@@ -22,7 +22,7 @@ test('finds keys, certificates and tokens, also with escaped line breaks', () =>
 test('server-only names are allowed in the backend and docs, but not in the app or its bundle', () => {
   const text = ['const value = env.TOSS', '_MTLS_CERT;'].join('');
   assert.deepEqual(rules(text, 'backend/auth/a.mjs'), []);
-  for (const file of ['src/data/a.ts', 'dist/assets/a.js', 'dist-snowflake/assets/a.js']) {
+  for (const file of ['src/data/a.ts', 'dist/assets/a.js', 'dist-snowflake/assets/a.js', 'dist-ait-unpacked/assets/a.js']) {
     assert.deepEqual(rules(text, file), ['server-only-name-in-app']);
   }
 });
@@ -30,6 +30,7 @@ test('server-only names are allowed in the backend and docs, but not in the app 
 test('the emulator sign-in is refused in the normal app build only', () => {
   const text = 'signIn(new URLSearchParams(location.search).get("emulatorUser"))';
   assert.deepEqual(rules(text, 'dist/assets/a.js'), ['emulator-code-in-app']);
+  assert.deepEqual(rules(text, 'dist-ait-unpacked/assets/a.js'), ['emulator-code-in-app']); // the .ait's contents
   assert.deepEqual(rules(text, 'dist-draft-sync/assets/a.js'), []);
 });
 
