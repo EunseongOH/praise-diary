@@ -17,6 +17,7 @@ import { clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
+import { hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
 import { ArchiveScreen, type ArchiveSnapshot } from './ArchiveScreen';
 import { WriterLayout } from './WriterLayout';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
@@ -34,6 +35,11 @@ type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graph
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
+// Sandbox first-run markers are device-local and never used as authentication or proof of consent.
+const visitStore = {
+  getItem: (key: string) => window.localStorage.getItem(key),
+  setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
+};
 
 const revisionOf = (entry: DiaryEntry) => entry.revision ?? 1;
 const contentOf = (entry: DiaryEntry) => ({ entryDate: entry.entryDate, title: entry.title ?? '', body: entry.body, referencePrompt: entry.referencePrompt });
@@ -54,9 +60,16 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   // With a backend, dates follow the server's clock: a wrong device clock must not quietly choose another valid date.
   const readClock = () => backend ? new Date(backend.now()) : currentPreviewTime();
   const [nowForPreview, setNowForPreview] = useState(readClock);
-  // Only explicit review URLs show the unapproved entry animation. Product default is unchanged.
-  const [entryScenario, setEntryScenario] = useState<EntryScenario | null>(() =>
-    reviewEntryScenario(window.location.search, state.entries.length > 0, monthOf(todayAndYesterday(currentPreviewTime(), state.boundaryHour).today)));
+  // AIT sandbox previews the approved first-run design. Real authenticated builds remain gated until onboarding
+  // history and consent are scoped to a verified account rather than a device.
+  const sandboxEntryEnabled = !backend && (import.meta.env.VITE_AIT_REVIEW_BUILD === '1' || import.meta.env.VITE_ENTRY_ONBOARDING === '1');
+  const [entryScenario, setEntryScenario] = useState<EntryScenario | null>(() => {
+    const month = monthOf(todayAndYesterday(currentPreviewTime(), state.boundaryHour).today);
+    return reviewEntryScenario(window.location.search, state.entries.length > 0, month)
+      ?? (sandboxEntryEnabled ? readDeviceVisitScenario(visitStore, month, state.entries.length > 0) : null);
+  });
+  const [homeHintVisible, setHomeHintVisible] = useState(() => sandboxEntryEnabled && state.entries.length === 0 && !hasSeenHomeHint(visitStore));
+  const dismissHomeHint = () => { markHomeHintSeen(visitStore); setHomeHintVisible(false); };
 
   useEffect(() => {
     if (import.meta.env.VITE_DEMO_DATE) return;
@@ -460,14 +473,20 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     </button>}
     {aitReview && sandboxSnowflakeOpen && <SandboxSnowflakeQA onClose={() => setSandboxSnowflakeOpen(false)} />}
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={state.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches}
-      onFinish={artworkIntroduced => { if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced); setEntryScenario(null); }} />}
+      onFinish={artworkIntroduced => {
+        if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
+        if (sandboxEntryEnabled) markDeviceEntrySeen(visitStore, todayMonth, artworkIntroduced);
+        setEntryScenario(null);
+      }} />}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
     <main className={`app-content ${!isTabPage ? 'app-content--no-tabs' : ''} ${page.screen === 'home' ? 'app-content--home-integrated' : ''} ${page.screen==='write'?'app-content--writer':''} ${isArchiveF?'app-content--archive-f':''}`} id="main-content">
       {page.screen === 'home' && <HomeShell month={viewMonth} months={homeMonths} mode={homeMode} today={today} window={entryWindow}
         selectedDay={homeDay} onSelectDay={setSelectedDay}
         theme={themeFor(viewMonth)} entries={monthEntries(state.entries, viewMonth)} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
         onMonth={month => { setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeMode(mode); setSelectedDay(null); }}
-        onWrite={() => startWrite(undefined, homeDay)} onSettings={() => navigate({screen:'settings'})}
+        onWrite={() => { if (homeHintVisible) dismissHomeHint(); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
+        firstVisitHint={sandboxEntryEnabled && homeHintVisible && !entryScenario && state.entries.length === 0 && homeMode === 'art'}
+        onDismissFirstVisitHint={dismissHomeHint}
         onDay={day => navigate({screen:'list', month:viewMonth, day})}
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
         onAllEntries={() => navigate({screen:'list'})}

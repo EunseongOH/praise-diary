@@ -6,7 +6,7 @@ on:
     branches: [main, feat/mvp-integration, feat/brand-splash-window, feat/entry-actual-artwork-preview]
     types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
-    branches: [main, feat/design-system-prototype, feat/mvp-integration, feat/archive-f, feat/snowflake-service-integration, feat/entry-actual-artwork-preview, feat/artwork-registry-backend-design, feat/provider-neutral-data-auth-contract, feat/ait-launch-readiness-audit, feat/ait-sdk3-review-bundle, feat/ait-snowflake-qa-and-copy, fix/ait-snowflake-motion-full-qa, docs/claude-code-full-audit-backend-handoff-20261201, feat/full-audit-firebase-20261201, feat/draft-recovery-12h-expiry-20261201, 'feat/dual-draft-*', 'feat/entry-date-window-*']
+    branches: [main, feat/design-system-prototype, feat/mvp-integration, feat/archive-f, feat/snowflake-service-integration, feat/entry-actual-artwork-preview, feat/artwork-registry-backend-design, feat/provider-neutral-data-auth-contract, feat/ait-launch-readiness-audit, feat/ait-sdk3-review-bundle, feat/ait-snowflake-qa-and-copy, fix/ait-snowflake-motion-full-qa, docs/claude-code-full-audit-backend-handoff-20261201, feat/full-audit-firebase-20261201, feat/draft-recovery-12h-expiry-20261201, 'feat/dual-draft-*', 'feat/entry-date-window-*', 'feat/first-visit-onboarding-*']
 
 jobs:
   check:
@@ -54,6 +54,8 @@ jobs:
         run: npm run bundle:ait:review
       - name: Smoke test December Canvas in exact sandbox build assets
         run: node scripts/smoke-ait-snowflake.mjs
+      - name: Browser walkthrough of exact AIT sandbox first-run, revisit and home hint
+        run: npm run test:entry:e2e
       - name: Check the source and every built app for secrets before uploading artifacts
         run: npm run check:secrets
       - name: Upload sandbox-only Apps-in-Toss bundle

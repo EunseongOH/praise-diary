@@ -17,6 +17,8 @@ type HomeProps = {
   onWrite: () => void; onSettings: () => void; onDay: (day: string) => void;
   onMonthEntries: () => void; onAllEntries: () => void; onArt: () => void;
   onIdea: () => void;
+  /** The brief, dismissible hint is a first-run sandbox preview, never a repeated overlay. */
+  firstVisitHint?: boolean; onDismissFirstVisitHint?: () => void;
 };
 
 export function HomeShell(p: HomeProps) {
@@ -25,7 +27,7 @@ export function HomeShell(p: HomeProps) {
   const future = p.month > monthOf(p.window.latest);
   const days = new Set(p.entries.map(e => e.entryDate)), artworkDays = new Set(p.artwork.map(e => e.entryDate)).size;
   const monthIndex = p.months.indexOf(p.month);
-  const writeLabel = p.selectedDay ? `${shortDay(p.selectedDay)}의 칭찬 남기기`
+  const writeLabel = p.firstVisitHint ? '첫 칭찬 남기기' : p.selectedDay ? `${shortDay(p.selectedDay)}의 칭찬 남기기`
     : !current ? COPY.home.newEntry : days.has(p.today) ? '칭찬 하나 더 남기기' : '칭찬 하나 남기기';
   const move = (delta: number) => {
     const next = p.months[monthIndex + delta];
@@ -58,7 +60,14 @@ export function HomeShell(p: HomeProps) {
         </button> : <ArtworkSlot writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork}/>}
       </div>
       <p className="home-artwork-count">{artworkDays}일의 칭찬</p>
-      {current && days.size === 0 && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
+      {current && days.size === 0 && !p.firstVisitHint && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
+      {current && p.firstVisitHint && <aside className="home-first-hint" aria-label="첫 칭찬 안내">
+        <div className="home-first-hint__copy">
+          <p className="home-first-hint__title">오늘의 작은 칭찬부터 시작해요.</p>
+          <p>아래 버튼을 눌러 칭찬을 남겨보세요. 남긴 글자들이 모여 이달의 작품을 만들어요.</p>
+        </div>
+        <button type="button" className="home-first-hint__close" onClick={p.onDismissFirstVisitHint} aria-label="첫 칭찬 안내 닫기">닫기</button>
+      </aside>}
     </> : <div className="home-calendar-area">
       <CalendarGrid month={p.month} label={`${formatMonth(p.month)} 기록 달력`} today={p.today} selected={p.selectedDay} window={p.window}
         entryDays={days} onSelect={day => p.onSelectDay(day === p.selectedDay ? null : day)} onView={p.onDay}/>
