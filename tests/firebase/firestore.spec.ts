@@ -316,5 +316,9 @@ test.describe('security rules against direct SDK calls', () => {
     await assertFails(setDoc(ref, { ...rest, reduceMotion: true, rediscoverUnlockedAt: 'unlocked', revision: 3 }));
     await assertFails(deleteDoc(ref));
     await assertSucceeds(setDoc(ref, { ...prefs, rediscoverUnlockedAt: 'unlocked', reducedMotion: true, revision: 3 }));
+    // Creating the settings directly cannot set the day boundary either: only the server changes it.
+    const fresh = doc(as('C'), 'users/C/preferences/current');
+    await assertFails(setDoc(fresh, { ...prefs, ownerId: 'C', boundaryHour: 3 }));
+    await assertSucceeds(setDoc(fresh, { ...prefs, ownerId: 'C' }));
   });
 });
