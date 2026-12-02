@@ -4,6 +4,8 @@
 - [명세 47](../spec/47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md)의 `FREEZE-01~12` **(명세 46과 다르면 이 문서 우선)**
 - [명세 46](../spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md)의 `DATEWIN-01~22`
 
+> **2026-12-02 변경:** 마감 후 수정·삭제와 하루 경계 변경은 [명세 48](../spec/48_Artwork_Close_by_Day_Boundary_and_Edit_Correction_2026-12-02.md)로 바뀌었다. 아래 FREEZE-08(수정 후 작품 유지), FREEZE-10의 `artworkBody`, 알려진 한계 7과 '마감 후 수정한 글의 이전 본문 보관' 결정은 더 이상 유효하지 않다. 새 결과는 [작품 마감·테스트 번들 검수](artwork-close-and-ait-sandbox-2026-12-02.md)에 있다.
+
 상태 표기: `PASS` 실행해서 확인 · `FAIL` 실패 · `BLOCKED` 외부 조건이나 승인 필요 · `NOT_RUN` 실행하지 않음
 
 **`PASS`는 로컬 테스트, 데스크톱 Chromium, Firebase 에뮬레이터에서 확인했다는 뜻이다.** 토스 앱, 휴대폰, 운영 Firebase에서 확인한 결과가 아니다. 가상 사용자와 가상 일기만 사용했다. 실행한 커밋과 테스트 수는 PR에 기록한다.

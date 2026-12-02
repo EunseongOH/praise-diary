@@ -29,7 +29,7 @@
 ## 2. 공급자를 바꿔도 유지할 값
 
 - 소유자 UID, 일기·마음 ID, 일기와 마음의 연결
-- 일기의 `artworkExcluded`, `artworkBody`. 빠지면 마감된 작품이 바뀐다. D1 설계(`0001_dajeongrok_d1.sql`)에는 아직 이 열이 없으며, `artworkBody`도 본문처럼 암호화해야 한다
+- 일기의 `artworkExcluded`와 `userLifecycle.artworkClosedBefore`. 빠지면 마감 후 쓴 기록이 작품에 들어가거나 마감된 달이 다시 열린다. D1 설계(`0001_dajeongrok_d1.sql`)에는 아직 이 열이 없다. 수정 전 본문(`artworkBody`)은 더 이상 만들지 않으므로 옮기지 않는다
 - `userLifecycle`의 `joinedAt`, 세대 값, 계정 상태. `joinedAt`이 바뀌면 작성할 수 있는 첫 날짜도 바뀐다
 - `entryDate`, `createdAt`, `updatedAt`, `revision`
 - 꺼내보기 잠금 해제 시각과 나머지 설정
