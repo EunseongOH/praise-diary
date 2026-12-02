@@ -56,7 +56,9 @@ npm run test:firebase
 | 여러 기기 | 다른 기기가 저장한 새 버전이나 다른 초안을 덮어쓰지 않음 |
 | 늦은 요청 | `draftId`별 종료 표시로 취소·저장한 초안이 다시 생기지 않게 함 |
 | 저장 | 일기, 색인, 저장 완료 기록, 초안 종료를 한 트랜잭션에서 처리. 새 일기 ID는 `draftId`와 같아 중복 생성 불가 |
-| 전체 삭제·탈퇴 | 세대가 다르거나 계정이 활성 상태가 아니면 모든 쓰기와 복원 거부. **실제 삭제 작업은 아직 없음** |
+| 일기 삭제 | `POST /entries/{id}/delete`: 일기, 색인, 덧붙인 마음, 그 일기의 수정 초안 본문을 한 트랜잭션에서 삭제. 다른 기기가 먼저 고쳤으면 `revision_changed`. 이미 없으면 `deleted: false` |
+| 전체 삭제 | `POST /account/delete-all`: `contentEpoch`를 먼저 올린 뒤 일기·색인·마음·초안·세션·저장 기록을 삭제. `joinedAt`, 설정, 본 안내 기록은 유지. 이전 세대의 재요청은 거부 |
+| 탈퇴 | `POST /account/withdraw`: 계정을 `withdrawn`으로 먼저 바꿔 모든 쓰기를 막은 뒤 `users/{uid}` 전체를 삭제. 다시 보내도 성공. **화면과 동의·고지 문구는 아직 없음** |
 
 - **마감된 달의 작품에는 새 기록이 들어가지 않는다**([명세 48](../spec/48_Artwork_Close_by_Day_Boundary_and_Edit_Correction_2026-12-02.md)). 일기를 저장할 때 서버가 판단하며 요청으로 바꿀 수 없다. 서버 시각에 사용자의 하루 경계를 적용한 서비스 날짜가 다음 달이 되면 이전 달을 마감한다. 작성할 수 있는 날짜는 지금처럼 실제 KST 오늘까지다.
   - `artworkExcluded: true`: 달이 마감된 뒤 처음 저장한 글. 달력·목록·검색에만 나온다. 이후 수정해도 바뀌지 않고, 색인에도 있어서 본문을 읽지 않고 작품 일수를 셀 수 있다.
@@ -64,8 +66,8 @@ npm run test:firebase
   - 하루 경계는 서버 API로만 바꾼다. 서버는 바꾸기 전 설정으로 이미 마감된 달을 `userLifecycle/{uid}.artworkClosedBefore`에 남기므로, 경계를 늦춰도 마감된 달이 다시 열리지 않는다. 가입 전에는 이 값을 쓰지 않아 가입 기록이 생기지 않는다.
 - 48시간 상한과 날짜 예외(`continuesDraftId` 요청)는 없앴다. 12시간 동안 수정하지 않으면 초안이 만료되는 규칙은 그대로다.
 - **가입 시각을 추정하지 않는다.** 일기 관련 데이터가 있는데 `joinedAt`이 없으면 새 글 저장을 막는다. 기존 글을 읽고 수정하는 것은 허용한다. 출시 전에 이런 계정이 있는지 확인하고, 있으면 실제 가입 시각을 관리자가 복구해야 한다. **복구 절차와 도구는 아직 없다.**
-- 앞으로 만들 **전체 삭제 작업은 `contentEpoch`만 올리고 `joinedAt`은 그대로 둬야 한다.** 문서를 통째로 덮어쓰면 안 된다.
-- 앞으로 만들 **탈퇴 작업은 데이터를 모두 지운 뒤에 `status: 'withdrawn'`과 `withdrawnAt`을 기록해야 한다.** 탈퇴 후 새로 로그인한 요청만 재가입할 수 있다. 지우지 못한 일기 데이터가 있으면 거부한다. 재가입하면 두 세대 값(`ownerEpoch`, `contentEpoch`)이 올라가고 가입 시각도 새로 기록된다. **재가입 확인 화면과 동의 절차는 정하지 않았다.**
+- **전체 삭제는 `contentEpoch`만 올리고 `joinedAt`은 그대로 둔다.** 삭제 도중 실패하면 새 세대는 남으므로, 앱을 다시 불러온 뒤 다시 삭제할 수 있다.
+- **탈퇴는 `status: 'withdrawn'`과 `withdrawnAt`을 먼저 기록해 쓰기를 막고, 그다음 데이터를 지운다.** 탈퇴 후 새로 로그인한 요청만 재가입할 수 있다. 지우지 못한 일기 데이터가 있으면 거부한다. 재가입하면 두 세대 값(`ownerEpoch`, `contentEpoch`)이 올라가고 가입 시각도 새로 기록된다. **재가입 확인 화면과 동의 절차는 정하지 않았다.**
 - 날짜를 바꾼 뒤 이전 날짜의 응답이 늦게 오면 앱이 버린다. 이전 요청이 서버에 늦게 도착해 세션 날짜가 바뀌면, 서버가 다른 날짜로 저장하는 것을 막고 앱이 화면의 날짜로 한 번 더 확인한다.
 - **[승인 필요]** 초안별 쓰기 간격은 최소 5초다. 계정별 요청 제한은 호스팅을 정할 때 추가한다.
 - 종료 표시는 오래된 기기가 다시 요청할 수 있는 기간보다 길게 보관해야 한다. 기간은 정하지 않았다.
@@ -88,6 +90,37 @@ npm run test:firebase
 - 에뮬레이터는 복합 색인이 없어도 쿼리를 실행한다. `firestore.indexes.json`의 색인이 충분한지는 실제 테스트 DB에서 확인해야 한다.
 - 어댑터에 별도의 시간제한이 없다. 접속할 수 없는 포트로 읽기와 쓰기를 한 번씩 한 테스트는 전체 7~8초가 걸렸다. 화면에 연결할 때 실기기에서 대기 시간을 정해야 한다.
 - 여러 기기의 동시 수정이 계속 겹치면 두 번째 시도도 거부되어 `unauthorized`가 나올 수 있다.
+
+## 실제 연결 빌드 (`VITE_BACKEND=firebase`)
+
+`src/main.tsx`는 이 값이 있을 때만 실제 로그인을 시작한다. 로그인과 계정 확인이 끝나기 전에는 개인 화면을 그리지 않고, 실패하면 '다시 시도' 화면만 보여준다. **`sessionStorage` 데모로 넘어가지 않는다.**
+
+1. `User.createAnonymousKeyAuthCode()`(SDK 3.12.0 타입 선언에서 확인)로 일회용 코드를 받는다. 10초 안에 답이 없으면 실패로 처리한다.
+2. `VITE_AUTH_EXCHANGE_URL`(함수 `tossAuth`)에 코드를 보내고 Firebase custom token을 받는다.
+3. `signInWithCustomToken`. 메모리에만 두므로 앱을 켤 때마다 다시 로그인한다.
+4. `connectBackend`: `GET /account`(가입 기록), 설정, 일기, 덧붙인 마음, 계정별 안내 기록을 읽는다. 에뮬레이터 테스트와 같은 코드다.
+
+| 공개 웹 설정(`VITE_`) | 값 |
+|---|---|
+| `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` | Web App 등록 후 콘솔에 나오는 값. `demo-` 프로젝트는 거부 |
+| `VITE_AUTH_EXCHANGE_URL` | `tossAuth` 함수의 HTTPS 주소 |
+| `VITE_DIARY_API_URL` | `diaryApi` 함수의 HTTPS 주소 |
+
+하나라도 없거나 HTTPS가 아니면 시작하지 않는다(`backend_config`). 이 값들은 공개 설정이지만 저장소에 커밋하지 않고 빌드할 때 넣는다.
+
+### 서버 함수 (`backend/functions/index.mjs`, 배포하지 않음)
+
+| 함수 | 하는 일 | 비밀값 |
+|---|---|---|
+| `tossAuth` | 토스 코드 → mTLS 교환 → HMAC 사용자 ID → custom token | `TOSS_MTLS_CERT`, `TOSS_MTLS_PRIVATE_KEY`, `AUTH_UID_PEPPER` |
+| `diaryApi` | 초안, 일기 저장·삭제, 전체 삭제, 탈퇴, 하루 경계 | 없음 |
+
+- 서울(`asia-northeast3`), Node 22, `firebase-functions` 7.4.0, `firebase-admin` 14.5.1. 함수 소스는 `backend/`이며 테스트와 마이그레이션은 올리지 않는다(`firebase.json`).
+- 두 함수 모두 `ALLOWED_ORIGINS`(토스 WebView의 정확한 HTTPS 출처)만 허용한다. **실제 출처는 아직 확인하지 못했다.** 실기기에서 확인한 뒤 정한다.
+- 시작에 실패하면 503만 돌려주고, 우리 설정 오류 코드(`auth_config_*`, `config_*`)만 기록한다. 인증서·키·본문이 들어갈 수 있는 메시지는 기록하지 않는다.
+- 배포 명령(승인 후): `firebase deploy --only functions:dajeongrok --project <승인된 프로젝트>`
+- custom token 발급에는 실행 서비스 계정의 `iam.serviceAccounts.signBlob` 권한(자기 자신에 대한 Service Account Token Creator)이 필요하다. 기본 서비스 계정의 넓은 권한 대신 함수별 서비스 계정을 쓰는 것이 좋다. **[승인 필요]**
+- 계정별 요청 제한은 아직 없다. 인스턴스 수 상한(`tossAuth` 5, `diaryApi` 10)과 토스의 앱별 분당 3,000회 제한만 있다.
 
 ## 승인이 필요한 작업
 

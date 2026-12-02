@@ -46,6 +46,9 @@ function setup(t: TestContext) {
     async commitEntry(r) { log.commits.push(r); return call('commit', r); },
     async getCommitStatus(id) { log.status.push(id); return call('status', id); },
     saveBoundaryHour: async () => {},
+    deleteEntry: async () => true,
+    deleteAll: async () => EPOCHS,
+    withdraw: async () => {},
   };
   const start = () => createDrafts({ storage, sync: { gateway, epochs: EPOCHS, onAccountChanged: () => { log.changed++; } } });
   const drafts = start();

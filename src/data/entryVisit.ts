@@ -19,6 +19,13 @@ export function readDeviceVisitScenario(store: VisitStore, month: string, hasEnt
   }
 }
 
+/** The real build: the same choice from what this verified account has seen (server), never from this device. */
+export function accountVisitScenario(seen: { first: boolean; month: boolean }, hasEntries: boolean): EntryScenario {
+  if (!seen.first) return 'first';
+  if (!seen.month) return 'new-month';
+  return hasEntries ? 'return' : 'empty-return';
+}
+
 export function markDeviceEntrySeen(store: VisitStore, month: string, introduced: boolean): void {
   try {
     store.setItem(FIRST, '1');

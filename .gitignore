@@ -38,3 +38,4 @@ mTLS_인증서*
 *serviceAccount*.json
 *.credentials.json
 .gcloud/
+dist-real-check/

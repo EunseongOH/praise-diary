@@ -41,6 +41,13 @@ async function sampleCanvas(canvas) {
 }
 async function openQA(page) {
   await page.goto(host, { waitUntil: 'domcontentloaded' });
+  // The sandbox build opens the first-run window scene over home; leave it the way a user would.
+  const entry = page.getByRole('dialog', { name: '다정록 첫 만남' });
+  for (let i = 0; i < 20 && await entry.count(); i++) {
+    const exit = entry.getByRole('button', { name: /^(건너뛰기|다음|홈으로)$/ });
+    if (await exit.count()) await exit.first().click({ timeout: 2000 }).catch(() => {});
+    await sleep(300);
+  }
   await page.getByRole('button', { name: /12월 눈꽃 렌더링 테스트/ }).click();
   await page.locator('[data-ait-snowflake-qa="true"]').waitFor();
 }

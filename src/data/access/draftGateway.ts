@@ -1,5 +1,5 @@
 import { DraftSyncError, isDraftErrorCode } from './contract.ts';
-import type { CommitReceipt, DraftSyncGateway } from './contract.ts';
+import type { AccountEpochs, CommitReceipt, DraftSyncGateway } from './contract.ts';
 
 export type DraftGatewayOptions = {
   baseUrl: string;
@@ -59,5 +59,11 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
     commitEntry: body => send('POST', path('entries', 'commit'), body),
     getCommitStatus: async id => (await send<{ commit: CommitReceipt | null }>('GET', path('entries', 'operations', id))).commit,
     saveBoundaryHour: async body => { await send('PUT', path('preferences', 'boundary-hour'), body); },
+    deleteEntry: async (id, body) => (await send<{ deleted: boolean }>('POST', path('entries', id, 'delete'), body)).deleted,
+    deleteAll: async body => {
+      const { ownerEpoch, contentEpoch } = await send<AccountEpochs>('POST', path('account', 'delete-all'), body);
+      return { ownerEpoch, contentEpoch };
+    },
+    withdraw: async body => { await send('POST', path('account', 'withdraw'), body); },
   };
 }
