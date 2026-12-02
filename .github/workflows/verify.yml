@@ -6,7 +6,7 @@ on:
     branches: [main, feat/mvp-integration, feat/brand-splash-window, feat/entry-actual-artwork-preview]
     types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
-    branches: [main, feat/design-system-prototype, feat/mvp-integration, feat/archive-f, feat/snowflake-service-integration, feat/entry-actual-artwork-preview, feat/artwork-registry-backend-design, feat/provider-neutral-data-auth-contract, feat/ait-launch-readiness-audit, feat/ait-sdk3-review-bundle, feat/ait-snowflake-qa-and-copy, fix/ait-snowflake-motion-full-qa, docs/claude-code-full-audit-backend-handoff-20261201, feat/full-audit-firebase-20261201, feat/draft-recovery-12h-expiry-20261201, 'feat/dual-draft-*', 'feat/entry-date-window-*', 'feat/first-visit-onboarding-*']
+    branches: [main, feat/design-system-prototype, feat/mvp-integration, feat/archive-f, feat/snowflake-service-integration, feat/entry-actual-artwork-preview, feat/artwork-registry-backend-design, feat/provider-neutral-data-auth-contract, feat/ait-launch-readiness-audit, feat/ait-sdk3-review-bundle, feat/ait-snowflake-qa-and-copy, fix/ait-snowflake-motion-full-qa, docs/claude-code-full-audit-backend-handoff-20261201, feat/full-audit-firebase-20261201, feat/draft-recovery-12h-expiry-20261201, 'feat/dual-draft-*', 'feat/entry-date-window-*', 'feat/first-visit-onboarding-*', 'feat/real-firebase-*']
 
 jobs:
   check:
@@ -20,9 +20,9 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: package.json
+          cache-dependency-path: package-lock.json
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Validate D1 schema and relational privacy constraints (no live database)
         run: python3 -m unittest discover -s backend/tests -p 'test_*.py' -v
       - name: Verify portable diary repository and Toss auth-code boundary
@@ -50,6 +50,8 @@ jobs:
         run: npm run test:e2e
       - name: Drafts on two devices in the real app screens (local emulators, demo project only)
         run: npm run test:draft-sync
+      - name: Real Toss + Firebase build fails closed outside Toss (no demo fallback, no outside request)
+        run: npm run test:real:failclosed
       - name: Build SDK 3.x sandbox-only .ait (NOT FOR PRODUCTION)
         run: npm run bundle:ait:review
       - name: Smoke test December Canvas in exact sandbox build assets
