@@ -76,7 +76,7 @@ const body = (page: Page) => page.getByRole('textbox', { name: '나에게 남길
 const save = (page: Page) => page.getByRole('button', { name: '칭찬 남기기', exact: true });
 const popup = (page: Page) => page.getByRole('alertdialog');
 const choose = (page: Page, name: string) => popup(page).getByRole('button', { name }).click();
-const savedScreen = (page: Page) => page.getByText('칭찬을 잘 남겼어요.');
+const savedScreen = (page: Page) => page.getByRole('button', { name: '홈으로 돌아가기', exact: true }); // only on the saved screen
 const storage = (page: Page) => page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
 const slot = (page: Page, name = 'new-current', user = 'A') =>
   page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), `dajeongrok:draft:v2:uid:${user}:${name}`);
@@ -547,7 +547,7 @@ test('DATEWIN-04/07/12/13/14: a past date from the calendar, changed in the writ
   await expect(tablet.locator('.collection-meta')).toHaveText('작품에 담긴 칭찬이 없어요');
 });
 
-test('FREEZE-06/07/08/12: after December closes, new records and edits never redraw, recompute or replay its artwork', async ({ browser }) => {
+test('FREEZE-06/07/08/12, CLOSE-B: after December closes, a new record never redraws it; an edit corrects it with the new text only, without any motion', async ({ browser }) => {
   await joined('2026-12-20T12:00:00+09:00');
   const old = await openDevice(browser, { time: '2026-12-20T12:00:00+09:00' });
   await writeDiary(old, '12월에 남긴 칭찬 한마디');
@@ -588,6 +588,8 @@ test('FREEZE-06/07/08/12: after December closes, new records and edits never red
   await body(phone).fill('1월에 쓴 12월 글');
   await save(phone).click();
   await expect(savedScreen(phone)).toBeVisible();
+  await expect(phone.getByRole('heading', { name: '12월 27일의 칭찬으로 기록했어요.' })).toBeVisible();
+  await expect(phone.getByText('마감된 작품에는 반영되지 않아요.', { exact: true })).toBeVisible();
   await expect(phone.locator('.artwork-slot, canvas')).toHaveCount(0);
   await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
   await expect(phone.locator('.home-calendar-day.has-entry')).toHaveCount(2);
@@ -604,7 +606,12 @@ test('FREEZE-06/07/08/12: after December closes, new records and edits never red
   await phone.getByRole('button', { name: '뒤로가기' }).click();
   await expect(phone.getByText('1월에 완전히 새로 고쳐 쓴 본문')).toBeVisible();
   await phone.getByRole('button', { name: '뒤로가기' }).click();
-  expect(await artwork() === before).toBe(true);
+  // The correction is not growth: no saved screen, no completion and the same number of days.
+  await expect(savedScreen(phone)).toHaveCount(0);
+  await expect(phone.getByText(/피어났어요|완성됐어요/)).toHaveCount(0);
+  const after = await artwork();
+  expect(after).not.toBe(before);
+  const recomputed = workers;
   for (let i = 0; i < 2; i++) { // opening the old month again and again
     await phone.getByRole('button', { name: '도감' }).click();
     await phone.locator('.month-tile[data-month="2026-12"]').click();
@@ -613,15 +620,16 @@ test('FREEZE-06/07/08/12: after December closes, new records and edits never red
     await phone.getByRole('button', { name: '뒤로가기' }).click();
     await phone.getByRole('button', { name: '홈', exact: true }).click();
   }
-  expect(workers).toBe(computed); // nothing was computed again
-
-  // The server decided this, and a new start from its data draws the same picture.
-  expect((await entries() as Array<{ entryDate: string; body: string; artworkExcluded?: true; artworkBody?: string }>)
-    .map(e => [e.entryDate, e.body, e.artworkExcluded, e.artworkBody])).toEqual([
-    ['2026-12-20', '1월에 완전히 새로 고쳐 쓴 본문', undefined, '12월에 남긴 칭찬 한마디'],
-    ['2026-12-27', '1월에 쓴 12월 글', true, undefined]]);
+  expect(workers).toBe(recomputed); // computed once for the new text, then reused
+  expect(await artwork() === after).toBe(true);
+  // The earlier text is on no device storage, and the server keeps none of it.
+  expect(await phone.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).not.toContain('12월에 남긴 칭찬 한마디');
+  expect((await entries() as Array<Record<string, unknown>>).map(e => [e.entryDate, e.body, e.artworkExcluded, 'artworkBody' in e])).toEqual([
+    ['2026-12-20', '1월에 완전히 새로 고쳐 쓴 본문', undefined, false],
+    ['2026-12-27', '1월에 쓴 12월 글', true, false]]);
+  // A new start from the server's data draws the corrected picture.
   await phone.reload();
-  expect(await artwork() === before).toBe(true);
+  expect(await artwork() === after).toBe(true);
 
   await showMonth(phone, '2027년 1월', '작품 월 선택');
   await expect(phone.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
@@ -829,6 +837,7 @@ test('the day boundary is saved on the server before it is used', async ({ brows
   await phone.getByText('오전 3:00').click();
   await expect(phone.getByText('하루가 바뀌는 시간을 변경했어요.')).toBeVisible();
   expect((await collection('preferences').doc('current').get()).data()!.boundaryHour).toBe(3);
+  expect((await lifecycle().get()).data()!.artworkClosedBefore).toBe('2026-12'); // through the server, which closes months
   await phone.reload();
   await openWriter(phone);
   await body(phone).fill('새벽에 쓴 글');

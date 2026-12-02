@@ -60,11 +60,13 @@ export function loadState(): PrototypeState {
       const value = JSON.parse(saved) as Partial<PrototypeState>;
       if (Array.isArray(value.entries) && Array.isArray(value.ideas)) {
         return reconcileRediscoveryUnlock({
-          entries: value.entries,
+          // Text kept by an earlier build for a closed artwork is dropped: the artwork now uses the current text.
+          entries: value.entries.map(({ artworkBody: _old, ...entry }: DiaryEntry & { artworkBody?: unknown }) => entry),
           reflections: Array.isArray(value.reflections) ? value.reflections.filter(r => r && typeof r.id === 'string' && typeof r.body === 'string' && typeof r.reflectionDate === 'string' && typeof r.createdAt === 'string' && typeof r.updatedAt === 'string' && value.entries?.some(e => e.id === r.entryId)) : [],
           letterDrawUnlockedAt: value.letterDrawUnlockedAt ?? null,
           postGoalCopyCounter: Number.isSafeInteger(value.postGoalCopyCounter) && (value.postGoalCopyCounter ?? 0) >= 0 ? value.postGoalCopyCounter : 0,
           boundaryHour: [0, 1, 2, 3, 4].includes(Number(value.boundaryHour)) ? Number(value.boundaryHour) : 0,
+          ...(/^\d{4}-\d{2}$/.test(String(value.artworkClosedBefore)) ? { artworkClosedBefore: value.artworkClosedBefore } : {}),
           reducedMotion: Boolean(value.reducedMotion),
           ideas: value.ideas,
         });
@@ -84,12 +86,11 @@ export function monthEntries(entries: DiaryEntry[], month: MonthId): DiaryEntry[
   return entries.filter((entry) => monthOf(entry.entryDate) === month);
 }
 
-/** The diaries and the exact text that a month's artwork is made of. After the month closes, new records and edits no
- * longer change this, so it can differ from monthEntries(), which the calendar, lists and search use.
+/** The diaries a month's artwork is made of, always with their current text. A diary first saved after the month closed
+ * is left out, so this can differ from monthEntries(), which the calendar, lists and search use.
  */
 export function artworkEntries(entries: DiaryEntry[], month: MonthId): DiaryEntry[] {
-  return monthEntries(entries, month).filter(entry => !entry.artworkExcluded)
-    .map(entry => entry.artworkBody === undefined ? entry : { ...entry, body: entry.artworkBody });
+  return monthEntries(entries, month).filter(entry => !entry.artworkExcluded);
 }
 
 /** Days in the month's artwork, not the number of dates with records. */
@@ -100,10 +101,8 @@ export function writtenDays(entries: DiaryEntry[], month: MonthId): number {
 /** The demo's copy of the server rule (artworkFields in backend/drafts/draft-api.mjs), and how the app applies the
  * server's answer. `old` is the saved diary before an edit.
  */
-export function artworkFields(old: DiaryEntry | undefined, body: string, closed: boolean): Pick<DiaryEntry, 'artworkExcluded' | 'artworkBody'> {
-  if (old ? old.artworkExcluded : closed) return { artworkExcluded: true };
-  const artworkBody = old?.artworkBody ?? (closed ? old?.body : undefined);
-  return { artworkExcluded: undefined, artworkBody: artworkBody === body ? undefined : artworkBody };
+export function artworkFields(old: DiaryEntry | undefined, closed: boolean): Pick<DiaryEntry, 'artworkExcluded'> {
+  return { artworkExcluded: (old ? old.artworkExcluded : closed) || undefined };
 }
 
 export function dateHasEntry(entries: DiaryEntry[], date: string): boolean {

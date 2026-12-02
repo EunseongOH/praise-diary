@@ -58,5 +58,6 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
     closeDraft: async (slot, body) => { await send('POST', path('drafts', slot, 'close'), body); },
     commitEntry: body => send('POST', path('entries', 'commit'), body),
     getCommitStatus: async id => (await send<{ commit: CommitReceipt | null }>('GET', path('entries', 'operations', id))).commit,
+    saveBoundaryHour: async body => { await send('PUT', path('preferences', 'boundary-hour'), body); },
   };
 }

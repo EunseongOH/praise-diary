@@ -87,10 +87,12 @@ service cloud.firestore {
       match /preferences/current {
         allow get: if isOwner(uid);
         // A missing document means the defaults at revision 1, so the first write is revision 2.
+        // Only the server changes boundaryHour: it also records which months that has closed.
         allow create: if isOwner(uid) && validPreferences(uid, request.resource.data)
-          && request.resource.data.revision == 2;
+          && request.resource.data.revision == 2 && request.resource.data.boundaryHour == 0;
         // The rediscovery unlock is permanent.
         allow update: if isOwner(uid) && validPreferences(uid, request.resource.data) && nextRevision()
+          && request.resource.data.boundaryHour == resource.data.boundaryHour
           && (resource.data.rediscoverUnlockedAt == null
             || request.resource.data.rediscoverUnlockedAt == resource.data.rediscoverUnlockedAt);
       }

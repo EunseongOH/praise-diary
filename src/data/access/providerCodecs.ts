@@ -18,15 +18,14 @@ function optionalText(value: unknown): string | undefined {
 }
 function stableRecord(
   id: string, entryDate: unknown, createdAt: unknown, updatedAt: unknown,
-  revision: unknown, body: unknown, title: unknown, referencePrompt: unknown, artworkExcluded: unknown, artworkBody: unknown,
+  revision: unknown, body: unknown, title: unknown, referencePrompt: unknown, artworkExcluded: unknown,
 ): EntryRecord {
-  const frozenBody = optionalText(artworkBody);
   return {
     id, entryDate: stringField(entryDate, 'entryDate'),
     createdAt: stringField(createdAt, 'createdAt'), updatedAt: stringField(updatedAt, 'updatedAt'),
     revision: revisionField(revision), body: stringField(body, 'body'),
     title: optionalText(title), referencePrompt: optionalText(referencePrompt),
-    ...(artworkExcluded === true ? { artworkExcluded } : {}), ...(frozenBody !== undefined ? { artworkBody: frozenBody } : {}),
+    ...(artworkExcluded === true ? { artworkExcluded } : {}),
   };
 }
 function assertOwner(actual: unknown, expected: string) {
@@ -47,13 +46,12 @@ export function toFirestoreDocument(entry: EntryRecord, verifiedFirebaseUid: str
     ...(entry.title !== undefined ? { title: entry.title } : {}),
     ...(entry.referencePrompt !== undefined ? { referencePrompt: entry.referencePrompt } : {}),
     ...(entry.artworkExcluded ? { artworkExcluded: true } : {}),
-    ...(entry.artworkBody !== undefined ? { artworkBody: entry.artworkBody } : {}),
   };
 }
 export function fromFirestoreDocument(id: string, data: JsonRow, verifiedFirebaseUid: string): EntryRecord {
   assertOwner(data.ownerId, verifiedFirebaseUid);
   return stableRecord(id, data.entryDate, data.createdAt, data.updatedAt, data.revision,
-    data.body, data.title, data.referencePrompt, data.artworkExcluded, data.artworkBody);
+    data.body, data.title, data.referencePrompt, data.artworkExcluded);
 }
 
 /** PostgreSQL: diar_entries.id is stable, owner_id is checked AGAIN by RLS
@@ -64,11 +62,11 @@ export function toPostgresRow(entry: EntryRecord, verifiedAppUserId: string): Js
     id: entry.id, owner_id: verifiedAppUserId, entry_date: entry.entryDate,
     created_at: entry.createdAt, updated_at: entry.updatedAt, revision: entry.revision,
     body: entry.body, title: entry.title ?? null, reference_prompt: entry.referencePrompt ?? null,
-    artwork_excluded: entry.artworkExcluded ?? false, artwork_body: entry.artworkBody ?? null,
+    artwork_excluded: entry.artworkExcluded ?? false,
   };
 }
 export function fromPostgresRow(row: JsonRow, verifiedAppUserId: string): EntryRecord {
   assertOwner(row.owner_id, verifiedAppUserId);
   return stableRecord(stringField(row.id, 'id'), row.entry_date, row.created_at, row.updated_at,
-    row.revision, row.body, row.title, row.reference_prompt, row.artwork_excluded, row.artwork_body);
+    row.revision, row.body, row.title, row.reference_prompt, row.artwork_excluded);
 }

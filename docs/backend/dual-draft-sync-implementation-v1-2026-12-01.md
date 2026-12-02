@@ -1,6 +1,6 @@
 # 다정록 신규·수정 초안: 기기 + 서버 이중 저장 상세 구현 명세 v1.0
 
-> **후속 확정(월별 그래픽):** `docs/spec/47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md` 우선. 이미 마감한 월의 일기는 추가할 수 있으나 **기록만 남고 작품·도감 작품에는 반영되지 않음**. 초기 구현 명세의 '과거 달의 그래픽·일수 재계산'은 폐기된 정책.
+> **후속 확정(월별 그래픽):** `docs/spec/47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md` 우선. 이미 마감한 월의 일기는 추가할 수 있으나 **기록만 남고 작품·도감 작품에는 반영되지 않음**. 초기 구현 명세의 '과거 달의 그래픽·일수 재계산'은 폐기된 정책. 마감 시점과 마감 후 수정·삭제는 `docs/spec/48_Artwork_Close_by_Day_Boundary_and_Edit_Correction_2026-12-02.md`이 우선한다.
 
 > **새 날짜 구현 계약은 `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`를 우선:** 신규 작성의 오늘/어제 제한과 48시간 이전날짜 허용 상한 폐기. 서버가 확인한 가입월 1일~KST 오늘 사이 자유 날짜 선택, 신규 작성/캘린더 홈 UX 적용. 초안 12시간 정책은 유지. Claude Code 전용 작업 지시는 `docs/prompts/51_Claude_Code_Entry_Date_Window_Calendar_Write_2026-12-01.md`.
 

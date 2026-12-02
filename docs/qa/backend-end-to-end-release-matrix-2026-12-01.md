@@ -1,6 +1,6 @@
 # 다정록 백엔드 | 사용자 여정·보안·데이터 복원 QA 매트릭스 v0.1
 
-> **추가 검수:** `docs/spec/47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md`의 FREEZE-01~12. 지난 월 신규 일기는 달력/기록에만 표시하고 이전 작품은 변경하지 않는다. 기존 과거 월 그래픽 갱신 테스트 기대값이 있다면 뒤집어야 한다.
+> **추가 검수:** `docs/spec/47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md`의 FREEZE-01~12. 지난 월 신규 일기는 달력/기록에만 표시하고 이전 작품은 변경하지 않는다. 기존 과거 월 그래픽 갱신 테스트 기대값이 있다면 뒤집어야 한다. 마감 시점과 마감 후 수정·삭제는 `docs/spec/48_Artwork_Close_by_Day_Boundary_and_Edit_Correction_2026-12-02.md`의 CLOSE-A·B를 따른다(결과: `docs/qa/artwork-close-and-ait-sandbox-2026-12-02.md`).
 
 > **추가 검수:** `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`의 `DATEWIN-01~22`는 신규 날짜 정책 구현 후 반드시 검수. 이 QA 문서의 '오늘/어제만 작성'을 가정한 항목은 DATEWIN 규칙으로 대체하며 예전 48시간 상한은 검수 대상에서 제외한다. 총 검수 시나리오의 집계가 중복될 수 있으므로 결과 보고 시 별도 표시.
 

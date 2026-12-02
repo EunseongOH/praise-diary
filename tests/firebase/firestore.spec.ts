@@ -120,10 +120,13 @@ test.describe('adapter with emulator sign-in', () => {
   test('preferences and introduced artworks are per user; the unlock is permanent', async () => {
     const a = (await device('A')).repo, b = (await device('B')).repo;
     expect(await a.getPreferences()).toEqual({ boundaryHour: 0, reducedMotion: false, rediscoverUnlockedAt: null, postGoalCopyCounter: 0, revision: 1 });
-    await a.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3, reducedMotion: true, rediscoverUnlockedAt: 'unlocked' } });
-    expect(await a.getPreferences()).toMatchObject({ boundaryHour: 3, reducedMotion: true, rediscoverUnlockedAt: 'unlocked', revision: 2 });
+    // Only the server changes the day boundary (it also closes months), so a client cannot, not even when creating.
+    expect(await code(a.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 3 } }))).toBe('unauthorized');
+    await a.updatePreferences({ expectedRevision: 1, patch: { reducedMotion: true, rediscoverUnlockedAt: 'unlocked' } });
+    expect(await a.getPreferences()).toMatchObject({ boundaryHour: 0, reducedMotion: true, rediscoverUnlockedAt: 'unlocked', revision: 2 });
+    expect(await code(a.updatePreferences({ expectedRevision: 2, patch: { boundaryHour: 3 } }))).toBe('unauthorized');
     expect(await code(a.updatePreferences({ expectedRevision: 2, patch: { rediscoverUnlockedAt: null } }))).toBe('invalid');
-    expect(await code(a.updatePreferences({ expectedRevision: 1, patch: { boundaryHour: 0 } }))).toBe('conflict');
+    expect(await code(a.updatePreferences({ expectedRevision: 1, patch: { reducedMotion: false } }))).toBe('conflict');
     const key = '2026-12/snowflake-v1';
     await a.markArtworkSeen(key); await a.markArtworkSeen(key);
     expect([await a.hasSeenArtwork(key), await b.hasSeenArtwork(key)]).toEqual([true, false]);
@@ -308,10 +311,14 @@ test.describe('security rules against direct SDK calls', () => {
   test('preferences use reducedMotion (not the old reduceMotion) and cannot re-lock rediscovery', async () => {
     const db = as('A'), ref = doc(db, 'users/A/preferences/current');
     await assertFails(setDoc(ref, { ...prefs, rediscoverUnlockedAt: null, revision: 3 }));
-    await assertFails(setDoc(ref, { ...prefs, rediscoverUnlockedAt: 'unlocked', boundaryHour: 5, revision: 3 }));
+    for (const boundaryHour of [5, 3]) await assertFails(setDoc(ref, { ...prefs, rediscoverUnlockedAt: 'unlocked', boundaryHour, revision: 3 }));
     const { reducedMotion: _removed, ...rest } = prefs;
     await assertFails(setDoc(ref, { ...rest, reduceMotion: true, rediscoverUnlockedAt: 'unlocked', revision: 3 }));
     await assertFails(deleteDoc(ref));
     await assertSucceeds(setDoc(ref, { ...prefs, rediscoverUnlockedAt: 'unlocked', reducedMotion: true, revision: 3 }));
+    // Creating the settings directly cannot set the day boundary either: only the server changes it.
+    const fresh = doc(as('C'), 'users/C/preferences/current');
+    await assertFails(setDoc(fresh, { ...prefs, ownerId: 'C', boundaryHour: 3 }));
+    await assertSucceeds(setDoc(fresh, { ...prefs, ownerId: 'C' }));
   });
 });

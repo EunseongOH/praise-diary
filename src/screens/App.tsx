@@ -28,7 +28,7 @@ import { initialState, loadState, saveState, reconcileRediscoveryUnlock, written
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
-import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, todayAndYesterday, type EntryWindow } from '../lib/date';
+import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
 type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'information';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
@@ -328,10 +328,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         return;
       } finally { savingRef.current = false; setSaving(false); }
     }
-    // With a backend, only the server decides this.
-    const closed = receipt ? receipt.artworkClosed : isMonthClosed(writerDate, serviceDate(now, state.boundaryHour));
+    // With a backend, only the server decides this. The demo copies its rule.
+    const closed = receipt ? receipt.artworkClosed
+      : isMonthClosed(writerDate, serviceDate(now, state.boundaryHour)) || monthOf(writerDate) < (state.artworkClosedBefore ?? '');
     if (page.editId) {
-      if (!persist({ ...state, entries: state.entries.map(entry => entry.id === page.editId ? { ...entry, ...artworkFields(entry, writerBody.trim(), closed), title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: receipt?.revision ?? revisionOf(entry) + 1 } : entry) })) return;
+      const edited = state.entries.find(entry => entry.id === page.editId);
+      if (!persist({ ...state, entries: state.entries.map(entry => entry.id === page.editId ? { ...entry, ...artworkFields(entry, closed), title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: receipt?.revision ?? revisionOf(entry) + 1 } : entry) })) return;
+      // The artwork is corrected to the new text, without any growth or completion motion. The cached artwork is keyed
+      // by the old text, so it must not stay in memory.
+      if (edited && !edited.artworkExcluded && edited.body !== writerBody.trim()) void clearArtworkCaches();
       if (!receipt) void writer?.discard().catch(() => {});
       setDraftSaved(true);
       setPage(stack.at(-1) ?? { screen: 'detail', entryId: page.editId }); setStack(previous => previous.slice(0,-1));
@@ -341,7 +346,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
     const beforeDays = writtenDays(state.entries, month);
-    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, writerBody.trim(), closed), ...(receipt ? { revision: receipt.revision } : {}) };
+    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
     const newCount = state.entries.length + 1;
     const unlockTime = !state.letterDrawUnlockedAt && newCount >= 10 ? new Date().toISOString() : state.letterDrawUnlockedAt;
     const afterDays = writtenDays([...state.entries, next], month);
@@ -356,7 +361,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setSelectedDay(null);
     setArtworkPhase(mode && SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'preparing' : 'settled');
     setStack([]);
-    setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: feedback.text });
+    setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text });
     if (unlockTime && !state.letterDrawUnlockedAt) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
   };
   const deleteOne = () => {
@@ -407,7 +412,11 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // Saved on the server first, so success is never shown for a setting that was not saved.
     try { await backend?.saveBoundaryHour(hour); } catch { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return; }
     if (backend) setState(current => ({ ...current, boundaryHour: hour }));
-    else if (!persist({ ...state, boundaryHour: hour })) return;
+    else {
+      // The demo's copy of the server rule: months the old boundary had already closed stay closed.
+      const closedBefore = monthOf(serviceDate(readClock(), state.boundaryHour));
+      if (!persist({ ...state, boundaryHour: hour, artworkClosedBefore: closedBefore > (state.artworkClosedBefore ?? '') ? closedBefore : state.artworkClosedBefore })) return;
+    }
     setToast('하루가 바뀌는 시간을 변경했어요.');
   };
   const saveIdeas = () => {
@@ -472,7 +481,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'saved' && <div className="space-stack immersive-detail">
         <div className="month-detail-title"><span className="eyebrow">{page.day && formatDay(page.day)}</span><h1 className="page-title">{page.mode === 'complete' && artworkPhase !== 'settled' ? '칭찬을 남겼어요.' : (page.savedText ?? savedMessage(monthTheme,page.mode ?? 'growth'))}</h1></div>
         {page.mode && <div className="illustration-stage"><ArtworkSlot theme={monthTheme} writtenDays={writtenDays(state.entries,currentMonth)} letterCount={artworkEntries(state.entries,currentMonth).length} entries={artworkEntries(state.entries,currentMonth)} letterSource={artworkEntries(state.entries,currentMonth).map(e => e.body).join(' ')} reducedMotion={state.reducedMotion} fromWrittenDays={page.mode === 'growth' || page.mode === 'complete' ? page.previousWrittenDays : undefined} variant="saved" playback={page.entryId ? { kind: page.mode ?? 'growth', eventId: page.entryId } : undefined} onPlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)} /></div>}
-        <p className="description text-center">칭찬을 잘 남겼어요.</p>
+        <p className="description text-center">{page.mode ? '칭찬을 잘 남겼어요.' : COPY.write.notInArtwork}</p>
         {showArtworkWait && artworkPhase === 'preparing' && <p className="saved-artwork-status" role="status">지난 칭찬들이 모여 눈꽃을 피울 준비를 하고 있어요.</p>}
         <div className="action-stack"><Button onClick={() => startWrite()}>칭찬 하나 더 남기기</Button><Button variant="secondary" onClick={() => { setStack([]); setPage({screen:'home'}); }}>홈으로 돌아가기</Button></div>
       </div>}

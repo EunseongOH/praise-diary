@@ -10,8 +10,6 @@ export type DiaryEntry = {
   revision?: number; // increases with every saved edit; missing means 1
   /** First saved after its month closed: shown in the calendar and lists, but not part of any artwork. */
   artworkExcluded?: true;
-  /** Edited after its month closed: the text the artwork still uses. Deleted together with the diary. */
-  artworkBody?: string;
 };
 
 export type DiaryReflection = {
@@ -32,6 +30,8 @@ export type PrototypeState = {
   /** Saved message rotation progress (not the number of days); retained after entry deletion. */
   postGoalCopyCounter?: number;
   boundaryHour: number;
+  /** Months before this one were closed by an earlier day boundary. A later boundary never reopens them. */
+  artworkClosedBefore?: MonthId;
   reducedMotion: boolean;
   ideas: GraphicIdea[];
 };

@@ -149,6 +149,29 @@ test('FREEZE-10: deleting a diary also clears its text from the artwork cache in
   expect(errors).toEqual([]);
 });
 
+test('CLOSE-B: editing a diary in an artwork rebuilds it from the new text only, with no growth or completion motion', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = await start(page, THREE);
+  const before = await sources(page, 3);
+  const builds = () => page.evaluate(() => window.__snowflakeReview!.builds());
+  expect(await builds()).toBeGreaterThan(0);
+  await openFromCalendar(page, day(16), '제목 b');
+  await button(page, '일기 수정하기').click();
+  await page.getByRole('textbox', { name: '나에게 남길 칭찬' }).fill('짧게고침');
+  await button(page, '수정 완료').click();
+  await expect(page.getByText('수정한 내용을 저장했어요.')).toBeVisible();
+  await expect.poll(builds).toBe(0); // the cache keyed by the old text is gone
+  await expect(page.getByText(/피어났어요|완성됐어요|조금 더/)).toHaveCount(0);
+  await button(page, '뒤로가기').click(); // from the diary to the day's list
+  await backToArtwork(page);
+  const after = await sources(page, 3); // the same days: a correction is not growth
+  expect(ids(after)).toEqual(['a', 'b', 'c']);
+  expect(after.filter(g => g.startsWith('b:')).every(g => Number(g.split(':')[1]) < [...'짧게고침'].length)).toBe(true);
+  expect(after).not.toEqual(before);
+  expect(await builds()).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test('a diary saved to an earlier date of this month is in the same artwork on every screen', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = await start(page, THREE);
