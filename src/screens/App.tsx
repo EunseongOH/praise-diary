@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
-import { DraftSyncError, type CommitReceipt } from '../data/access/contract';
+import { DraftSyncError, type CommitReceipt, type ReflectionRecord } from '../data/access/contract';
 import type { DiaryBackend } from '../data/backend';
 import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } from '../data/draftRecovery';
 import { createDrafts, type DraftSession, type FoundDraft } from '../data/draftSync';
@@ -17,7 +17,7 @@ import { clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
-import { hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
+import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
 import { ArchiveScreen, type ArchiveSnapshot } from './ArchiveScreen';
 import { WriterLayout } from './WriterLayout';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
@@ -55,21 +55,30 @@ function restoreCopy({ draft, edit, stale }: DraftToRestore) {
  */
 export default function App({ backend }: { backend?: DiaryBackend }) {
   const [state, setState] = useState<PrototypeState>(() => backend
-    ? reconcileRediscoveryUnlock({ ...initialState(), entries: backend.entries, boundaryHour: backend.boundaryHour })
+    ? reconcileRediscoveryUnlock({ ...initialState(), entries: backend.entries, reflections: backend.reflections,
+      boundaryHour: backend.preferences.boundaryHour, reducedMotion: backend.preferences.reducedMotion,
+      letterDrawUnlockedAt: backend.preferences.rediscoverUnlockedAt, postGoalCopyCounter: backend.preferences.postGoalCopyCounter })
     : loadState());
   // With a backend, dates follow the server's clock: a wrong device clock must not quietly choose another valid date.
   const readClock = () => backend ? new Date(backend.now()) : currentPreviewTime();
   const [nowForPreview, setNowForPreview] = useState(readClock);
-  // AIT sandbox previews the approved first-run design. Real authenticated builds remain gated until onboarding
-  // history and consent are scoped to a verified account rather than a device.
+  // With a backend, first-run history belongs to the verified account (server). The AIT sandbox keeps a device marker.
   const sandboxEntryEnabled = !backend && (import.meta.env.VITE_AIT_REVIEW_BUILD === '1' || import.meta.env.VITE_ENTRY_ONBOARDING === '1');
+  const entryEnabled = Boolean(backend) || sandboxEntryEnabled;
   const [entryScenario, setEntryScenario] = useState<EntryScenario | null>(() => {
-    const month = monthOf(todayAndYesterday(currentPreviewTime(), state.boundaryHour).today);
-    return reviewEntryScenario(window.location.search, state.entries.length > 0, month)
-      ?? (sandboxEntryEnabled ? readDeviceVisitScenario(visitStore, month, state.entries.length > 0) : null);
+    const month = monthOf(todayAndYesterday(readClock(), state.boundaryHour).today);
+    const hasEntries = state.entries.length > 0;
+    return reviewEntryScenario(window.location.search, hasEntries, month)
+      ?? (backend ? accountVisitScenario(backend.visit, hasEntries)
+        : sandboxEntryEnabled ? readDeviceVisitScenario(visitStore, month, hasEntries) : null);
   });
-  const [homeHintVisible, setHomeHintVisible] = useState(() => sandboxEntryEnabled && state.entries.length === 0 && !hasSeenHomeHint(visitStore));
-  const dismissHomeHint = () => { markHomeHintSeen(visitStore); setHomeHintVisible(false); };
+  const [homeHintVisible, setHomeHintVisible] = useState(() => entryEnabled && state.entries.length === 0
+    && !(backend ? backend.visit.homeHint : hasSeenHomeHint(visitStore)));
+  const dismissHomeHint = () => {
+    // Best effort: if it is not saved, the hint may show once more. It never blocks writing.
+    if (backend) void backend.visit.mark('home').catch(() => {}); else markHomeHintSeen(visitStore);
+    setHomeHintVisible(false);
+  };
 
   useEffect(() => {
     if (import.meta.env.VITE_DEMO_DATE) return;
@@ -169,6 +178,20 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!backend && !saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
     setState(next); return true;
   };
+  const failed = () => setToast('저장하지 못했어요. 다시 시도해 주세요.');
+  /** One server write at a time from the buttons below; a second tap is ignored instead of racing the first. */
+  const busyRef = useRef(false);
+  const serverWrite = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
+    if (busyRef.current) return undefined;
+    busyRef.current = true;
+    try { return await work(); } finally { busyRef.current = false; }
+  };
+  // A rediscovery unlock found at start (ten diaries saved before it was recorded) is recorded once. It is permanent.
+  useEffect(() => {
+    if (backend && state.letterDrawUnlockedAt && !backend.preferences.rediscoverUnlockedAt) {
+      void backend.savePreferences({ rediscoverUnlockedAt: state.letterDrawUnlockedAt }).catch(() => {});
+    }
+  }, []);
   useEffect(() => {
     document.body.classList.toggle('reduce-motion', state.reducedMotion);
     return () => document.body.classList.remove('reduce-motion');
@@ -369,6 +392,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const mode = closed ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
     const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (!persist({ ...state, entries: [...state.entries, next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter })) return;
+    // The diary itself is already saved. These only choose later copy and unlock rediscovery, so a failure is retried
+    // at the next start (see above) instead of blocking the saved screen.
+    const newUnlock = unlockTime !== state.letterDrawUnlockedAt;
+    if (backend && (newUnlock || feedback.nextCounter !== state.postGoalCopyCounter)) {
+      void backend.savePreferences({ postGoalCopyCounter: feedback.nextCounter ?? 0, ...(newUnlock && unlockTime ? { rediscoverUnlockedAt: unlockTime } : {}) }).catch(() => {});
+    }
     if (!receipt) void writer?.discard().catch(() => {});
     setDraftSaved(true);
     setSelectedDay(null);
@@ -377,14 +406,36 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text });
     if (unlockTime && !state.letterDrawUnlockedAt) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
   };
-  const deleteOne = () => {
-    if (!confirmDelete) return;
-    if (backend) { setConfirmDelete(null); setToast(COPY.draft.notConnected); return; }
-    if (!persist(removeDiary(state,confirmDelete))) return;
+  const deleteOne = async () => {
+    const id = confirmDelete, entry = state.entries.find(e => e.id === id);
+    if (!id || !entry) return;
+    if (backend) {
+      // Removed from the screen only after the server deleted it. Already gone (another device) counts as deleted.
+      const done = await serverWrite(() => backend.deleteEntry(id, revisionOf(entry)).then(() => true, error => {
+        setConfirmDelete(null);
+        setToast(error instanceof DraftSyncError && error.code === 'revision_changed' ? COPY.draft.entryChanged : '삭제하지 못했어요. 다시 시도해 주세요.');
+        return false;
+      }));
+      if (!done) return;
+      setState(current => removeDiary(current, id));
+    } else if (!persist(removeDiary(state,id))) return;
     void clearArtworkCaches();
-    void drafts.forget({ id: confirmDelete }).catch(() => {});
+    void drafts.forget({ id }).catch(() => {});
     setConfirmDelete(null); back();
     setToast('일기를 삭제했어요.');
+  };
+  const deleteAll = async () => {
+    if (backend) {
+      const done = await serverWrite(() => backend.deleteAll().then(() => true, () => false));
+      if (!done) { setDeleteAllStage(0); setToast('삭제하지 못했어요. 다시 시도해 주세요.'); return; }
+      void clearArtworkCaches();
+      await drafts.clearAll().catch(() => {});
+      backend.onAccountChanged(); // starts again from the server with the new account state
+      return;
+    }
+    if(!persist({...state,entries:[],reflections:[]}))return;
+    void clearArtworkCaches();void drafts.clearAll().catch(() => {});
+    setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');
   };
   const entryToDelete = confirmDelete ? state.entries.find(e => e.id === confirmDelete) : undefined;
   const lastOnDate = entryToDelete ? artworkEntries(state.entries, monthOf(entryToDelete.entryDate)).filter(e => e.entryDate === entryToDelete.entryDate).length === 1 : false;
@@ -450,17 +501,31 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const showBack = !isTabPage;
   const readerEntry = page.screen==='memory'?drawn:page.screen==='detail'?currentEntry:undefined;
   const isReader = page.screen==='memory'||page.screen==='detail';
-  const saveReflection = (entryId:string, body:string, date:string, id?:string) => {
-    if (backend) { setToast(COPY.draft.notConnected); return false; }
+  const saveReflection = async (entryId:string, body:string, date:string, id?:string) => {
     const now=new Date().toISOString();
-    const next=upsertReflection(state,{id:id??makeId(),entryId,body,reflectionDate:date,createdAt:now,updatedAt:now});
-    return next?persist(next):false;
+    const note={id:id??makeId(),entryId,body,reflectionDate:date,createdAt:now,updatedAt:now};
+    const next=upsertReflection(state,note);
+    if(!next)return false;
+    if(!backend)return persist(next);
+    const old=state.reflections.find(r=>r.id===note.id) as ReflectionRecord|undefined;
+    // Shown only after the server saved it.
+    const saved=await serverWrite(()=>backend.reflectionStore.saveReflection(old?{...old,body,updatedAt:now}:note,old?.revision).catch(()=>null));
+    if(!saved)return false;
+    setState(current=>({...current,reflections:current.reflections.some(r=>r.id===saved.id)?current.reflections.map(r=>r.id===saved.id?saved:r):[...current.reflections,saved]}));
+    return true;
+  };
+  const deleteReflection = async (entryId:string, id:string) => {
+    if(!backend)return persist(removeReflection(state,entryId,id));
+    const done=await serverWrite(()=>backend.reflectionStore.deleteReflection(entryId,id).then(()=>true,()=>false));
+    if(!done){setToast('삭제하지 못했어요. 다시 시도해 주세요.');return false;}
+    setState(current=>removeReflection(current,entryId,id));
+    return true;
   };
 
   const pendingEntry = pendingDraw ? state.entries.find(e=>e.id===pendingDraw.id) : undefined;
   const isDrawing = page.screen==='rediscover'&&Boolean(pendingEntry);
   const renderReader=(entry:DiaryEntry,mode:'random'|'direct')=><DiaryContent key={entry.id} entry={entry} reflections={reflectionsFor(state,entry.id)} mode={mode} date={koreanClock(nowForPreview).date}
-    onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>!backend&&persist(removeReflection(state,entry.id,id))}
+    onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>deleteReflection(entry.id,id)}
     onEditEntry={()=>startWrite(entry)} onDeleteEntry={()=>setConfirmDelete(entry.id)}/>;
   const isArchiveF=page.screen==='list'&&!page.day&&(!reviewMode||listVariant==='F');
   return <div className="app-shell" data-drawing={isDrawing} data-native-nav={nativeNav ? 'true' : 'false'}>
@@ -475,7 +540,11 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={state.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       onFinish={artworkIntroduced => {
         if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
-        if (sandboxEntryEnabled) markDeviceEntrySeen(visitStore, todayMonth, artworkIntroduced);
+        if (backend) {
+          void backend.visit.mark('first').catch(() => {});
+          // Unsupported future artworks must remain eligible for a real introduction later.
+          if (artworkIntroduced) void backend.visit.mark('month').catch(() => {});
+        } else if (sandboxEntryEnabled) markDeviceEntrySeen(visitStore, todayMonth, artworkIntroduced);
         setEntryScenario(null);
       }} />}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
@@ -485,7 +554,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         theme={themeFor(viewMonth)} entries={monthEntries(state.entries, viewMonth)} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
         onMonth={month => { setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeMode(mode); setSelectedDay(null); }}
         onWrite={() => { if (homeHintVisible) dismissHomeHint(); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
-        firstVisitHint={sandboxEntryEnabled && homeHintVisible && !entryScenario && state.entries.length === 0 && homeMode === 'art'}
+        firstVisitHint={entryEnabled && homeHintVisible && !entryScenario && state.entries.length === 0 && homeMode === 'art'}
         onDismissFirstVisitHint={dismissHomeHint}
         onDay={day => navigate({screen:'list', month:viewMonth, day})}
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
@@ -533,7 +602,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
       {page.screen === 'settings' && <Stack gap="section">
         <div className="setting-section"><h2>기록 설정</h2><SettingRow title={COPY.settings.boundary} detail={`${state.boundaryHour === 0 ? '자정' : `오전 ${state.boundaryHour}시`}`} onClick={() => navigate({screen:'boundary'})} /></div>
-        <div className="setting-section"><h2>그래픽</h2><Toggle label={COPY.settings.reduceMotion} checked={state.reducedMotion} onChange={checked => {persist({...state,reducedMotion:checked})}} /></div>
+        <div className="setting-section"><h2>그래픽</h2><Toggle label={COPY.settings.reduceMotion} checked={state.reducedMotion} onChange={checked => {
+          if (!backend) { persist({...state,reducedMotion:checked}); return; }
+          void backend.savePreferences({ reducedMotion: checked }).then(() => setState(current => ({ ...current, reducedMotion: checked })), failed);
+        }} /></div>
         <div className="setting-section"><h2>알림</h2><div className="setting-row" data-static="true"><span>{COPY.settings.notification}</span><span className="setting-row__value">{COPY.settings.notificationNotReady}</span></div><p className="small-caption">알림 기능은 앱인토스 정책 확인과 승인 이후 제공할 예정이에요.</p></div>
         <div className="setting-section"><h2>내 기록</h2><SettingRow title="기록 관리" onClick={() => navigate({screen:'records'})} /></div>
         <div className="setting-section"><h2>서비스 정보</h2><SettingRow title="이용 안내 및 문의" onClick={() => navigate({screen:'information'})} /></div>
@@ -551,12 +623,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     </main>
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
     {toast && <Toast message={toast} />}
-    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} 덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.`} confirmLabel="삭제하기" danger onConfirm={deleteOne} onCancel={() => setConfirmDelete(null)} />}
+    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} 덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.`} confirmLabel="삭제하기" danger onConfirm={() => void deleteOne()} onCancel={() => setConfirmDelete(null)} />}
     {leaveWriting && <Dialog title="작성을 그만할까요?" description="아직 저장하지 않은 내용이 사라질 수 있어요." confirmLabel="작성 그만하기" danger onConfirm={confirmLeave} onCancel={() => setLeaveWriting(false)} />}
     {draftToRestore && <Dialog {...restoreCopy(draftToRestore)} onConfirm={resumeDraft}
       onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}
     {deleteAllStage===1 && <Dialog title="모든 칭찬일기를 삭제할까요?" description={COPY.deletion.impact} confirmLabel="계속" danger onConfirm={() => setDeleteAllStage(2)} onCancel={() => setDeleteAllStage(0)} />}
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
-    {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => {if(backend){setDeleteAllStage(0);setToast(COPY.draft.notConnected);return;}if(!persist({...state,entries:[],reflections:[]}))return;void clearArtworkCaches();void drafts.clearAll().catch(() => {});setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');}} onCancel={() => setDeleteAllStage(0)} />}
+    {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
 }

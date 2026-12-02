@@ -23,6 +23,7 @@ export function createTossSessionClient({ createAuthCode, serverUrl, request = f
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
       body: JSON.stringify({ code }),
     });
     if (!response.ok) throw Error('사용자 인증을 완료하지 못했어요. 다시 시도해 주세요.');

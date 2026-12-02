@@ -104,6 +104,10 @@ export class FirestoreDiaryRepository implements DiaryRepository {
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     });
   }
+  /** ponytail: every reflection in one read, like the diaries at start. Read one month at a time once accounts grow. */
+  listAllReflections() {
+    return this.run(async () => (await getDocsFromServer(this.path('reflections'))).docs.map(d => this.toReflection(d.id, d.data())));
+  }
   saveReflection(reflection: DiaryReflection, expectedRevision?: number) {
     return this.write(async tx => {
       assertId(reflection.id); assertId(reflection.entryId); assertText(reflection.body); assertDate(reflection.reflectionDate);

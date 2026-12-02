@@ -34,6 +34,7 @@ export const COPY = {
     keptOther: '다른 기기에서 작성하던 내용도 그대로 보관하고 있어요.',
     entryMissing: '이 일기는 다른 기기에서 삭제됐어요.',
     notConnected: '아직 서버에 연결하지 않은 기능이에요.',
+    entryChanged: '다른 기기에서 이 일기를 수정했어요. 최신 내용을 확인한 뒤 다시 삭제해 주세요.',
     saveFailed: {
       unavailable: '기록을 저장하지 못했어요. 내용을 확인하고 다시 시도해 주세요.',
       invalid: '저장하지 못했어요. 제목은 500자, 본문은 12,000자까지 쓸 수 있어요.',

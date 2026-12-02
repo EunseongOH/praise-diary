@@ -6,8 +6,8 @@ import { ActionGroup, ActionMenu, Button, Dialog, IconButton, Stack, TextAction,
 type Composer = { id?: string; body: string; initial: string; date: string };
 type Props = {
   entry: DiaryEntry; reflections: DiaryReflection[]; mode: 'random' | 'direct'; date: string;
-  onClose: () => void; onSave: (body: string, date: string, id?: string) => boolean;
-  onDelete: (id: string) => boolean; onEditEntry?: () => void; onDeleteEntry?: () => void;
+  onClose: () => void; onSave: (body: string, date: string, id?: string) => boolean | Promise<boolean>;
+  onDelete: (id: string) => boolean | Promise<boolean>; onEditEntry?: () => void; onDeleteEntry?: () => void;
 };
 
 /** One reader for all entry points. A reflection is never part of the original body. */
@@ -30,7 +30,7 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
   const close=()=>{if(dirty)setDiscard('close');else onClose()};
   const cancel=()=>{if(dirty)setDiscard('cancel');else finish()};
   const start=(r?:DiaryReflection)=>{setError('');setComposer({id:r?.id,body:r?.body??'',initial:r?.body??'',date:r?.reflectionDate??date})};
-  const save=()=>{if(!composer?.body.trim())return;if(onSave(composer.body,composer.date,composer.id))finish();else setError('저장하지 못했어요. 내용을 그대로 두었으니 다시 시도해 주세요.')};
+  const save=async()=>{if(!composer?.body.trim())return;if(await onSave(composer.body,composer.date,composer.id))finish();else setError('저장하지 못했어요. 내용을 그대로 두었으니 다시 시도해 주세요.')};
   const editor=composer&&<section className="reflection-section">
     <span className="diary-paper-text diary-paper-date">{formatDay(composer.date)}</span>
     <Stack gap="field-actions">
@@ -64,6 +64,6 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
     {!composer&&<div ref={add} className="diary-add-action"><TextAction icon="plus" onClick={()=>start()}>오늘의 마음 덧붙이기</TextAction></div>}
     {!composer&&mode==='direct'&&onEditEntry&&onDeleteEntry&&<ActionGroup><TextAction onClick={onEditEntry}>일기 수정하기</TextAction><TextAction onClick={onDeleteEntry}>일기 삭제하기</TextAction></ActionGroup>}
     {discard&&<Dialog title="작성 중인 마음을 남기지 않고 나갈까요?" confirmLabel="남기지 않기" danger onCancel={()=>setDiscard(null)} onConfirm={()=>{const next=discard;setDiscard(null);if(next==='close')onClose();else finish()}}/>}
-    {deleteId&&<Dialog title="덧붙인 마음을 삭제할까요?" description="원래의 일기는 그대로 남아요." confirmLabel="삭제하기" danger onCancel={()=>setDeleteId(null)} onConfirm={()=>{if(onDelete(deleteId))setDeleteId(null)}}/>}
+    {deleteId&&<Dialog title="덧붙인 마음을 삭제할까요?" description="원래의 일기는 그대로 남아요." confirmLabel="삭제하기" danger onCancel={()=>setDeleteId(null)} onConfirm={()=>{void Promise.resolve(onDelete(deleteId)).then(ok=>{if(ok)setDeleteId(null)})}}/>}
   </section>;
 }

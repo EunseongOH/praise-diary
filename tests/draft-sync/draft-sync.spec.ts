@@ -61,10 +61,22 @@ async function openDevice(browser: Browser, { user = 'A', time, deviceTime = tim
     server.offset = Date.parse(time) - Date.now();
     await page.clock.install({ time: new Date(deviceTime!) });
   }
+  await enterLikeAUser(page);
   await page.goto(`/?emulatorUser=${user}`);
   // The first request to freshly started emulators can take more than 5 seconds.
   await expect(page.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
   return page;
+}
+/** Every new account first sees the window scene and one home hint (stored per account on the server). Before each
+ * action these are closed the way a user would; the INTRO test below checks them on purpose without this. */
+async function enterLikeAUser(page: Page) {
+  const entry = page.getByRole('dialog', { name: '다정록 첫 만남' });
+  await page.addLocatorHandler(entry, async () => {
+    for (let i = 0; i < 10 && await entry.count(); i++) {
+      await entry.getByRole('button', { name: /^(건너뛰기|다음|홈으로)$/ }).first().click({ timeout: 2_000 }).catch(() => {});
+    }
+  }, { noWaitAfter: true });
+  await page.addLocatorHandler(page.getByRole('button', { name: '첫 칭찬 안내 닫기' }), hint => hint.click(), { noWaitAfter: true });
 }
 /** Moves this device and the server forward together. */
 async function pass(page: Page, ms: number) {
@@ -819,15 +831,105 @@ test('DD-21: after "delete all" elsewhere, an old open writer cannot save, and i
   expect((await entries()).map(e => e.body)).toEqual(['새 세대의 글']);
 });
 
-test('features that are not connected to the server never look saved or deleted', async ({ browser }) => {
+test('REAL-01, FIRE-02/05: a diary and its reflection come back after the app is closed; a delete removes them on the server', async ({ browser }) => {
   const phone = await openDevice(browser);
-  await writeDiary(phone, '지워지면 안 되는 글');
-  await openDiary(phone, '지워지면 안 되는 글');
-  await phone.getByRole('button', { name: '일기 삭제하기' }).click();
-  await choose(phone, '삭제하기');
-  await expect(phone.getByText('아직 서버에 연결하지 않은 기능이에요.')).toBeVisible();
-  await expect(phone.getByText('지워지면 안 되는 글')).toBeVisible();
+  await writeDiary(phone, '앱을 껐다 켜도 남는 가상 칭찬');
+  await phone.context().close(); // the app is closed: nothing stays in memory
+  const again = await openDevice(browser);
+  await openDiary(again, '앱을 껐다 켜도 남는 가상 칭찬');
+  await again.getByRole('button', { name: '오늘의 마음 덧붙이기' }).click();
+  await again.getByRole('textbox', { name: '오늘의 마음' }).fill('가상으로 덧붙인 마음');
+  await again.getByRole('button', { name: '남기기', exact: true }).click();
+  await expect(again.getByRole('textbox', { name: '오늘의 마음' })).toHaveCount(0); // closes only after the server saved it
+  await expect(again.getByText('가상으로 덧붙인 마음')).toBeVisible();
+  expect((await collection('reflections').get()).docs.map(d => d.data().body)).toEqual(['가상으로 덧붙인 마음']);
+  await again.context().close();
+
+  const third = await openDevice(browser);
+  await openDiary(third, '앱을 껐다 켜도 남는 가상 칭찬');
+  await expect(third.getByText('가상으로 덧붙인 마음')).toBeVisible();
+  await third.getByRole('button', { name: '일기 삭제하기' }).click();
+  await choose(third, '삭제하기');
+  await expect(third.getByText('일기를 삭제했어요.')).toBeVisible();
+  expect([await entries(), (await collection('reflections').get()).size, (await collection('entryIndex').get()).size]).toEqual([[], 0, 0]);
+  await third.reload();
+  await expect(third.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+  await third.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
+  await expect(third.getByText('앱을 껐다 켜도 남는 가상 칭찬')).toHaveCount(0);
+});
+
+test('REAL-02: a delete that the server refuses leaves the diary on screen and on the server', async ({ browser }) => {
+  const phone = await openDevice(browser), tablet = await openDevice(browser);
+  await writeDiary(phone, '다른 기기가 고친 가상 칭찬');
+  await tablet.reload();
+  await openDiary(tablet, '다른 기기가 고친 가상 칭찬');
+  await collection('entries').doc((await entries())[0]!.id).update({ revision: 2 }); // edited elsewhere meanwhile
+  await tablet.getByRole('button', { name: '일기 삭제하기' }).click();
+  await choose(tablet, '삭제하기');
+  await expect(tablet.getByText('다른 기기에서 이 일기를 수정했어요. 최신 내용을 확인한 뒤 다시 삭제해 주세요.')).toBeVisible();
+  await expect(tablet.getByText('다른 기기가 고친 가상 칭찬')).toBeVisible();
   expect(await entries()).toHaveLength(1);
+});
+
+test('REAL-03: the motion setting is saved on the server first and follows the account to a new device', async ({ browser }) => {
+  const phone = await openDevice(browser);
+  await phone.getByRole('button', { name: '설정' }).click();
+  const toggle = phone.getByRole('switch', { name: '그래픽 움직임 줄이기' });
+  await phone.getByText('그래픽 움직임 줄이기').click(); // changes only after the server saved it
+  await expect(toggle).toBeChecked();
+  expect((await collection('preferences').doc('current').get()).data()).toMatchObject({ reducedMotion: true, boundaryHour: 0 });
+  const tablet = await openDevice(browser);
+  await tablet.getByRole('button', { name: '설정' }).click();
+  await expect(tablet.getByRole('switch', { name: '그래픽 움직임 줄이기' })).toBeChecked();
+});
+
+test('REAL-04, FIRE-05: "delete all" deletes on the server, starts the app again, and never touches another account', async ({ browser }) => {
+  const other = await openDevice(browser, { user: 'B' });
+  await writeDiary(other, 'B의 가상 칭찬');
+  const phone = await openDevice(browser);
+  await writeDiary(phone, '전부 지울 가상 칭찬');
+  await phone.getByRole('button', { name: '설정' }).click();
+  await phone.getByRole('button', { name: '기록 관리' }).click();
+  await phone.getByRole('button', { name: '모든 칭찬일기 삭제' }).click();
+  await choose(phone, '계속');
+  await phone.getByLabel('확인 문구').fill('모든 기록 삭제');
+  await choose(phone, '다음');
+  await choose(phone, '모두 삭제하기');
+  await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 }); // started again
+  expect([await entries(), (await lifecycle().get()).data()!.contentEpoch, (await entries('B')).map(e => e.body)])
+    .toEqual([[], 2, ['B의 가상 칭찬']]);
+  await expect.poll(() => storage(phone)).not.toContain('전부 지울');
+  await phone.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
+  await expect(phone.getByText('전부 지울 가상 칭찬')).toHaveCount(0);
+});
+
+test('INTRO-07: the first visit belongs to the account on the server, never to the device', async ({ browser }) => {
+  const open = async (user: string) => {
+    const context = await browser.newContext();
+    contexts.push(context);
+    const page = await context.newPage();
+    await page.emulateMedia({ reducedMotion: 'reduce' }); // moves only when the user taps
+    server.offset = Date.parse('2026-12-10T12:00:00+09:00') - Date.now();
+    await page.clock.install({ time: new Date('2026-12-10T12:00:00+09:00') });
+    await page.goto(`/?emulatorUser=${user}`);
+    return page;
+  };
+  const entry = (page: Page) => page.getByRole('dialog', { name: '다정록 첫 만남' });
+  const first = await open('C');
+  await expect(entry(first)).toHaveAttribute('data-entry-scenario', 'first', { timeout: 30_000 });
+  await entry(first).getByRole('button', { name: '다음' }).click();
+  await entry(first).getByRole('button', { name: '홈으로' }).click();
+  await first.getByRole('button', { name: '첫 칭찬 안내 닫기' }).click();
+  await expect.poll(async () => (await collection('artworkSeen', 'C').get()).docs.map(d => d.id).sort())
+    .toEqual(['2026-12__entry-intro', '2026-12__first-visit', '2026-12__home-hint']);
+  expect(await storage(first)).not.toContain('sandbox-visit');
+
+  const secondDevice = await open('C');
+  await expect(entry(secondDevice)).toHaveAttribute('data-entry-scenario', 'empty-return', { timeout: 30_000 });
+  await entry(secondDevice).getByRole('button', { name: '홈으로' }).click();
+  await expect(secondDevice.getByRole('button', { name: '첫 칭찬 안내 닫기' })).toHaveCount(0);
+  const someoneElse = await open('D');
+  await expect(entry(someoneElse)).toHaveAttribute('data-entry-scenario', 'first', { timeout: 30_000 });
 });
 
 test('the day boundary is saved on the server before it is used', async ({ browser }) => {
