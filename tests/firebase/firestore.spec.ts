@@ -33,6 +33,11 @@ async function seed(uid: string, ...entries: DiaryEntry[]) {
   }
   await batch.commit();
 }
+/** A deletion as the server does it: the diary and its index leave together (the trash is tested in draft-api.spec.ts). */
+async function remove(uid: string, id: string) {
+  const user = adminDb.collection('users').doc(uid);
+  await adminDb.batch().delete(user.collection('entries').doc(id)).delete(user.collection('entryIndex').doc(id)).commit();
+}
 /** An edit, written the way the server writes it. Editing through the API is tested in draft-api.spec.ts. */
 async function edit(uid: string, id: string, body: string) {
   const batch = adminDb.batch(), user = adminDb.collection('users').doc(uid);
@@ -104,16 +109,10 @@ test.describe('adapter with emulator sign-in', () => {
     expect((await repo.listYearIndex(2026)).map(e => e.reflectionCount)).toEqual([0, 0]);
   });
 
-  test('deleting a diary removes its index and all 30 reflections, and nothing else', async () => {
+  test('a client cannot delete a diary: only the server does, into the 7-day trash', async () => {
     const { repo } = await device('A');
-    await seed('A', draft('gone', 2)); await seed('A', draft('kept', 2));
-    for (let i = 0; i < 30; i++) await repo.saveReflection(note(`n${i}`, 'gone'));
-    await repo.saveReflection(note('kept-note', 'kept'));
-    expect(await code(repo.deleteEntry('gone', 9))).toBe('conflict');
-    expect(await repo.deleteEntry('gone', 1)).toBe(true);
-    expect(await repo.deleteEntry('gone', 1)).toBe(false);
-    expect(await repo.listReflections('gone')).toEqual([]);
-    expect(await repo.listReflections('kept')).toHaveLength(1);
+    await seed('A', draft('kept', 2));
+    expect(await code(repo.deleteEntry())).toBe('unauthorized');
     expect((await repo.listYearIndex(2026)).map(e => e.id)).toEqual(['kept']);
   });
 
@@ -131,19 +130,6 @@ test.describe('adapter with emulator sign-in', () => {
     await a.markArtworkSeen(key); await a.markArtworkSeen(key);
     expect([await a.hasSeenArtwork(key), await b.hasSeenArtwork(key)]).toEqual([true, false]);
     expect((await b.getPreferences()).boundaryHour).toBe(0);
-  });
-
-  test('two devices: a delete racing a new reflection leaves no orphan', async () => {
-    const one = (await device('A')).repo, two = (await device('A')).repo;
-    for (let i = 0; i < 5; i++) {
-      const id = `race${i}`;
-      await seed('A', draft(id, 3));
-      const results = await Promise.all([code(one.deleteEntry(id, 1)), code(two.saveReflection(note(`note${i}`, id)))]);
-      for (const r of results) expect(['resolved', 'conflict', 'not_found']).toContain(r);
-      const entry = await one.getEntry(id), notes = await one.listReflections(id);
-      if (!entry) expect(notes).toEqual([]);
-      else expect((await one.listYearIndex(2026)).find(e => e.id === id)!.reflectionCount).toBe(notes.length);
-    }
   });
 
   test('sign-out and account switch: the old repository stops, and late results are discarded', async () => {
@@ -200,9 +186,11 @@ test.describe('adapter with emulator sign-in', () => {
     const edited = (await art()).glyphs.filter(g => g.startsWith('two:'));
     expect(edited.length).toBeGreaterThan(0);
     expect(edited.every(g => '노란단추'.includes(g.slice(4)))).toBe(true);
-    await repo.deleteEntry('same', 1);
+    await remove('A', 'same');
+    repo.invalidateMonth('2026-11');
     expect((await art()).glyphs.some(g => g.startsWith('same:'))).toBe(false);
-    await repo.deleteEntry('two', 2);
+    await remove('A', 'two');
+    repo.invalidateMonth('2026-11');
     const after = await art();
     expect(after.days).toBe(1);
     expect(after.glyphs.every(g => g.startsWith('one:') && !/[쀍뷁뛟]/.test(g))).toBe(true);
@@ -222,6 +210,7 @@ test.describe('security rules against direct SDK calls', () => {
     'preferences/current': { ...prefs, rediscoverUnlockedAt: 'unlocked' },
     'artworkSeen/2026-12__snowflake-v1': { ownerId: 'A', artworkKey: '2026-12/snowflake-v1', seenAt: 's' },
     'ideas/i': { month: '2027-02', body: '벚꽃', createdAt: 'c' }, 'monthlySnapshots/2026-12': { mediaKey: 'private' },
+    'trash/t': { ...meta, body: '휴지통의 가상 본문', deletedAt: 'd', purgeAt: 'p' },
   };
   test.beforeEach(() => env.withSecurityRulesDisabled(async context => {
     const db = context.firestore() as unknown as Firestore;
@@ -249,11 +238,14 @@ test.describe('security rules against direct SDK calls', () => {
 
   test('closed paths stay closed even for the owner', async () => {
     const db = as('A');
-    for (const path of ['users/A', 'users/A/monthlySnapshots/2026-12', 'other/doc']) {
+    // The trash is shown only through the server. ideas and artworkCatalog have no user yet, so they stay closed.
+    for (const path of ['users/A', 'users/A/monthlySnapshots/2026-12', 'users/A/trash/t', 'users/A/ideas/i', 'artworkCatalog/x', 'other/doc']) {
       await assertFails(getDoc(doc(db, path)));
       await assertFails(setDoc(doc(db, path), { a: 1 }));
+      await assertFails(deleteDoc(doc(db, path)));
     }
-    await assertFails(setDoc(doc(db, 'artworkCatalog/x'), { a: 1 }));
+    for (const name of ['trash', 'ideas']) await assertFails(getDocs(collection(db, `users/A/${name}`)));
+    await assertFails(getDocs(collection(db, 'artworkCatalog')));
   });
 
   test('only the server can create a diary: not even a valid one, dated today or six months ago', async () => {
@@ -277,7 +269,7 @@ test.describe('security rules against direct SDK calls', () => {
     }
   });
 
-  test('FREEZE: a client cannot edit a diary, its artwork fields or its index; a delete needs both documents', async () => {
+  test('FREEZE: a client cannot edit or delete a diary, its artwork fields or its index', async () => {
     const db = as('A'), stored = DOCS['entryIndex/e']!;
     // Even an edit that keeps both documents consistent: it would also change a closed month's artwork.
     for (const change of [{ updatedAt: 'u2' }, { entryDate: day(1) }, { createdAt: 'x' }, {}]) {
@@ -291,7 +283,8 @@ test.describe('security rules against direct SDK calls', () => {
     for (const reflectionCount of [3, -1, '2', 1.5]) await assertFails(updateDoc(doc(db, 'users/A/entryIndex/e'), { reflectionCount }));
     await assertFails(deleteDoc(doc(db, 'users/A/entries/e')));
     await assertFails(deleteDoc(doc(db, 'users/A/entryIndex/e')));
-    await assertSucceeds(writeBatch(db).delete(doc(db, 'users/A/entries/e')).delete(doc(db, 'users/A/entryIndex/e')).commit());
+    // Not even both together: deleting goes through the server's trash.
+    await assertFails(writeBatch(db).delete(doc(db, 'users/A/entries/e')).delete(doc(db, 'users/A/entryIndex/e')).commit());
   });
 
   test('reflections need a diary and a matching count, and cannot be moved to another diary', async () => {
@@ -306,6 +299,13 @@ test.describe('security rules against direct SDK calls', () => {
     await assertFails(updateDoc(doc(db, 'users/A/reflections/r'), { createdAt: 'x', revision: 2 }));
     await assertFails(deleteDoc(doc(db, 'users/A/reflections/r')));
     await assertSucceeds(add('e', 2));
+    // While its diary is in the trash (no index), a reflection can be neither added nor deleted by the client.
+    await env.withSecurityRulesDisabled(async context => {
+      const admin = context.firestore() as unknown as Firestore;
+      await writeBatch(admin).delete(doc(admin, 'users/A/entries/e')).delete(doc(admin, 'users/A/entryIndex/e')).commit();
+    });
+    await assertFails(deleteDoc(doc(db, 'users/A/reflections/r')));
+    await assertFails(add('e', 3));
   });
 
   test('preferences use reducedMotion (not the old reduceMotion) and cannot re-lock rediscovery', async () => {

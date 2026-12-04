@@ -1,4 +1,5 @@
-// NOT DEPLOYED. Verified only in the local emulator (npm run test:firebase).
+// Deployed to dajeongrok-a5f49 (default) only after npm run test:firebase passes. Deploy ONLY these rules:
+//   firebase deploy --only firestore:rules,firestore:indexes --project dajeongrok-a5f49
 // Rules are NOT a replacement for verified Toss login: custom tokens must be minted
 // ONLY after the server-to-server mTLS authentication-code exchange.
 //
@@ -7,6 +8,7 @@
 // the month the user joined and today's date in Korea, and that "delete all" did not happen since.
 // It also decides what a closed month's artwork uses, so a client must not change a diary directly.
 // userLifecycle holds the join time: clients can neither read nor write it.
+// Deleting, restoring and purging a diary also go through the server (7-day trash), so no client deletes a diary.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -50,13 +52,12 @@ service cloud.firestore {
         && data.revision is int;
     }
 
-    // Closed by default, also to the owner: users/{uid} itself, drafts, writingSessions, operations,
+    // Closed by default, also to the owner: users/{uid} itself, drafts, writingSessions, operations, trash,
     // monthlySnapshots, userLifecycle and every other path. Drafts are read only through the server,
     // which also checks their 12-hour limit and the account's epochs.
     match /users/{uid} {
       match /entries/{id} {
         allow get, list: if isOwner(uid);
-        allow delete: if isOwner(uid) && !existsAfter(userDoc(uid, 'entryIndex', id));
       }
 
       match /entryIndex/{id} {
@@ -67,7 +68,6 @@ service cloud.firestore {
           && request.resource.data.reflectionCount is int && request.resource.data.reflectionCount >= 0
           && (request.resource.data.reflectionCount == resource.data.reflectionCount + 1
             || request.resource.data.reflectionCount == resource.data.reflectionCount - 1);
-        allow delete: if isOwner(uid) && !existsAfter(userDoc(uid, 'entries', id));
       }
 
       match /reflections/{id} {
@@ -78,10 +78,8 @@ service cloud.firestore {
           && countChanged(uid, request.resource.data.entryId, 1);
         allow update: if isOwner(uid) && validReflection(uid, request.resource.data)
           && changedOnly(['body', 'updatedAt', 'revision']) && nextRevision();
-        // Either together with its diary, or on its own with the count reduced.
-        allow delete: if isOwner(uid)
-          && (!existsAfter(userDoc(uid, 'entryIndex', resource.data.entryId))
-            || countChanged(uid, resource.data.entryId, -1));
+        // Only with the count reduced, so never while its diary is in the trash (the server removes those).
+        allow delete: if isOwner(uid) && countChanged(uid, resource.data.entryId, -1);
       }
 
       match /preferences/current {
@@ -104,18 +102,6 @@ service cloud.firestore {
           && key == request.resource.data.artworkKey.replace('/', '__')
           && text(request.resource.data.seenAt, 40);
       }
-
-      // Kept from the draft; no adapter uses it yet.
-      match /ideas/{ideaId} {
-        allow get, list, delete: if isOwner(uid);
-        allow create: if isOwner(uid) && shape(request.resource.data, ['month', 'body', 'createdAt'], [])
-          && text(request.resource.data.body, 1500);
-      }
-    }
-
-    // Public metadata only. No user diary content in this collection.
-    match /artworkCatalog/{key} {
-      allow get, list: if true;
     }
   }
 }

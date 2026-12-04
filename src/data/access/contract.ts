@@ -113,13 +113,26 @@ export interface DraftSyncGateway {
   getCommitStatus(mutationId: string): Promise<CommitReceipt | null>;
   /** Months that the old boundary had already closed stay closed. */
   saveBoundaryHour(request: AccountEpochs & { boundaryHour: number }): Promise<void>;
-  /** Deletes a diary with its reflections and edit draft. false: it was already gone. */
+  /** Moves a diary to the trash for 7 days and removes its edit draft. Its reflections stay with it. false: it was already gone. */
   deleteEntry(entryId: string, request: AccountEpochs & { expectedRevision: number }): Promise<boolean>;
+  /** Trashed diaries that have not expired, newest deletion first. */
+  listTrash(): Promise<TrashedEntry[]>;
+  /** Back with its own date, text and reflections. 'expired' after 7 days, 'entry_missing' if it is no longer there. */
+  restoreEntry(entryId: string, request: AccountEpochs): Promise<{ revision: number }>;
+  /** Removes it and its reflections for good. false: it was already gone. */
+  purgeTrashed(entryId: string, request: AccountEpochs): Promise<boolean>;
   /** Deletes every diary, reflection and draft. Returns the new epochs; every older draft is refused from now on. */
   deleteAll(request: AccountEpochs): Promise<AccountEpochs>;
   /** Closes the account and deletes all of its data. Joining again needs a new sign-in. */
   withdraw(request: AccountEpochs): Promise<void>;
 }
+export type TrashedEntry = {
+  entryId: string; entryDate: string; title: string;
+  /** The first 80 characters of the text, to recognise it. */
+  preview: string; revision: number;
+  /** Server times in milliseconds. */
+  deletedAt: number; purgeAt: number;
+};
 const DRAFT_ERRORS = [
   'unauthorized', 'rate_limited', 'invalid', 'date_not_allowed', 'conflict',
   /** Another device saved a newer version of this draft, or a different draft in this slot. Keep both. */

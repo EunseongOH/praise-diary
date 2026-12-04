@@ -79,6 +79,33 @@ export const COPY = {
     lastStep: '정말 모두 삭제할까요?',
     keep: '취소', confirm: '삭제하기',
   },
+  /** Only with the real server. The demo deletes at once. */
+  trash: {
+    title: '최근 삭제한 기록',
+    deleteNote: '삭제한 일기는 7일 동안 기록 관리의 최근 삭제한 기록에서 되살릴 수 있어요. 덧붙인 마음도 함께 보관돼요.',
+    deleted: '일기를 삭제했어요. 7일 안에 되살릴 수 있어요.',
+    help: '삭제한 날부터 7일이 지나면 덧붙인 마음과 함께 완전히 사라져요.',
+    empty: '최근 삭제한 기록이 없어요.',
+    loadFailed: '최근 삭제한 기록을 불러오지 못했어요.',
+    restore: '되살리기', purge: '바로 지우기',
+    restored: '일기를 되살렸어요.',
+    purgeTitle: '이 일기를 바로 지울까요?',
+    purgeBody: '덧붙인 마음도 함께 지워지고, 다시 되살릴 수 없어요.',
+    purged: '일기를 완전히 지웠어요.',
+    expired: '보관 기간이 지나 되살릴 수 없어요.',
+    failed: '처리하지 못했어요. 다시 시도해 주세요.',
+    daysLeft: (days: number) => days <= 1 ? '오늘 안에 사라져요' : `${days}일 뒤 사라져요`,
+  },
+  withdraw: {
+    action: '탈퇴하기',
+    title: '다정록에서 탈퇴할까요?',
+    impact: '칭찬일기, 덧붙인 마음, 최근 삭제한 기록, 작성 중인 글, 설정과 안내를 본 기록이 모두 지워져요. 되돌릴 수 없어요.',
+    lastStep: '정말 탈퇴할까요?',
+    lastBody: '탈퇴하면 지금까지의 기록을 다시 찾을 수 없어요.',
+    done: '탈퇴했어요.',
+    doneBody: '다정록에 남긴 기록을 모두 지웠어요. 그동안 고마웠어요.',
+    close: '닫기',
+  },
 } as const;
 
 export function savedMessage(theme: MonthTheme | undefined, mode: 'growth' | 'addition' | 'complete') {

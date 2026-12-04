@@ -16,7 +16,9 @@ let running = 0;
 
 test.beforeAll(async () => {
   const handle = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token),
-    allowedOrigins: ['http://127.0.0.1:4177'], now: () => Date.now() + server.offset });
+    allowedOrigins: ['http://127.0.0.1:4177'], now: () => Date.now() + server.offset,
+    // Every test here signs in as the same few users within a minute. The limit is tested in draft-api.spec.ts (RATE-01).
+    requestsPerMinute: Infinity });
   const answer = async (request: http.IncomingMessage, response: http.ServerResponse) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -831,7 +833,7 @@ test('DD-21: after "delete all" elsewhere, an old open writer cannot save, and i
   expect((await entries()).map(e => e.body)).toEqual(['새 세대의 글']);
 });
 
-test('REAL-01, FIRE-02/05: a diary and its reflection come back after the app is closed; a delete removes them on the server', async ({ browser }) => {
+test('REAL-01, FIRE-02/05, TRASH-UI: a diary and its reflection come back after the app is closed; delete, restore and purge all go through the server', async ({ browser }) => {
   const phone = await openDevice(browser);
   await writeDiary(phone, '앱을 껐다 켜도 남는 가상 칭찬');
   await phone.context().close(); // the app is closed: nothing stays in memory
@@ -848,14 +850,51 @@ test('REAL-01, FIRE-02/05: a diary and its reflection come back after the app is
   const third = await openDevice(browser);
   await openDiary(third, '앱을 껐다 켜도 남는 가상 칭찬');
   await expect(third.getByText('가상으로 덧붙인 마음')).toBeVisible();
-  await third.getByRole('button', { name: '일기 삭제하기' }).click();
-  await choose(third, '삭제하기');
-  await expect(third.getByText('일기를 삭제했어요.')).toBeVisible();
-  expect([await entries(), (await collection('reflections').get()).size, (await collection('entryIndex').get()).size]).toEqual([[], 0, 0]);
+  const sizes = async () => Promise.all(['entries', 'entryIndex', 'reflections', 'trash'].map(async n => (await collection(n).get()).size));
+  const deleteShown = async (page: Page) => {
+    await page.getByRole('button', { name: '일기 삭제하기' }).click();
+    await expect(popup(page)).toContainText('7일 동안');
+    await choose(page, '삭제하기');
+    await expect(page.getByText('일기를 삭제했어요. 7일 안에 되살릴 수 있어요.')).toBeVisible();
+  };
+  const openTrash = async (page: Page) => {
+    await page.reload();
+    await expect(page.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: '설정' }).click();
+    await page.getByRole('button', { name: '기록 관리' }).click();
+    await page.getByRole('button', { name: '최근 삭제한 기록' }).click();
+  };
+  await deleteShown(third);
+  expect(await sizes()).toEqual([0, 0, 1, 1]); // the reflection waits in the trash with its diary
   await third.reload();
   await expect(third.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
   await third.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
   await expect(third.getByText('앱을 껐다 켜도 남는 가상 칭찬')).toHaveCount(0);
+
+  await openTrash(third);
+  await expect(third.getByText('7일 뒤 사라져요')).toBeVisible();
+  for (const width of [320, 390, 430]) { // DEV-06: no sideways scrolling, and 44px touch targets
+    await third.setViewportSize({ width, height: 800 });
+    expect(await third.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${width}px`).toBe(true);
+    for (const name of ['되살리기', '바로 지우기']) {
+      expect((await third.getByRole('button', { name }).boundingBox())!.height, `${width}px ${name}`).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await third.getByRole('button', { name: '되살리기' }).click();
+  await expect(third.getByText('일기를 되살렸어요.')).toBeVisible();
+  await expect(third.getByText('최근 삭제한 기록이 없어요.')).toBeVisible();
+  expect(await sizes()).toEqual([1, 1, 1, 0]);
+  await third.reload();
+  await expect(third.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+  await openDiary(third, '앱을 껐다 켜도 남는 가상 칭찬');
+  await expect(third.getByText('가상으로 덧붙인 마음')).toBeVisible();
+
+  await deleteShown(third);
+  await openTrash(third);
+  await third.getByRole('button', { name: '바로 지우기' }).click();
+  await choose(third, '바로 지우기');
+  await expect(third.getByText('일기를 완전히 지웠어요.')).toBeVisible();
+  expect(await sizes()).toEqual([0, 0, 0, 0]);
 });
 
 test('REAL-02: a delete that the server refuses leaves the diary on screen and on the server', async ({ browser }) => {
@@ -901,6 +940,32 @@ test('REAL-04, FIRE-05: "delete all" deletes on the server, starts the app again
   await expect.poll(() => storage(phone)).not.toContain('전부 지울');
   await phone.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
   await expect(phone.getByText('전부 지울 가상 칭찬')).toHaveCount(0);
+});
+
+test('REAL-07, DEL-16/18: withdrawing deletes every server record of that account only, ends the app, and a new sign-in starts empty', async ({ browser }) => {
+  const other = await openDevice(browser, { user: 'B' });
+  await writeDiary(other, 'B의 가상 칭찬');
+  const phone = await openDevice(browser);
+  await writeDiary(phone, '탈퇴로 지울 가상 칭찬');
+  await phone.getByRole('button', { name: '설정' }).click();
+  await phone.getByRole('button', { name: '기록 관리' }).click();
+  await phone.getByRole('button', { name: '탈퇴하기' }).click();
+  await expect(popup(phone)).toContainText('되돌릴 수 없어요');
+  await choose(phone, '계속');
+  await choose(phone, '탈퇴하기');
+  await expect(phone.getByText('탈퇴했어요.')).toBeVisible({ timeout: 30_000 });
+  await expect(phone.getByText('탈퇴로 지울 가상 칭찬')).toHaveCount(0);
+  expect((await lifecycle().get()).data()).toMatchObject({ status: 'withdrawn' });
+  expect((await adminDb.collection('users').doc('A').listCollections()).length).toBe(0);
+  expect((await entries('B')).map(e => e.body)).toEqual(['B의 가상 칭찬']);
+  await expect.poll(() => storage(phone)).not.toContain('탈퇴로 지울');
+  await phone.context().close();
+  await new Promise(resolve => setTimeout(resolve, 1_100)); // a sign-in's auth_time has whole seconds
+  // ponytail: a later sign-in joins again with nothing. A rejoin confirmation screen is still a product decision.
+  const again = await openDevice(browser);
+  await again.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
+  await expect(again.getByText('탈퇴로 지울 가상 칭찬')).toHaveCount(0);
+  expect((await lifecycle().get()).data()).toMatchObject({ status: 'active', ownerEpoch: 2 });
 });
 
 test('INTRO-07: the first visit belongs to the account on the server, never to the device', async ({ browser }) => {

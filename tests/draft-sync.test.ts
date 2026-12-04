@@ -49,6 +49,9 @@ function setup(t: TestContext) {
     deleteEntry: async () => true,
     deleteAll: async () => EPOCHS,
     withdraw: async () => {},
+    listTrash: async () => [],
+    restoreEntry: async () => ({ revision: 2 }),
+    purgeTrashed: async () => true,
   };
   const start = () => createDrafts({ storage, sync: { gateway, epochs: EPOCHS, onAccountChanged: () => { log.changed++; } } });
   const drafts = start();

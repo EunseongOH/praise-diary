@@ -374,3 +374,7 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 @keyframes entry-fadeout{from{opacity:1}to{opacity:0}}
 
 @media(prefers-reduced-motion:reduce){.entry-experience *, .entry-experience *::before, .entry-experience *::after{animation:none!important;transition:none!important}}
+/* 최근 삭제한 기록 */
+.trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-controls); }
+.info-sheet .trash-preview { margin: 0; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.trash-actions { display: flex; flex-wrap: wrap; gap: var(--gap-controls); }
