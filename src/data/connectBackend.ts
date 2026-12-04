@@ -60,7 +60,16 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
       return write;
     },
     deleteEntry: (id, expectedRevision) => gateway.deleteEntry(id, { expectedRevision, ...epochs }),
+    listTrash: () => gateway.listTrash(),
+    async restoreEntry(id) {
+      await gateway.restoreEntry(id, epochs);
+      const [entry, notes] = await Promise.all([repository.getEntry(id), repository.listReflections(id)]);
+      if (!entry) throw Error('entry_missing');
+      return { entry, reflections: notes };
+    },
+    purgeTrashed: async id => { await gateway.purgeTrashed(id, epochs); },
     deleteAll: async () => { await gateway.deleteAll(epochs); },
+    withdraw: () => gateway.withdraw(epochs),
     reflectionStore: repository,
   };
 }

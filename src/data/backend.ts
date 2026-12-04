@@ -1,4 +1,4 @@
-import type { AccountEpochs, DraftSyncGateway, EntryRecord, ReflectionRecord, UserPreferences } from './access/contract.ts';
+import type { AccountEpochs, DraftSyncGateway, EntryRecord, ReflectionRecord, TrashedEntry, UserPreferences } from './access/contract.ts';
 import type { FirestoreDiaryRepository } from './access/firestoreRepository.ts';
 
 /** What this account has already seen. Stored per account on the server (artworkSeen), never per device. */
@@ -28,7 +28,14 @@ export type DiaryBackend = {
   saveBoundaryHour: (hour: number) => Promise<void>;
   /** Saved on the server before the screen changes. Never boundaryHour (see saveBoundaryHour). */
   savePreferences: (patch: Partial<Pick<UserPreferences, 'reducedMotion' | 'rediscoverUnlockedAt' | 'postGoalCopyCounter'>>) => Promise<void>;
+  /** To the trash for 7 days, with its reflections. */
   deleteEntry: (id: string, expectedRevision: number) => Promise<boolean>;
+  listTrash: () => Promise<TrashedEntry[]>;
+  /** The restored diary and its reflections, read again from the server. */
+  restoreEntry: (id: string) => Promise<{ entry: EntryRecord; reflections: ReflectionRecord[] }>;
+  purgeTrashed: (id: string) => Promise<void>;
   deleteAll: () => Promise<void>;
+  /** Closes the account and deletes everything on the server. Afterwards this backend must not be used again. */
+  withdraw: () => Promise<void>;
   reflectionStore: Pick<FirestoreDiaryRepository, 'saveReflection' | 'deleteReflection'>;
 };

@@ -20,6 +20,7 @@ import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, 
 import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
 import { ArchiveScreen, type ArchiveSnapshot } from './ArchiveScreen';
 import { WriterLayout } from './WriterLayout';
+import { TrashScreen } from './TrashScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
 import { COPY, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
@@ -31,7 +32,7 @@ import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
-type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'information';
+type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'information';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
@@ -96,6 +97,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [toast, setToast] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteAllStage, setDeleteAllStage] = useState<0 | 1 | 2 | 3>(0);
+  const [withdrawStage, setWithdrawStage] = useState<0 | 1 | 2>(0);
+  const [withdrawn, setWithdrawn] = useState(false);
   const [deletePhrase, setDeletePhrase] = useState('');
   const [drawnId, setDrawnId] = useState<string | null>(null);
   const [pendingDraw, setPendingDraw] = useState<{id:string;pick:number}|null>(null);
@@ -422,7 +425,31 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     void clearArtworkCaches();
     void drafts.forget({ id }).catch(() => {});
     setConfirmDelete(null); back();
-    setToast('일기를 삭제했어요.');
+    setToast(backend ? COPY.trash.deleted : '일기를 삭제했어요.');
+  };
+  const restoreOne = async (id: string) => {
+    if (!backend) return;
+    try {
+      const { entry, reflections } = await backend.restoreEntry(id);
+      setState(current => ({ ...current, entries: [...current.entries.filter(e => e.id !== id), entry],
+        reflections: [...current.reflections.filter(r => r.entryId !== id), ...reflections] }));
+      void clearArtworkCaches();
+    } catch (error) {
+      // Restored on the server, but it could not be read back: start again from the server so the screen matches it.
+      if (!(error instanceof DraftSyncError)) backend.onAccountChanged();
+      throw error;
+    }
+  };
+  const withdraw = async () => {
+    if (!backend) return;
+    const done = await serverWrite(() => backend.withdraw().then(() => true, () => false));
+    setWithdrawStage(0);
+    if (!done) { setToast('탈퇴하지 못했어요. 다시 시도해 주세요.'); return; }
+    // Nothing of the account stays in memory or on the device. The app is not restarted: signing in again would join again.
+    void clearArtworkCaches();
+    await drafts.clearAll().catch(() => {});
+    setState(initialState());
+    setWithdrawn(true);
   };
   const deleteAll = async () => {
     if (backend) {
@@ -495,7 +522,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     month: formatMonth(currentMonth), graphic: formatMonth(currentMonth), list: page.day ? `${formatDay(page.day)}의 칭찬` : page.month ? `${formatMonth(page.month)}의 칭찬` : '내가 남긴 칭찬',
     detail: '칭찬일기', write: page.editId ? '칭찬 수정하기' : COPY.write.title, saved: '칭찬 남기기',
     settings: '설정', boundary: '하루가 바뀌는 시간', 'locked-month': formatMonth(currentMonth),
-    idea: '그래픽 제안하기', records: '기록 관리', information: '서비스 정보',
+    idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, information: '서비스 정보',
   };
   const isTabPage = mainScreens.includes(page.screen);
   const showBack = !isTabPage;
@@ -528,6 +555,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>deleteReflection(entry.id,id)}
     onEditEntry={()=>startWrite(entry)} onDeleteEntry={()=>setConfirmDelete(entry.id)}/>;
   const isArchiveF=page.screen==='list'&&!page.day&&(!reviewMode||listVariant==='F');
+  if (withdrawn) return <main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title={COPY.withdraw.done} description={COPY.withdraw.doneBody}
+    action={<Button onClick={() => { try { void closeView(); } catch { /* not inside Toss */ } }}>{COPY.withdraw.close}</Button>} /></div></main>;
   return <div className="app-shell" data-drawing={isDrawing} data-native-nav={nativeNav ? 'true' : 'false'}>
     {aitReview && <div className="ait-review-disclaimer" role="status">
       개발용 테스트 번들 · 실제 일기나 개인정보를 입력하지 마세요. 기록은 보존되지 않을 수 있어요.
@@ -614,21 +643,27 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         <div className="radio-list" role="radiogroup" aria-label="하루가 바뀌는 시간">{[0,1,2,3,4].map(hour => <label className="radio-row" key={hour}><input type="radio" name="boundary" checked={state.boundaryHour===hour} onChange={() => void saveBoundary(hour)} />{hour===0?'오전 12:00 (기본)':`오전 ${hour}:00`}</label>)}</div>
         <p className="small-caption">{COPY.settings.boundarySaved}</p>
       </div>}
-      {page.screen === 'records' && <div className="space-stack"><p className="description">기록 삭제는 되돌릴 수 없으니 신중하게 선택해 주세요.</p>
+      {page.screen === 'records' && <div className="space-stack"><p className="description">{backend ? '모든 칭찬일기 삭제와 탈퇴는 되돌릴 수 없으니 신중하게 선택해 주세요.' : '기록 삭제는 되돌릴 수 없으니 신중하게 선택해 주세요.'}</p>
         <div className="info-sheet"><p>저장된 칭찬일기 {state.entries.length}개 · 꺼내보기 {isUnlocked ? '열림' : '잠김'}</p></div>
+        {backend && <SettingRow title={COPY.trash.title} onClick={() => navigate({screen:'trash'})} />}
         <Button className="ui-button--full" variant="secondary" disabled={state.entries.length===0} onClick={() => {setDeleteAllStage(1);setDeletePhrase('');}}>모든 칭찬일기 삭제</Button>
-        <p className="small-caption">모든 일기를 삭제해도 이미 열린 꺼내보기 기능은 계속 이용할 수 있어요.</p>
+        <p className="small-caption">모든 일기를 삭제해도 이미 열린 꺼내보기 기능은 계속 이용할 수 있어요.{backend ? ' 최근 삭제한 기록도 함께 지워져요.' : ''}</p>
+        {backend && <Button className="ui-button--full" variant="secondary" onClick={() => setWithdrawStage(1)}>{COPY.withdraw.action}</Button>}
       </div>}
+      {page.screen === 'trash' && backend && <TrashScreen load={backend.listTrash} now={backend.now}
+        onRestore={item => restoreOne(item.entryId)} onPurge={item => backend.purgeTrashed(item.entryId)} />}
       {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><p className="small-caption">약관·개인정보처리방침·운영자 문의 경로는 실제 출시 전에 별도 제공해야 합니다. 시연 프로젝트이므로 임의 링크를 만들지 않았습니다.</p></div>}
     </main>
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
     {toast && <Toast message={toast} />}
-    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} 덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.`} confirmLabel="삭제하기" danger onConfirm={() => void deleteOne()} onCancel={() => setConfirmDelete(null)} />}
+    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} ${backend ? COPY.trash.deleteNote : '덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.'}`} confirmLabel="삭제하기" danger onConfirm={() => void deleteOne()} onCancel={() => setConfirmDelete(null)} />}
     {leaveWriting && <Dialog title="작성을 그만할까요?" description="아직 저장하지 않은 내용이 사라질 수 있어요." confirmLabel="작성 그만하기" danger onConfirm={confirmLeave} onCancel={() => setLeaveWriting(false)} />}
     {draftToRestore && <Dialog {...restoreCopy(draftToRestore)} onConfirm={resumeDraft}
       onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}
     {deleteAllStage===1 && <Dialog title="모든 칭찬일기를 삭제할까요?" description={COPY.deletion.impact} confirmLabel="계속" danger onConfirm={() => setDeleteAllStage(2)} onCancel={() => setDeleteAllStage(0)} />}
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
+    {withdrawStage===1 && <Dialog title={COPY.withdraw.title} description={COPY.withdraw.impact} confirmLabel="계속" danger onConfirm={() => setWithdrawStage(2)} onCancel={() => setWithdrawStage(0)} />}
+    {withdrawStage===2 && <Dialog title={COPY.withdraw.lastStep} description={COPY.withdraw.lastBody} confirmLabel={COPY.withdraw.action} danger onConfirm={() => void withdraw()} onCancel={() => setWithdrawStage(0)} />}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
 }
