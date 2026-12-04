@@ -4,7 +4,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { signInAnonymously, signInWithCustomToken } from 'firebase/auth';
-import { makeDraftApi } from '../../backend/drafts/draft-api.mjs';
+import { makeDraftApi, makeRateLimit } from '../../backend/drafts/draft-api.mjs';
 import { createDraftGateway } from '../../src/data/access/draftGateway';
 import type { DraftSlot, DraftSyncGateway } from '../../src/data/access/contract';
 import { ORIGIN, PROJECT, adminAuth, adminDb, api, callApi, client, clock, closeClients, code, device, host, kst, port } from './support';
@@ -215,11 +215,11 @@ test('DD-15: an edit keeps its date and reflections; it is refused if the diary 
 
   const late = await copy(gateway, 'e5', { edit: ['one', 2], writer: 'w5' });
   await late.put('지워진 일기의 초안', 1, 0);
-  expect(await repo.deleteEntry('one', 2)).toBe(true);
+  expect(await gateway.deleteEntry('one', { expectedRevision: 2, ...EPOCHS })).toBe(true);
   expect((await gateway.getDraft('edit-one')).draft).toBeNull();
   expect(await code(late.commit('지워진 일기의 초안', 1, 1))).toBe('entry_missing');
   expect(await code(copy(gateway, 'e6', { edit: ['one', 2] }))).toBe('entry_missing');
-  // A diary in the trash (a later stage) cannot be edited either.
+  // An entry marked deleted the old way cannot be edited either.
   await user().collection('entries').doc('two').update({ deletedAt: 'x' });
   expect(await code(copy(gateway, 'e7', { edit: ['two', 1] }))).toBe('entry_missing');
   expect(await counts()).toEqual([1, 1]);
@@ -576,14 +576,17 @@ test('FREEZE-08 / CLOSE-B: an edit after the month closed corrects its artwork w
     .toEqual([['late', '기록만 남는 글을 고침', true], ['one', '1월에 고친 글', undefined]]);
 });
 
-test('FREEZE-10: deleting a diary removes it, and its part of the artwork, from every server document', async () => {
+test('FREEZE-10: deleting a diary removes it, and its part of the artwork, from every server document except the trash', async () => {
   const { gateway, repo } = await device('A');
   await saveNew(gateway, 'one', TODAY, '비밀 본문');
   clock.now = kst('2027-01-08T12:00:00');
   await saveEdit(gateway, 'one', TODAY, '고친 비밀 본문', 1);
   expect(await containing('비밀 본문')).toEqual(['users/A/entries/one']);
   expect((await (await device('B')).repo.listMonth('2026-12'))).toEqual([]);
-  expect(await repo.deleteEntry('one', 2)).toBe(true);
+  expect(await gateway.deleteEntry('one', { expectedRevision: 2, ...EPOCHS })).toBe(true);
+  expect(await repo.listMonth('2026-12')).toEqual([]); // gone from the artwork's input at once
+  expect(await containing('비밀 본문')).toEqual(['users/A/trash/one']); // only the current text, for 7 days
+  expect(await gateway.purgeTrashed('one', EPOCHS)).toBe(true);
   expect(await containing('비밀 본문')).toEqual([]);
 });
 
@@ -695,7 +698,7 @@ test('HTTP boundary: exact origins, no caching, and no text, path or provider de
   }
 });
 
-test('DEL-01: deleting one diary removes it, its index, reflections and edit draft text; only after the right revision', async () => {
+test('DEL-01 / TRASH-01: deleting moves a diary to the trash with its reflections; restore brings both back, purge removes both', async () => {
   const phone = await device('A'), b = await device('B');
   const saved = await (await copy(phone.gateway, 'd1')).commit('지울 가상 칭찬', 1, 0);
   await phone.repo.saveReflection({ id: 'r1', entryId: 'd1', body: '덧붙인 가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x' });
@@ -708,11 +711,83 @@ test('DEL-01: deleting one diary removes it, its index, reflections and edit dra
   expect(await counts()).toEqual([1, 1]);
   expect(await remove(phone.gateway, saved.revision)).toBe(true);
   expect(await counts()).toEqual([0, 0]);
-  expect((await user().collection('reflections').get()).size).toBe(0);
   expect(await stored('drafts/edit-d1')).toBeUndefined();
   expect(await remove(phone.gateway, saved.revision)).toBe(false); // a retry after a lost answer
+  expect((await user().collection('reflections').get()).size).toBe(1); // kept with its diary, shown nowhere
+  expect(await phone.gateway.listTrash()).toEqual([{ entryId: 'd1', entryDate: TODAY, title: '', preview: '지울 가상 칭찬',
+    revision: saved.revision + 1, deletedAt: clock.now, purgeAt: clock.now + 7 * 24 * HOUR }]);
+  expect(await b.gateway.listTrash()).toEqual([]);
+  expect(await codes(b.gateway.restoreEntry('d1', EPOCHS), b.gateway.purgeTrashed('d1', EPOCHS))).toEqual(['entry_missing', 'resolved']);
+  expect(await phone.gateway.listTrash()).toHaveLength(1); // B's purge reached only B's own (empty) trash
+
+  // An edit started before the deletion can never save into the restored diary.
+  expect(await phone.gateway.restoreEntry('d1', EPOCHS)).toEqual({ revision: saved.revision + 2 });
+  expect(await code(phone.gateway.restoreEntry('d1', EPOCHS))).toBe('entry_missing');
+  expect(await stored('entries/d1')).toMatchObject({ body: '지울 가상 칭찬', entryDate: TODAY, revision: saved.revision + 2 });
+  expect(await stored('entryIndex/d1')).toMatchObject({ reflectionCount: 1, revision: saved.revision + 2 });
+  expect(await phone.repo.listReflections('d1')).toHaveLength(1);
+  expect(await phone.gateway.listTrash()).toEqual([]);
+
+  expect(await remove(phone.gateway, saved.revision + 2)).toBe(true);
+  expect(await phone.gateway.purgeTrashed('d1', EPOCHS)).toBe(true);
+  expect(await phone.gateway.purgeTrashed('d1', EPOCHS)).toBe(false);
+  for (const name of ['entries', 'entryIndex', 'reflections', 'trash']) expect((await user().collection(name).get()).size, name).toBe(0);
   expect(JSON.stringify(await Promise.all(['writingSessions', 'operations'].map(async n => (await user().collection(n).get()).docs.map(d => d.data())))))
     .not.toMatch(/가상/);
+});
+
+test('TRASH-02: after 7 days a diary cannot be restored, and the next account or trash read removes it with its reflections', async () => {
+  const { gateway, repo } = await device('A');
+  await saveNew(gateway, 'old', TODAY, '오래된 가상 칭찬');
+  await saveNew(gateway, 'new', TODAY, '최근 가상 칭찬');
+  await repo.saveReflection({ id: 'r1', entryId: 'old', body: '가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x' });
+  await gateway.deleteEntry('old', { expectedRevision: 1, ...EPOCHS });
+  clock.now += 6 * 24 * HOUR;
+  await gateway.deleteEntry('new', { expectedRevision: 1, ...EPOCHS });
+  clock.now += 24 * HOUR; // 'old' expires exactly now
+  expect(await code(gateway.restoreEntry('old', EPOCHS))).toBe('expired');
+  expect((await user().collection('trash').get()).size).toBe(2); // nothing is removed by a refused restore
+  await gateway.getAccount();
+  expect((await user().collection('trash').get()).docs.map(d => d.id)).toEqual(['new']);
+  expect((await user().collection('reflections').get()).size).toBe(0);
+  expect((await gateway.listTrash()).map(i => i.entryId)).toEqual(['new']);
+  expect(await containing('오래된 가상 칭찬')).toEqual([]);
+  expect(await gateway.restoreEntry('new', EPOCHS)).toEqual({ revision: 3 });
+});
+
+test('TRASH-03: a reflection saved while the diary is being deleted is either refused or kept with it, never orphaned', async () => {
+  const phone = await device('A'), tablet = await device('A');
+  for (let i = 0; i < 5; i++) {
+    const id = `race${i}`;
+    await saveNew(phone.gateway, id, TODAY, '경쟁하는 가상 칭찬');
+    const results = await codes(phone.gateway.deleteEntry(id, { expectedRevision: 1, ...EPOCHS }),
+      tablet.repo.saveReflection({ id: `n${i}`, entryId: id, body: '가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x' }));
+    expect(results[0]).toBe('resolved');
+    const notes = (await user().collection('reflections').where('entryId', '==', id).get()).size;
+    expect(notes).toBe(results[1] === 'resolved' ? 1 : 0);
+    await phone.gateway.restoreEntry(id, EPOCHS);
+    expect((await stored(`entryIndex/${id}`))!.reflectionCount).toBe(notes);
+  }
+});
+
+test('RATE-01: each user has a request limit per minute; another user is not affected', async () => {
+  const limited = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token),
+    allowedOrigins: [ORIGIN], now: () => clock.now, requestsPerMinute: 3 });
+  const gatewayFor = async (uid: string) => {
+    const c = client();
+    await signInWithCustomToken(c.auth, JSON.stringify({ uid }));
+    return createDraftGateway({ baseUrl: 'https://api.example.test', getIdToken: () => c.auth.currentUser!.getIdToken(),
+      isCurrentUser: () => c.auth.currentUser?.uid === uid,
+      request: (url, init = {}) => limited(new Request(String(url), { method: init.method, body: init.body,
+        headers: { ...(init.headers as Record<string, string>), Origin: ORIGIN } })) });
+  };
+  const a = await gatewayFor('A'), b = await gatewayFor('B');
+  expect(await codes(a.getAccount(), a.getAccount(), a.getAccount(), a.getAccount())).toEqual(['resolved', 'resolved', 'resolved', 'rate_limited']);
+  expect(await code(b.getAccount())).toBe('resolved');
+  clock.now += 60_000;
+  expect(await code(a.getAccount())).toBe('resolved');
+  const limit = makeRateLimit(2, () => clock.now);
+  expect([limit('x'), limit('x'), limit('x') > 0, limit('y')]).toEqual([0, 0, true, 0]);
 });
 
 test('DEL-02: "delete all" raises contentEpoch first, deletes every diary and draft, keeps the join and settings', async () => {
@@ -720,13 +795,15 @@ test('DEL-02: "delete all" raises contentEpoch first, deletes every diary and dr
   await (await copy(phone.gateway, 'd1')).commit('가상 칭찬 하나', 1, 0);
   await (await copy(b.gateway, 'b1')).commit('B의 가상 칭찬', 1, 0);
   await phone.repo.saveReflection({ id: 'r1', entryId: 'd1', body: '가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x' });
+  await saveNew(phone.gateway, 't1', TODAY, '휴지통의 가상 칭찬');
+  await phone.gateway.deleteEntry('t1', { expectedRevision: 1, ...EPOCHS }); // "delete all" also empties the trash
   const open = await copy(tablet.gateway, 'd2');
   await open.put('다른 기기에서 쓰던 가상 글', 1, 0);
   await setBoundary(phone.gateway, 3);
   await phone.repo.markArtworkSeen('2026-12/first-visit');
 
   expect(await phone.gateway.deleteAll(EPOCHS)).toEqual({ ownerEpoch: 1, contentEpoch: 2 });
-  for (const name of ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations']) {
+  for (const name of ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations', 'trash']) {
     expect((await user().collection(name).get()).size, name).toBe(0);
   }
   expect(await joinedAt()).toBe(JOINED);

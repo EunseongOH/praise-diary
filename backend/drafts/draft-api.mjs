@@ -6,14 +6,17 @@
  *   userLifecycle/{uid}                   joinedAt, ownerEpoch, contentEpoch, status, artworkClosedBefore. Outside
  *                                         users/{uid}, so deleting a user's data cannot reset them. GET /account creates
  *                                         it once, with the server's time. "Delete all" must only raise contentEpoch and
- *                                         keep joinedAt. Account closure sets status 'withdrawn' and withdrawnAt after all
- *                                         data is deleted.
+ *                                         keep joinedAt. Account closure sets status 'withdrawn' and withdrawnAt first, then
+ *                                         deletes the data.
  *   users/{uid}/preferences/current       boundaryHour is changed only here (PUT /preferences/boundary-hour).
  *   users/{uid}/writingSessions/{draftId} no text. Holds the date the server checked. Once closed it stays closed, so
  *                                         a late request cannot bring that draft back. Keep closed sessions longer
  *                                         than any device could still retry them.
  *   users/{uid}/drafts/{slot}             the only copy of draft text: new-current or edit-{entryId}
  *   users/{uid}/operations/{mutationId}   no text. Receipt of a saved diary, for retries after a lost response.
+ *   users/{uid}/trash/{entryId}           a deleted diary, for 7 days. Its reflections stay in reflections/ and come back
+ *                                         with it. Clients cannot read it: only GET /trash shows it. Expired ones are
+ *                                         removed with their reflections when the account or the trash is next read.
  *
  * A new diary's ID is its draftId, so one draft can become only one diary.
  *
@@ -31,8 +34,10 @@ const HOUR = 3_600_000;
 const DRAFT_TTL_MS = 12 * HOUR;
 const MAX_BODY_BYTES = 128 * 1024;
 const SERVICE_START = '2026-12-01';
+const TRASH_MS = 7 * 24 * HOUR;
+const TRASH_PAGE = 100;
 /** Everything here can be created only by this server, or only for a diary that already exists. */
-const DIARY_DATA = ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations'];
+const DIARY_DATA = ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations', 'trash'];
 
 class ApiError extends Error {
   constructor(status, code, details = {}) { super(code); this.status = status; this.code = code; this.details = details; }
@@ -142,7 +147,24 @@ function assertSession(session, request, account, at) {
 /** An entry in the trash cannot be edited. (The trash itself is a later stage.) */
 const isEditable = entry => entry.exists && !entry.data().deletedAt && (entry.data().status ?? 'active') === 'active';
 
-export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now, minPutIntervalMs = 5_000 }) {
+/** At most `perMinute` calls per key in each minute. Returns how long to wait, or 0.
+ * ponytail: in memory, per server instance, so the real limit is perMinute x instances (maxInstances caps it). Move it
+ * to a shared store if that is ever too loose. */
+export function makeRateLimit(perMinute, now = Date.now) {
+  const windows = new Map();
+  return key => {
+    const at = now();
+    let window = windows.get(key);
+    if (!window || at - window.start >= 60_000) {
+      if (windows.size > 10_000) windows.clear();
+      window = { start: at, count: 0 };
+      windows.set(key, window);
+    }
+    return ++window.count > perMinute ? window.start + 60_000 - at : 0;
+  };
+}
+
+export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now, minPutIntervalMs = 5_000, requestsPerMinute = 120 }) {
   if (!db || typeof verifyIdToken !== 'function' || !Array.isArray(allowedOrigins) || !allowedOrigins.length ||
       allowedOrigins.some(origin => !/^https:\/\/[^*]+$|^http:\/\/127\.0\.0\.1:\d+$/.test(origin))) {
     throw Error('Firestore, verified ID tokens and exact origins are required');
@@ -157,14 +179,15 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       draft: slot => user.collection('drafts').doc(slot),
       operation: id => user.collection('operations').doc(id),
       entry: id => user.collection('entries').doc(id),
+      trash: id => user.collection('trash').doc(id),
       index: id => user.collection('entryIndex').doc(id),
       preferences: user.collection('preferences').doc('current'),
     };
   };
 
   /** The first call after sign-in also joins. Repeated or simultaneous calls never change joinedAt. */
-  function getAccount(ref) {
-    return db.runTransaction(async tx => {
+  async function getAccount(ref) {
+    const result = await db.runTransaction(async tx => {
       let account = (await tx.get(ref.account)).data();
       const at = now();
       // Joining again needs a new sign-in, so a device that was still signed in cannot reopen a closed account.
@@ -181,6 +204,8 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       account = readAccount(account);
       return { ...epochsOf(account), earliestEntryDate: earliestEntryDate(account), serverNow: at };
     });
+    await purgeExpired(ref);
+    return result;
   }
 
   /** Also used when the user picks another date: the server checks the new date again. */
@@ -373,24 +398,84 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     });
   }
 
-  /** Deletes one diary with its index, reflections and edit draft text, in one transaction. Returns deleted: false if it
-   * was already gone, so a retry after a lost answer succeeds. */
+  /** Moves one diary to the trash for 7 days, removes its index and edit draft text, in one transaction. Its reflections
+   * stay and come back with it. Returns deleted: false if it was already gone, so a retry after a lost answer succeeds. */
   function deleteEntry(ref, entryId, input) {
     const request = parse(input, SCHEMAS.remove);
     if (!isId(entryId)) throw invalid();
     return db.runTransaction(async tx => {
-      const notes = ref.all('reflections').where('entryId', '==', entryId);
       const [accountDoc, entryDoc, draftDoc] = await tx.getAll(ref.account, ref.entry(entryId), ref.draft(`edit-${entryId}`));
-      const found = await tx.get(notes);
       assertEpochs(readAccount(accountDoc.data()), request);
-      if (!entryDoc.exists) return { deleted: false, serverNow: now() };
-      if (entryDoc.data().revision !== request.expectedRevision) throw conflict('revision_changed');
-      found.docs.forEach(note => tx.delete(note.ref));
-      tx.delete(ref.entry(entryId)); tx.delete(ref.index(entryId));
+      const at = now();
+      if (!entryDoc.exists) return { deleted: false, serverNow: at };
+      const entry = entryDoc.data();
+      if (entry.revision !== request.expectedRevision) throw conflict('revision_changed');
+      tx.set(ref.trash(entryId), { ...entry, revision: entry.revision + 1, deletedAt: new Date(at), purgeAt: new Date(at + TRASH_MS) });
+      tx.delete(entryDoc.ref); tx.delete(ref.index(entryId));
       // The only other copy of its text. A late save of that draft then finds no diary and is refused.
       if (draftDoc.exists) tx.delete(draftDoc.ref);
-      return { deleted: true, serverNow: now() };
+      return { deleted: true, purgeAt: at + TRASH_MS, serverNow: at };
     });
+  }
+
+  /** Diaries in the trash, newest deletion first. Expired ones are removed first. */
+  async function listTrash(ref) {
+    const account = readAccount((await ref.account.get()).data());
+    await purgeExpired(ref);
+    const at = now();
+    const found = await ref.all('trash').where('purgeAt', '>', new Date(at)).orderBy('purgeAt', 'desc').limit(TRASH_PAGE).get();
+    return {
+      ...epochsOf(account), serverNow: at,
+      items: found.docs.map(doc => {
+        const { entryDate, title = '', body = '', revision, deletedAt, purgeAt } = doc.data();
+        return { entryId: doc.id, entryDate, title, preview: body.slice(0, 80), revision, deletedAt: millis(deletedAt), purgeAt: millis(purgeAt) };
+      }),
+    };
+  }
+
+  /** Back to the diaries with its own date, text and reflections. The month's artwork takes its text again. */
+  function restoreEntry(ref, entryId, input) {
+    const request = parse(input, SCHEMAS.epochs);
+    if (!isId(entryId)) throw invalid();
+    return db.runTransaction(async tx => {
+      const [accountDoc, trashDoc, entryDoc] = await tx.getAll(ref.account, ref.trash(entryId), ref.entry(entryId));
+      const notes = await tx.get(ref.all('reflections').where('entryId', '==', entryId));
+      assertEpochs(readAccount(accountDoc.data()), request);
+      const at = now();
+      if (!trashDoc.exists || entryDoc.exists) throw new ApiError(404, 'entry_missing');
+      const { deletedAt: _deleted, purgeAt, ...entry } = trashDoc.data();
+      if (at >= millis(purgeAt)) throw gone('expired');
+      const restored = { ...entry, revision: entry.revision + 1 };
+      const { body: _body, title: _title, referencePrompt: _prompt, ...meta } = restored;
+      tx.set(ref.entry(entryId), restored);
+      tx.set(ref.index(entryId), { ...meta, reflectionCount: notes.size });
+      tx.delete(trashDoc.ref);
+      return { revision: restored.revision, serverNow: at };
+    });
+  }
+
+  /** Removes a trashed diary and its reflections for good. Safe to repeat. Without a request, only if it has expired. */
+  function purgeOne(ref, entryId, request) {
+    return db.runTransaction(async tx => {
+      const [accountDoc, trashDoc] = await tx.getAll(ref.account, ref.trash(entryId));
+      const notes = await tx.get(ref.all('reflections').where('entryId', '==', entryId));
+      if (request) assertEpochs(readAccount(accountDoc.data()), request);
+      if (!trashDoc.exists || (!request && millis(trashDoc.data().purgeAt) > now())) return false;
+      notes.docs.forEach(note => tx.delete(note.ref));
+      tx.delete(trashDoc.ref);
+      return true;
+    });
+  }
+  async function purgeTrashed(ref, entryId, input) {
+    const request = parse(input, SCHEMAS.epochs);
+    if (!isId(entryId)) throw invalid();
+    return { purged: await purgeOne(ref, entryId, request), serverNow: now() };
+  }
+  /** ponytail: runs when the account or the trash is read, so a user who never comes back keeps expired diaries. A
+   * Firestore TTL policy on trash.purgeAt (needs approval) or a scheduled job closes that gap. */
+  async function purgeExpired(ref) {
+    const expired = await ref.all('trash').where('purgeAt', '<=', new Date(now())).limit(20).get();
+    for (const doc of expired.docs) await purgeOne(ref, doc.id);
   }
 
   /** "Delete all": a new contentEpoch first, so every older draft, retry and save is refused from now on, then the data.
@@ -456,8 +541,11 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     if (bytes.byteLength > MAX_BODY_BYTES) throw new ApiError(413, 'invalid');
     try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { throw invalid(); }
   }
+  const rateLimit = makeRateLimit(requestsPerMinute, now);
   async function route(request) {
     const url = new URL(request.url), ref = await owner(request);
+    const waitMs = rateLimit(ref.uid);
+    if (waitMs > 0) throw new ApiError(429, 'rate_limited', { retryAfterMs: waitMs });
     let parts;
     try { parts = url.pathname.split('/').slice(1).map(decodeURIComponent); } catch { throw invalid(); }
     const [first, second, third] = parts;
@@ -475,6 +563,11 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       case 'POST entries 3': if (third === 'delete') return deleteEntry(ref, second, await readJson(request)); break;
       case 'PUT preferences 2': if (second === 'boundary-hour') return saveBoundaryHour(ref, await readJson(request)); break;
       case 'GET entries 3': if (second === 'operations') return getCommitStatus(ref, third); break;
+      case 'GET trash 1': return listTrash(ref);
+      case 'POST trash 3':
+        if (third === 'restore') return restoreEntry(ref, second, await readJson(request));
+        if (third === 'purge') return purgeTrashed(ref, second, await readJson(request));
+        break;
     }
     throw new ApiError(404, 'invalid');
   }

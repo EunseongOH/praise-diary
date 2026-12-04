@@ -1,5 +1,5 @@
 import { DraftSyncError, isDraftErrorCode } from './contract.ts';
-import type { AccountEpochs, CommitReceipt, DraftSyncGateway } from './contract.ts';
+import type { AccountEpochs, CommitReceipt, DraftSyncGateway, TrashedEntry } from './contract.ts';
 
 export type DraftGatewayOptions = {
   baseUrl: string;
@@ -60,6 +60,9 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
     getCommitStatus: async id => (await send<{ commit: CommitReceipt | null }>('GET', path('entries', 'operations', id))).commit,
     saveBoundaryHour: async body => { await send('PUT', path('preferences', 'boundary-hour'), body); },
     deleteEntry: async (id, body) => (await send<{ deleted: boolean }>('POST', path('entries', id, 'delete'), body)).deleted,
+    listTrash: async () => (await send<{ items: TrashedEntry[] }>('GET', path('trash'))).items,
+    restoreEntry: async (id, body) => ({ revision: (await send<{ revision: number }>('POST', path('trash', id, 'restore'), body)).revision }),
+    purgeTrashed: async (id, body) => (await send<{ purged: boolean }>('POST', path('trash', id, 'purge'), body)).purged,
     deleteAll: async body => {
       const { ownerEpoch, contentEpoch } = await send<AccountEpochs>('POST', path('account', 'delete-all'), body);
       return { ownerEpoch, contentEpoch };

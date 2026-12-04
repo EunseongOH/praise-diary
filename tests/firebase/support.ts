@@ -41,6 +41,7 @@ export const clock = { now: 0 };
 export const kst = (time: string) => Date.parse(time + '+09:00');
 export const api = makeDraftApi({
   db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), allowedOrigins: [ORIGIN], now: () => clock.now,
+  requestsPerMinute: Infinity, // tested on its own in draft-api.spec.ts
 });
 /** Runs the real gateway against the real handler, without a network. */
 export const callApi = (url: string | URL | Request, init: RequestInit = {}) => api(new Request(String(url), {

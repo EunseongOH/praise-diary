@@ -81,20 +81,9 @@ export class FirestoreDiaryRepository implements DiaryRepository {
   async updateEntry(): Promise<never> {
     throw new DiaryAccessError('unauthorized', '일기는 수정 화면에서 저장해 주세요.');
   }
-  async deleteEntry(id: string, expectedRevision: number) {
-    // Transactions cannot run queries: find the linked reflections first, then verify inside that none changed.
-    const linked = (await this.listReflections(id)).map(r => r.id);
-    return this.write(async tx => {
-      const entryRef = this.ref('entries', id), indexRef = this.ref('entryIndex', id);
-      const found = await tx.get(entryRef), index = await tx.get(indexRef);
-      if (!found.exists() || !index.exists()) return false;
-      assertRevision(this.owned(found.data()).revision, expectedRevision);
-      const reflections = await Promise.all(linked.map(r => tx.get(this.ref('reflections', r))));
-      if (this.owned(index.data()).reflectionCount !== linked.length || reflections.some(r => !r.exists())) throw changedElsewhere();
-      for (const r of reflections) tx.delete(r.ref);
-      tx.delete(entryRef); tx.delete(indexRef);
-      return true;
-    });
+  /** Deleting goes through the server (DraftSyncGateway.deleteEntry), which keeps the diary in the trash for 7 days. */
+  async deleteEntry(): Promise<never> {
+    throw new DiaryAccessError('unauthorized', '일기는 서버에서 삭제해 주세요.');
   }
   listReflections(entryId: string) {
     return this.run(async () => {
