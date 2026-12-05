@@ -5,6 +5,8 @@
  *   tossAuth  POST {code}: Toss one-time code -> mTLS exchange -> HMAC user ID -> Firebase custom token.
  *             The only function with the Toss certificate, private key and UID pepper.
  *   diaryApi  the draft and diary-save API (backend/drafts/draft-api.mjs). Owner = the verified Firebase ID token.
+ *   dailyCleanup  every day at 04:30 KST: expired trash and its reflections, unfinished withdrawals, withdrawal records
+ *             after their retention (sweepExpired). Deploying it also creates a Cloud Scheduler job: separate approval.
  *
  * Firebase Admin uses the runtime service account (no key file). Secrets come from Secret Manager as environment values
  * and never use a VITE_ name. ALLOWED_ORIGINS is the exact HTTPS origin list of the Toss WebView, checked by both.
@@ -13,9 +15,10 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { createAuthService } from '../auth/auth-service.mjs';
-import { makeDraftApi, makeRateLimit } from '../drafts/draft-api.mjs';
+import { makeDraftApi, makeRateLimit, sweepExpired } from '../drafts/draft-api.mjs';
 import { serveFetch } from './fetch-adapter.mjs';
 
 const TOSS_MTLS_CERT = defineSecret('TOSS_MTLS_CERT');
@@ -26,6 +29,10 @@ const ALLOWED_ORIGINS = defineString('ALLOWED_ORIGINS');
 const common = { region: 'asia-northeast3', invoker: 'public', cors: false, memory: '256MiB', timeoutSeconds: 30 };
 
 initializeApp();
+/** The privacy notice users confirm before their first save. ponytail: a draft version until the real terms and privacy
+ * policy are published; changing it asks every user to confirm again before their next save. */
+const NOTICE_VERSION = '2026-12-draft';
+const deleteAuthUser = uid => getAuth().deleteUser(uid);
 const origins = () => ALLOWED_ORIGINS.value().split(',').map(origin => origin.trim()).filter(Boolean);
 
 let auth;
@@ -45,4 +52,9 @@ export const tossAuth = onRequest({ ...common, maxInstances: 5, secrets: [TOSS_M
 let api;
 export const diaryApi = onRequest({ ...common, maxInstances: 10 },
   serveFetch(() => api ??= makeDraftApi({ db: getFirestore(), verifyIdToken: token => getAuth().verifyIdToken(token),
-    allowedOrigins: origins() })));
+    deleteAuthUser, noticeVersion: NOTICE_VERSION, allowedOrigins: origins() })));
+
+// Counts only, never paths or text.
+export const dailyCleanup = onSchedule({ region: 'asia-northeast3', schedule: '30 4 * * *', timeZone: 'Asia/Seoul',
+  maxInstances: 1, timeoutSeconds: 540, memory: '256MiB', retryCount: 0 },
+  async () => { console.log('cleanup', JSON.stringify(await sweepExpired({ db: getFirestore(), deleteAuthUser }))); });
