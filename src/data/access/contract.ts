@@ -104,7 +104,11 @@ export type DraftLookup = AccountEpochs & {
 export interface DraftSyncGateway {
   /** The first call after sign-in also records when the user joined. earliestEntryDate is the first date a new diary may
    * have. null = the join time is unknown, so no new diary can be written. */
-  getAccount(): Promise<AccountEpochs & { earliestEntryDate: string | null; serverNow: number }>;
+  getAccount(): Promise<AccountEpochs & { earliestEntryDate: string | null; serverNow: number; notice: NoticeState }>;
+  /** After a withdrawal, getAccount fails with 'withdrawn' until the user chooses to start again here, with nothing. */
+  rejoin(): Promise<AccountEpochs>;
+  /** Records, with the server's time, that the user saw this version of the privacy notice. */
+  confirmNotice(request: AccountEpochs & { version: string }): Promise<void>;
   beginDraft(request: BeginDraftRequest): Promise<{ sessionId: string }>;
   getDraft(slot: DraftSlot, draftId?: string): Promise<DraftLookup>;
   putDraft(slot: DraftSlot, request: PutDraftRequest): Promise<PutDraftResult>;
@@ -123,9 +127,14 @@ export interface DraftSyncGateway {
   purgeTrashed(entryId: string, request: AccountEpochs): Promise<boolean>;
   /** Deletes every diary, reflection and draft. Returns the new epochs; every older draft is refused from now on. */
   deleteAll(request: AccountEpochs): Promise<AccountEpochs>;
-  /** Closes the account and deletes all of its data. Joining again needs a new sign-in. */
-  withdraw(request: AccountEpochs): Promise<void>;
+  /** Closes the account and deletes all of its data and its sign-in. The reason is optional and kept without the user. */
+  withdraw(request: AccountEpochs & WithdrawReason): Promise<void>;
 }
+/** required: the version every account must confirm before saving (null: none). confirmed: what this account confirmed. */
+export type NoticeState = { required: string | null; confirmed: string | null };
+export const WITHDRAW_REASONS = ['rarely_used', 'hard_to_keep', 'inconvenient', 'missing_features', 'privacy', 'other', 'no_answer'] as const;
+/** No reasonCode = left without answering. reasonDetail only with 'other', at most 200 characters. */
+export type WithdrawReason = { reasonCode?: (typeof WITHDRAW_REASONS)[number] | 'skipped'; reasonDetail?: string };
 export type TrashedEntry = {
   entryId: string; entryDate: string; title: string;
   /** The first 80 characters of the text, to recognise it. */
@@ -141,6 +150,10 @@ const DRAFT_ERRORS = [
   'revision_changed', 'entry_missing',
   /** This draft can never be written again. epoch_changed: all diaries were deleted or the account was closed. */
   'closed', 'committed', 'expired', 'epoch_changed',
+  /** The account was closed. Only rejoin() starts it again. */
+  'withdrawn',
+  /** The privacy notice must be confirmed (again) before saving. notice_changed: the version on screen is not current. */
+  'notice_required', 'notice_changed',
   /** No clear answer. The write may or may not have reached the server, so never show it as saved. */
   'unavailable',
 ] as const;

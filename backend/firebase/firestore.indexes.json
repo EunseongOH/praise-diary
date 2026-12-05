@@ -29,6 +29,16 @@
     { "collectionGroup": "writingSessions", "fieldPath": "expiresAt", "indexes": [] },
     { "collectionGroup": "trash", "fieldPath": "body", "indexes": [] },
     { "collectionGroup": "trash", "fieldPath": "title", "indexes": [] },
-    { "collectionGroup": "trash", "fieldPath": "referencePrompt", "indexes": [] }
+    { "collectionGroup": "trash", "fieldPath": "referencePrompt", "indexes": [] },
+    { "collectionGroup": "trash", "fieldPath": "purgeAt", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" },
+      { "order": "DESCENDING", "queryScope": "COLLECTION" },
+      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+    ] },
+    { "collectionGroup": "reflections", "fieldPath": "purgeAt", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" },
+      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+    ] },
+    { "collectionGroup": "withdrawalEvents", "fieldPath": "reasonDetail", "indexes": [] }
   ]
 }

@@ -1,6 +1,6 @@
 import type { Auth } from 'firebase/auth';
 import {
-  collection, doc, documentId, getDocFromServer, getDocsFromServer, limit as limitTo, orderBy, query, runTransaction,
+  collection, doc, documentId, getCountFromServer, getDocFromServer, getDocsFromServer, limit as limitTo, orderBy, query, runTransaction,
   startAfter, where,
 } from 'firebase/firestore';
 import type { DocumentData, Firestore, QueryConstraint, Transaction } from 'firebase/firestore';
@@ -35,6 +35,8 @@ export class FirestoreDiaryRepository implements DiaryRepository {
   private readonly auth: Auth;
   private readonly uid: string;
   private readonly now: () => string;
+  /** Documents read by this device so far, as Firestore bills them (an empty query is 1). For cost checks only. */
+  reads = 0;
 
   /** The owner is the signed-in user, never an argument. Create a new instance after every sign-in. */
   constructor(db: Firestore, auth: Auth, now: () => string = () => new Date().toISOString()) {
@@ -44,9 +46,39 @@ export class FirestoreDiaryRepository implements DiaryRepository {
   }
 
   listMonth(month: MonthId) {
+    return this.listBetween(month + '-01', month + '-31');
+  }
+  /** Diaries dated from..to (inclusive), newest first. */
+  listBetween(from: string, to: string) {
     return this.run(async () => {
-      assertDate(month + '-01');
-      return this.readEntries([where('entryDate', '>=', month + '-01'), where('entryDate', '<=', month + '-31'), ...newestFirst]);
+      assertDate(from); assertDate(to.replace(/-3[01]$/, '-28'));
+      return this.readEntries([where('entryDate', '>=', from), where('entryDate', '<=', to), ...newestFirst]);
+    });
+  }
+  /** No text: dates, revisions and reflection counts of the diaries dated from..to (inclusive). */
+  listIndexBetween(from: string, to: string) {
+    return this.run(async () => {
+      assertDate(from); assertDate(to.replace(/-3[01]$/, '-28'));
+      const found = await getDocsFromServer(query(this.path('entryIndex'), where('entryDate', '>=', from), where('entryDate', '<=', to)));
+      this.reads += Math.max(1, found.size);
+      return found.docs.map(d => this.toIndex(d.id, d.data()));
+    });
+  }
+  /** No text: the index of these diaries (30 per query, Firestore's limit for "in"). */
+  listIndexFor(ids: string[]) {
+    return this.run(async () => {
+      ids.forEach(assertId);
+      const found = await Promise.all(Array.from({ length: Math.ceil(ids.length / 30) }, (_, i) =>
+        getDocsFromServer(query(this.path('entryIndex'), where(documentId(), 'in', ids.slice(i * 30, i * 30 + 30))))));
+      this.reads += found.reduce((sum, page) => sum + Math.max(1, page.size), 0);
+      return found.flatMap(page => page.docs.map(d => this.toIndex(d.id, d.data())));
+    });
+  }
+  /** One read for each 1,000 diaries. */
+  countEntries() {
+    return this.run(async () => {
+      this.reads += 1;
+      return (await getCountFromServer(this.path('entryIndex'))).data().count;
     });
   }
   listArchivePage(request: PageRequest) {
@@ -62,16 +94,15 @@ export class FirestoreDiaryRepository implements DiaryRepository {
       assertYear(year);
       const found = await getDocsFromServer(query(this.path('entryIndex'),
         where('entryDate', '>=', `${year}-01-01`), where('entryDate', '<=', `${year}-12-31`), ...newestFirst));
-      return found.docs.map((d): EntryIndex => {
-        const { entryDate, createdAt, updatedAt, revision, reflectionCount, artworkExcluded } = this.owned(d.data());
-        return { id: d.id, entryDate, createdAt, updatedAt, revision, reflectionCount, ...(artworkExcluded === true ? { artworkExcluded } : {}) };
-      });
+      this.reads += Math.max(1, found.size);
+      return found.docs.map(d => this.toIndex(d.id, d.data()));
     });
   }
   getEntry(id: string) {
     return this.run(async () => {
       assertId(id);
       const found = await getDocFromServer(this.ref('entries', id));
+      this.reads += 1;
       return found.exists() ? fromFirestoreDocument(id, found.data(), this.uid) : null;
     });
   }
@@ -89,13 +120,10 @@ export class FirestoreDiaryRepository implements DiaryRepository {
     return this.run(async () => {
       assertId(entryId);
       const found = await getDocsFromServer(query(this.path('reflections'), where('entryId', '==', entryId)));
+      this.reads += Math.max(1, found.size);
       return found.docs.map(d => this.toReflection(d.id, d.data()))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     });
-  }
-  /** ponytail: every reflection in one read, like the diaries at start. Read one month at a time once accounts grow. */
-  listAllReflections() {
-    return this.run(async () => (await getDocsFromServer(this.path('reflections'))).docs.map(d => this.toReflection(d.id, d.data())));
   }
   saveReflection(reflection: DiaryReflection, expectedRevision?: number) {
     return this.write(async tx => {
@@ -129,7 +157,7 @@ export class FirestoreDiaryRepository implements DiaryRepository {
     });
   }
   getPreferences() {
-    return this.run(async () => this.toPreferences((await getDocFromServer(this.ref('preferences', 'current'))).data()));
+    return this.run(async () => { this.reads += 1; return this.toPreferences((await getDocFromServer(this.ref('preferences', 'current'))).data()); });
   }
   updatePreferences(edit: PreferencesEdit) {
     // The server also records which months the old boundary had closed (PUT /preferences/boundary-hour).
@@ -142,7 +170,7 @@ export class FirestoreDiaryRepository implements DiaryRepository {
     });
   }
   hasSeenArtwork(artworkKey: string) {
-    return this.run(async () => (await getDocFromServer(this.seenRef(artworkKey))).exists());
+    return this.run(async () => { this.reads += 1; return (await getDocFromServer(this.seenRef(artworkKey))).exists(); });
   }
   markArtworkSeen(artworkKey: string) {
     return this.write(async tx => {
@@ -156,11 +184,16 @@ export class FirestoreDiaryRepository implements DiaryRepository {
   private seenRef(key: string) { assertArtworkKey(key); return this.ref('artworkSeen', key.replace('/', '__')); }
   private async readEntries(constraints: QueryConstraint[]) {
     const found = await getDocsFromServer(query(this.path('entries'), ...constraints));
+    this.reads += Math.max(1, found.size);
     return found.docs.map(d => fromFirestoreDocument(d.id, d.data(), this.uid));
   }
   private owned(data: DocumentData): DocumentData {
     if (data.ownerId !== this.uid) throw new DiaryAccessError('unauthorized', '이 기록에 접근할 수 없습니다.');
     return data;
+  }
+  private toIndex(id: string, data: DocumentData): EntryIndex {
+    const { entryDate, createdAt, updatedAt, revision, reflectionCount, artworkExcluded } = this.owned(data);
+    return { id, entryDate, createdAt, updatedAt, revision, reflectionCount, ...(artworkExcluded === true ? { artworkExcluded } : {}) };
   }
   private toReflection(id: string, data: DocumentData): ReflectionRecord {
     const { entryId, body, reflectionDate, createdAt, updatedAt, revision } = this.owned(data);

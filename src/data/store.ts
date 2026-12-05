@@ -109,7 +109,7 @@ export function dateHasEntry(entries: DiaryEntry[], date: string): boolean {
   return entries.some((entry) => entry.entryDate === date);
 }
 
-export function chooseDifferentEntry(entries: DiaryEntry[], previousId: string | null): DiaryEntry | undefined {
+export function chooseDifferentEntry<T extends { id: string }>(entries: T[], previousId: string | null): T | undefined {
   const pool = entries.length > 1 ? entries.filter((entry) => entry.id !== previousId) : entries;
   return pool[Math.floor(Math.random() * pool.length)];
 }

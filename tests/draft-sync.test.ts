@@ -38,7 +38,9 @@ function setup(t: TestContext) {
   };
   const call = async <T>(name: keyof typeof server, ...args: unknown[]) => await server[name](...args as never[]) as T;
   const gateway: DraftSyncGateway = {
-    getAccount: async () => ({ ...EPOCHS, earliestEntryDate: '2026-12-01', serverNow: Date.now() }),
+    getAccount: async () => ({ ...EPOCHS, earliestEntryDate: '2026-12-01', serverNow: Date.now(), notice: { required: null, confirmed: null } }),
+    rejoin: async () => EPOCHS,
+    confirmNotice: async () => {},
     async beginDraft(r) { log.begins.push(r); await call('begin', r); return { sessionId: `session-${r.draftId}-${r.entryDate}` }; },
     getDraft: (slot, draftId) => call('lookup', slot, draftId),
     async putDraft(_slot, r) { log.puts.push([Date.now() - START, r]); return call('put', r); },

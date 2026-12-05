@@ -7,6 +7,7 @@ export default defineConfig({testDir:'./tests/e2e',workers:1,reporter:'line',use
   {name:'snowflake',testMatch:/(^|[\\/])snowflake-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4175',reducedMotion:'no-preference'}},
  ],
  webServer:[
-  {command:'npm run preview -- --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:!process.env.CI,timeout:30000},
+  // Its own build in dist-e2e/, so the result never depends on what last wrote dist/ (bundle:ait:review rewrites it).
+  {command:'npx vite build --outDir dist-e2e --emptyOutDir && npx vite preview --outDir dist-e2e --port 4173 --strictPort',url:'http://127.0.0.1:4173',reuseExistingServer:!process.env.CI,timeout:180000},
   {command:'node scripts/snowflake-review.mjs build && node scripts/snowflake-review.mjs preview',url:'http://127.0.0.1:4175',reuseExistingServer:!process.env.CI,timeout:180000},
  ]});

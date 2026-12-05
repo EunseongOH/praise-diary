@@ -18,5 +18,7 @@ export async function connectEmulatorBackend(onAccountChanged: () => void): Prom
   const signIn = (uid: string) => signInWithCustomToken(auth, JSON.stringify({ uid }));
   Object.assign(window, { emulatorSignIn: signIn });
   await signIn(new URLSearchParams(window.location.search).get('emulatorUser') ?? 'A');
-  return connectBackend({ auth, db, apiBaseUrl: 'http://127.0.0.1:4180', onAccountChanged });
+  const backend = await connectBackend({ auth, db, apiBaseUrl: 'http://127.0.0.1:4180', onAccountChanged });
+  Object.assign(window, { backendReads: backend.readCount });
+  return backend;
 }

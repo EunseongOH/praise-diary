@@ -43,6 +43,8 @@ export const COPY = {
       entry_missing: '다른 기기에서 이 일기를 삭제했어요. 작성한 내용은 그대로 두었어요.',
       committed: '다른 기기에서 이미 저장한 일기예요. 작성한 내용은 그대로 두었어요.',
       epoch_changed: '모든 일기를 삭제했거나 계정 상태가 바뀌어 저장할 수 없어요.',
+      rate_limited: '요청이 많아 잠시 쉬고 있어요. 작성한 내용은 그대로 있으니 잠시 후 다시 저장해 주세요.',
+      notice_required: '서비스 안내가 바뀌었어요. 작성한 내용은 그대로 있으니 앱을 다시 열어 안내를 확인해 주세요.',
     } as Partial<Record<DraftErrorCode, string>>,
   },
   rediscover: {
@@ -98,13 +100,55 @@ export const COPY = {
   },
   withdraw: {
     action: '탈퇴하기',
-    title: '다정록에서 탈퇴할까요?',
-    impact: '칭찬일기, 덧붙인 마음, 최근 삭제한 기록, 작성 중인 글, 설정과 안내를 본 기록이 모두 지워져요. 되돌릴 수 없어요.',
-    lastStep: '정말 탈퇴할까요?',
-    lastBody: '탈퇴하면 지금까지의 기록을 다시 찾을 수 없어요.',
+    reasonTitle: '다정록을 떠나시는 이유를 알려주세요.',
+    reasonBody: '남겨주신 의견은 더 나은 다정록을 만드는 데 참고할게요.',
+    reasons: {
+      rarely_used: '다정록을 자주 사용하지 않아요',
+      hard_to_keep: '칭찬일기를 꾸준히 쓰기 어려워요',
+      inconvenient: '앱 사용이 불편하거나 오류가 있어요',
+      missing_features: '원하는 기능이 부족해요',
+      privacy: '개인정보나 보안이 걱정돼요',
+      other: '기타',
+      no_answer: '답변하고 싶지 않아요',
+    },
+    otherLabel: '떠나시는 이유',
+    otherPlaceholder: '이유를 자유롭게 알려주세요.',
+    next: '다음',
+    skip: '사유를 남기지 않고 계속하기',
+    confirmTitle: '탈퇴하기 전에 확인해 주세요',
+    confirmBody: '탈퇴하면 작성한 칭찬일기와 덧붙인 마음, 보관 중인 초안과 작품이 삭제돼요. 삭제한 기록은 다시 가입해도 복구할 수 없어요.',
+    keep: '계속 이용하기',
+    working: '탈퇴하는 중이에요',
+    failed: '탈퇴하지 못했어요. 기록은 그대로 있어요. 다시 시도해 주세요.',
+    unknown: '탈퇴가 끝났는지 확인하지 못했어요. 앱을 다시 열면 결과를 알려드려요.',
     done: '탈퇴했어요.',
     doneBody: '다정록에 남긴 기록을 모두 지웠어요. 그동안 고마웠어요.',
     close: '닫기',
+  },
+  /** After a withdrawal, the same Toss account opens the app again. */
+  rejoin: {
+    title: '다정록을 다시 시작할까요?',
+    body: '이 토스 계정은 다정록에서 탈퇴했어요. 다시 시작하면 빈 기록으로 새로 시작하고, 탈퇴 전 기록은 복구되지 않아요.',
+    start: '새로 시작하기',
+    failed: '시작하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  },
+  /** Before the first save, and again after the notice changes. */
+  notice: {
+    title: '내 칭찬을 안전하게 보관할게요.',
+    body: '다정록은 작성한 칭찬일기와 덧붙인 마음을 저장하고, 나만의 월별 작품을 만드는 데 사용해요.',
+    terms: '이용약관 보기',
+    privacy: '개인정보 처리방침 보기',
+    notReady: '이용약관과 개인정보 처리방침은 정식 출시 전에 이곳에서 볼 수 있어요.',
+    first: '확인하고 첫 칭찬 저장하기',
+    again: '확인하고 저장하기',
+    failed: '확인 내용을 저장하지 못했어요. 작성한 글은 그대로 있어요.',
+  },
+  /** Loading per screen (real server only). Never shown as "no diaries". */
+  loading: {
+    busy: '기록을 불러오고 있어요.',
+    failed: '기록을 불러오지 못했어요.',
+    retry: '다시 불러오기',
+    search: '전체 기록에서 찾을 수 있게 불러오고 있어요.',
   },
 } as const;
 

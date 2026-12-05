@@ -6,10 +6,14 @@ import { AppBar, Button, EmptyState, IconButton, TextAction } from '../component
 import { ARCHIVE_PAGE_SIZE, archivePeriods, groupArchive, selectArchive, searchKey } from '../data/archive.mjs';
 import type { DiaryEntry } from '../data/types';
 import { formatMonth } from '../lib/date';
+import { COPY } from '../content/copy';
 
 export type ArchiveSnapshot={query:string;year:string;month:string;withReflection:boolean;limit:number;entryId:string;scroll:number;offset:number;searchOpen:boolean;baseLimit:number;baseScroll:number};
-type Props={entries:DiaryEntry[];reflectionCounts:ReadonlyMap<string,number>;scopeMonth?:string;heading:string;initial?:ArchiveSnapshot|null;onBack:()=>void;onOpen:(entry:DiaryEntry,snapshot:ArchiveSnapshot)=>void;onWrite:()=>void};
-export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initial,onBack,onOpen,onWrite}:Props){
+/** Real server only: total = every diary, complete = all of them are in `entries`. Pages are read with onMore, everything
+ * with onSearch (search and period filters must see every diary). A loading or failed read is never shown as "nothing". */
+type Server={total:number;complete:boolean;status?:'loading'|'failed';onMore:()=>void;onSearch:()=>void;onRetry:()=>void};
+type Props={entries:DiaryEntry[];reflectionCounts:ReadonlyMap<string,number>;scopeMonth?:string;heading:string;initial?:ArchiveSnapshot|null;onBack:()=>void;onOpen:(entry:DiaryEntry,snapshot:ArchiveSnapshot)=>void;onWrite:()=>void}&Partial<Server>;
+export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initial,onBack,onOpen,onWrite,total,complete=true,status,onMore,onSearch,onRetry}:Props){
  const [searchOpen,setSearchOpen]=useState(initial?.searchOpen??false);
  const [query,setQuery]=useState(initial?.query??'');
  const [committed,setCommitted]=useState(initial?.query??'');
@@ -36,7 +40,7 @@ export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initi
  const changePeriod=(v:string)=>{setYear(v==='all'?'all':v.slice(0,4));setMonth(v.length===7?v:'all');resetLimit()};
  const rowFor=(id:string,search:boolean)=>Array.from((search?results.current:base.current)?.querySelectorAll<HTMLButtonElement>('.diary-row')??[]).find(el=>el.dataset.entryId===id);
  const searchButton=()=>base.current?.querySelector<HTMLButtonElement>('button[aria-label="칭찬 검색하기"]');
- function startSearch(){baseScroll.current=window.scrollY;focusNew.current=true;clear();setSearchOpen(true)}
+ function startSearch(){baseScroll.current=window.scrollY;focusNew.current=true;clear();setSearchOpen(true);onSearch?.()}
  function closeSearch(){setSearchOpen(false);clear();requestAnimationFrame(()=>{window.scrollTo(0,baseScroll.current);searchButton()?.focus({preventScroll:true})})}
  useLayoutEffect(()=>{
   if(restored.current)return;restored.current=true;
@@ -71,14 +75,16 @@ export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initi
  return <section className="archive-screen archive-f" aria-label="칭찬 기록">
   <div ref={base} className="archive-base">
    <AppBar title={heading} onBack={onBack} trailing={scoped.length>0?<IconButton icon="search" label="칭찬 검색하기" onClick={startSearch}/>:undefined}/>
-   {!scoped.length?<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={onWrite}>칭찬일기 남기러 가기</Button>}/>:<>
+   {status==='failed'&&!searchOpen?<EmptyState title={COPY.loading.failed} action={<Button variant="secondary" onClick={onRetry}>{COPY.loading.retry}</Button>}/>
+   :!scoped.length&&status==='loading'?<div role="status"><EmptyState title={COPY.loading.busy}/></div>
+   :!scoped.length?<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={onWrite}>칭찬일기 남기러 가기</Button>}/>:<>
     <div className="archive-groups">
      {groups.map(group=><section key={group.month} className="archive-month-group" aria-labelledby={'archive-'+group.month}>
       <ListSectionHeader id={'archive-'+group.month} label={formatMonth(group.month)}/>
       <div className="diary-list" data-variant="A">{group.entries.map((entry,i)=><DiaryRow key={entry.id} entry={entry} reflectionCount={reflectionCounts.get(entry.id)??0} divider={i<group.entries.length-1} onOpen={e=>open(e,false)}/>)}</div>
      </section>)}
     </div>
-    {more(baseLimit,scoped.length,()=>setBaseLimit(v=>v+ARCHIVE_PAGE_SIZE))}
+    {more(Math.min(baseLimit,scoped.length),total??scoped.length,()=>{setBaseLimit(v=>v+ARCHIVE_PAGE_SIZE);if(baseLimit+ARCHIVE_PAGE_SIZE>scoped.length)onMore?.()})}
    </>}
   </div>
   {searchOpen&&<div ref={modal} role="dialog" aria-modal="true" aria-label="칭찬 검색" className="archive-search-overlay" data-results={isFiltered} style={viewport?{height:viewport.height,top:viewport.top}:undefined}
@@ -100,7 +106,9 @@ export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initi
      <FilterToggle variant="text" label="마음이 담긴 칭찬" pressed={withReflection} onChange={v=>{setWithReflection(v);resetLimit()}}/>
     </div>
    </header>
-   {isFiltered?<div ref={results} className="archive-search-results">
+   {isFiltered&&!complete?<div ref={results} className="archive-search-results" role={status==='failed'?'alert':'status'}>
+    <EmptyState title={status==='failed'?COPY.loading.failed:COPY.loading.search} action={status==='failed'?<Button variant="secondary" onClick={onRetry}>{COPY.loading.retry}</Button>:undefined}/>
+   </div>:isFiltered?<div ref={results} className="archive-search-results">
     <div className="archive-results"><span role="status" aria-live="polite">칭찬 {filtered.length}개</span><TextAction onClick={resetSearch} density="toolbar">초기화</TextAction></div>
     {!filtered.length?<EmptyState title="찾는 칭찬이 없어요." description="검색어나 선택한 조건을 바꿔 보세요." action={<Button variant="secondary" onClick={resetSearch}>검색 조건 초기화</Button>}/>:<>
      <div className="diary-list" data-variant="A">{filtered.slice(0,limit).map((entry,i)=><DiaryRow key={entry.id} entry={entry} reflectionCount={reflectionCounts.get(entry.id)??0} query={committed} divider={i<Math.min(limit,filtered.length)-1} onOpen={e=>open(e,true)}/>)}</div>

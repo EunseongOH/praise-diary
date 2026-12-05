@@ -4,7 +4,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { signInAnonymously, signInWithCustomToken } from 'firebase/auth';
-import { makeDraftApi, makeRateLimit } from '../../backend/drafts/draft-api.mjs';
+import { WITHDRAW_REASON_VERSION, makeDraftApi, makeRateLimit, sweepExpired } from '../../backend/drafts/draft-api.mjs';
 import { createDraftGateway } from '../../src/data/access/draftGateway';
 import type { DraftSlot, DraftSyncGateway } from '../../src/data/access/contract';
 import { ORIGIN, PROJECT, adminAuth, adminDb, api, callApi, client, clock, closeClients, code, device, host, kst, port } from './support';
@@ -50,7 +50,7 @@ async function copy(gateway: DraftSyncGateway, draftId: string, options: { write
 
 test('DD-02/06: a synced draft can be restored on another device, and is not a diary', async () => {
   const phone = (await device('A')).gateway, tablet = (await device('A')).gateway;
-  expect(await phone.getAccount()).toEqual({ ...EPOCHS, earliestEntryDate: START, serverNow: clock.now });
+  expect(await phone.getAccount()).toEqual({ ...EPOCHS, earliestEntryDate: START, serverNow: clock.now, notice: { required: null, confirmed: null } });
   const draft = await copy(phone, 'd1');
   expect(await phone.getDraft(NEW, 'd1')).toEqual({ ...EPOCHS, serverNow: clock.now, draft: null, session: { status: 'active' } });
   expect(await draft.put('가상 칭찬', 1, 0, { title: '제목', referencePrompt: '질문' }))
@@ -300,7 +300,7 @@ test('DATEWIN-04/18: the join time is set once by the server, even with two devi
 test('DATEWIN-18: devices that join at the same moment, just before and after a new month, all get the same month', async () => {
   const times = [kst('2027-01-31T23:59:59'), kst('2027-02-01T00:00:00')];
   let calls = 0;
-  const handle = makeDraftApi({ db: adminDb, verifyIdToken: (t: string) => adminAuth.verifyIdToken(t), allowedOrigins: [ORIGIN], now: () => times[calls++ % 2]! });
+  const handle = makeDraftApi({ db: adminDb, verifyIdToken: (t: string) => adminAuth.verifyIdToken(t), deleteAuthUser: async () => {}, allowedOrigins: [ORIGIN], now: () => times[calls++ % 2]! });
   for (const uid of ['r1', 'r2', 'r3', 'r4', 'r5']) {
     const devices = await Promise.all([1, 2, 3, 4].map(() => device(uid)));
     const results = await Promise.all(devices.map(({ auth }) => createDraftGateway({
@@ -336,7 +336,7 @@ test('an account that was never joined, or lost its join time, gets no guessed d
   expect(await edit.commit('고친 예전 일기', 1, 0)).toMatchObject({ entryId: 'one', revision: 2, entryDate: TODAY });
 });
 
-test('joining again after closing the account needs a new sign-in, starts a new window and never shows old data', async () => {
+test('WD-12/14: after closing the account nothing joins by itself; starting again needs a new sign-in, starts empty and old tokens stay out', async () => {
   const { gateway, auth } = await device('A');
   const draft = await copy(gateway, 'd1');
   await draft.put('예전 계정의 글', 1, 0);
@@ -347,17 +347,26 @@ test('joining again after closing the account needs a new sign-in, starts a new 
   await close(signedIn); // this device signed in before the account was closed
   await user().collection('drafts').doc(NEW).delete();
   await user().collection('writingSessions').doc('d1').delete();
-  expect(await codes(gateway.getAccount(), draft.put('늦은 글', 2, 1))).toEqual(['epoch_changed', 'epoch_changed']);
+  expect(await codes(gateway.getAccount(), draft.put('늦은 글', 2, 1), gateway.rejoin())).toEqual(['withdrawn', 'epoch_changed', 'epoch_changed']);
   expect(await joinedAt()).toBe(JOINED);
 
   await close(signedIn - 1_000); // signed in after the account was closed
-  await user().collection('entries').doc('left').set({ body: '아직 지우지 못한 글' });
-  expect(await code(gateway.getAccount())).toBe('epoch_changed');
-  await user().collection('entries').doc('left').delete();
+  expect(await code(gateway.getAccount())).toBe('withdrawn'); // never joined without asking
+  await user().collection('entries').doc('left').set({ body: '아직 지우지 못한 글' }); // a deletion that stopped part way
+  await account().update({ dataDeleted: false });
+  expect(await gateway.rejoin()).toEqual({ ownerEpoch: 2, contentEpoch: 2 });
+  expect((await user().collection('entries').get()).size).toBe(0);
+  expect(await gateway.rejoin()).toEqual({ ownerEpoch: 2, contentEpoch: 2 }); // a retry
   expect(await gateway.getAccount()).toMatchObject({ ownerEpoch: 2, contentEpoch: 2, earliestEntryDate: '2027-05-01' });
-  expect((await account().get()).data()).not.toHaveProperty('withdrawnAt');
+  expect((await account().get()).data()).toMatchObject({ status: 'active', rejoinedAt: expect.anything(), withdrawnAt: expect.anything() });
+  expect((await account().get()).data()).not.toHaveProperty('retentionUntil');
   expect(await joinedAt()).toBe(clock.now);
   expect(await codes(draft.put('늦은 글', 2, 1), draft.commit('늦은 글', 2, 1), draft.begin())).toEqual(Array(3).fill('epoch_changed'));
+
+  // A device still holding a token from before the withdrawal never reaches the new account.
+  await close(signedIn + 1_000);
+  await account().update({ status: 'active' });
+  expect(await codes(gateway.getAccount(), copy(gateway, 'd9', { contentEpoch: 2 }))).toEqual(['epoch_changed', 'epoch_changed']);
 });
 
 test('DATEWIN-19: every save checks the window again, not only the first check of the date', async () => {
@@ -618,7 +627,8 @@ test('DD-21: after "delete all" or account closure, an old device cannot recreat
 
   for (const status of ['purging', 'withdrawn']) {
     await account().update({ status });
-    expect(await codes(gateway.getAccount(), gateway.getDraft(NEW), copy(gateway, 'd4', { contentEpoch: 2 }))).toEqual(Array(3).fill('epoch_changed'));
+    expect(await codes(gateway.getAccount(), gateway.getDraft(NEW), copy(gateway, 'd4', { contentEpoch: 2 })))
+      .toEqual([status === 'withdrawn' ? 'withdrawn' : 'epoch_changed', 'epoch_changed', 'epoch_changed']);
   }
 });
 
@@ -685,16 +695,19 @@ test('HTTP boundary: exact origins, no caching, and no text, path or provider de
     for (const [path, status] of [['/', 404], ['/users/B', 404], ['/drafts/edit-', 422], ['/drafts/other', 422], ['/drafts/%E0%A4%A', 422]] as const) {
       expect((await callApi('https://api.example.test' + path, { headers })).status, path).toBe(status);
     }
-    const broken = makeDraftApi({ allowedOrigins: [ORIGIN], verifyIdToken: (t: string) => adminAuth.verifyIdToken(t),
+    const broken = makeDraftApi({ allowedOrigins: [ORIGIN], deleteAuthUser: async () => {}, verifyIdToken: (t: string) => adminAuth.verifyIdToken(t),
       db: { collection: () => { throw Error('users/A/drafts 비밀 원문'); } } as never });
     const failed: Response = await broken(new Request('https://api.example.test/entries/commit', { method: 'POST', headers, body: '{"body":"비밀 원문"}' }));
     expect([failed.status, await failed.json(), failed.headers.get('Cache-Control')]).toEqual([503, { error: 'unavailable' }, 'no-store']);
-    const noKeys = makeDraftApi({ db: adminDb, allowedOrigins: [ORIGIN], verifyIdToken: async () => { throw Object.assign(Error(), { code: 'auth/internal-error' }); } });
+    const noKeys = makeDraftApi({ db: adminDb, deleteAuthUser: async () => {}, allowedOrigins: [ORIGIN], verifyIdToken: async () => { throw Object.assign(Error(), { code: 'auth/internal-error' }); } });
     expect((await noKeys(new Request('https://api.example.test/account', { headers }))).status).toBe(503);
   } finally { Object.assign(console, originals); }
   expect(logged).toEqual([]);
   for (const allowedOrigins of [[], ['*'], ['https://*.example'], ['http://example.test']]) {
-    expect(() => makeDraftApi({ db: adminDb, verifyIdToken: async () => ({}), allowedOrigins })).toThrow();
+    expect(() => makeDraftApi({ db: adminDb, verifyIdToken: async () => ({}), deleteAuthUser: async () => {}, allowedOrigins })).toThrow();
+  }
+  {
+    expect(() => makeDraftApi({ db: adminDb, verifyIdToken: async () => ({}), allowedOrigins: [ORIGIN] } as never)).toThrow();
   }
 });
 
@@ -771,7 +784,7 @@ test('TRASH-03: a reflection saved while the diary is being deleted is either re
 });
 
 test('RATE-01: each user has a request limit per minute; another user is not affected', async () => {
-  const limited = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token),
+  const limited = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), deleteAuthUser: async () => {},
     allowedOrigins: [ORIGIN], now: () => clock.now, requestsPerMinute: 3 });
   const gatewayFor = async (uid: string) => {
     const c = client();
@@ -817,15 +830,118 @@ test('DEL-02: "delete all" raises contentEpoch first, deletes every diary and dr
   expect(await counts()).toEqual([0, 0]);
 });
 
-test('DEL-03: closing the account stops every write, then deletes all of users/{uid}; a retry succeeds', async () => {
+test('WD-09/11/13/14, DEL-03: closing the account stops every write, keeps only the reason without the user, deletes all of users/{uid} and the sign-in; a retry succeeds', async () => {
   const phone = await device('A');
   await (await copy(phone.gateway, 'd1')).commit('가상 칭찬', 1, 0);
   await phone.repo.markArtworkSeen('2026-12/first-visit');
-  expect(await code(phone.gateway.withdraw({ ownerEpoch: 1, contentEpoch: 2 }))).toBe('epoch_changed');
-  await phone.gateway.withdraw(EPOCHS);
-  expect((await account().get()).data()).toMatchObject({ status: 'withdrawn', withdrawnAt: expect.anything() });
+  const withdraw = (more: object, epochs = EPOCHS) => phone.gateway.withdraw({ ...epochs, ...more } as never);
+  // A typed reason goes only with "other", at most 200 characters, never empty.
+  expect(await codes(withdraw({ reasonCode: 'privacy', reasonDetail: '기타 글' }), withdraw({ reasonCode: 'other' }),
+    withdraw({ reasonCode: 'other', reasonDetail: '   ' }), withdraw({ reasonCode: 'other', reasonDetail: '가'.repeat(201) }),
+    withdraw({ reasonCode: 'unknown' }), withdraw({ reasonCode: 'other', reasonDetail: '가' }, { ownerEpoch: 1, contentEpoch: 2 })))
+    .toEqual([...Array(5).fill('invalid'), 'epoch_changed']);
+  expect((await account().get()).data()).toMatchObject({ status: 'active' });
+
+  await withdraw({ reasonCode: 'other', reasonDetail: '  가상의 이유  ' });
+  const closed = (await account().get()).data()!;
+  expect(closed).toMatchObject({ status: 'withdrawn', dataDeleted: true });
+  expect(closed.retentionUntil.toMillis() - closed.withdrawnAt.toMillis()).toBe(183 * 24 * HOUR);
   expect((await user().listCollections()).length).toBe(0);
-  await phone.gateway.withdraw(EPOCHS);
-  expect(await codes(phone.gateway.getAccount(), copy(phone.gateway, 'd2'))).toEqual(['epoch_changed', 'epoch_changed']);
+  expect(await code(adminAuth.getUser('A'))).toBe('auth/user-not-found');
+  const events = (await adminDb.collection('withdrawalEvents').get()).docs.map(d => d.data());
+  expect(events).toEqual([{ withdrawnOn: TODAY, reasonCode: 'other', reasonDetail: '가상의 이유', reasonPolicyVersion: WITHDRAW_REASON_VERSION,
+    retentionUntil: closed.retentionUntil }]);
+
+  // The sign-in is gone: the emulator refuses this device's token at once (a real ID token can stay valid up to an hour,
+  // and then meets the closed account). A retry after a new sign-in records nothing new.
+  expect(await code(withdraw({ reasonCode: 'rarely_used' }))).toBe('unauthorized');
+  const again = await device('A');
+  await again.gateway.withdraw({ ...EPOCHS, reasonCode: 'rarely_used' });
+  expect((await adminDb.collection('withdrawalEvents').get()).size).toBe(1);
+  expect(await codes(again.gateway.getAccount(), copy(again.gateway, 'd2'))).toEqual(['withdrawn', 'epoch_changed']);
   expect(await counts('B')).toEqual([0, 0]);
+
+  // Leaving without answering is never refused.
+  const other = await device('B');
+  await other.gateway.withdraw(EPOCHS);
+  expect((await adminDb.collection('withdrawalEvents').where('reasonCode', '==', 'skipped').get()).size).toBe(1);
+});
+
+test('TRASH-04..07/10: the daily cleanup removes an expired diary and its reflections without the user, is safe to repeat and to resume', async () => {
+  const a = await device('A'), b = await device('B');
+  await saveNew(a.gateway, 'old', TODAY, '오래된 가상 칭찬');
+  await a.repo.saveReflection({ id: 'r1', entryId: 'old', body: '가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x' });
+  await saveNew(b.gateway, 'b1', TODAY, 'B의 가상 칭찬');
+  await a.gateway.deleteEntry('old', { expectedRevision: 1, ...EPOCHS });
+  clock.now += HOUR;
+  await b.gateway.deleteEntry('b1', { expectedRevision: 1, ...EPOCHS });
+  const purgeAt = (await stored('trash/old'))!.purgeAt.toMillis();
+  expect((await stored('reflections/r1'))!.purgeAt.toMillis()).toBe(purgeAt); // expires with its diary, even by TTL
+  // A trashed diary's reflection can be neither changed nor removed by the app.
+  expect(await codes(a.repo.saveReflection({ id: 'r1', entryId: 'old', body: '고친 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'y' }, 1),
+    a.repo.deleteReflection('old', 'r1'))).toEqual(['not_found', 'resolved']);
+  expect(await stored('reflections/r1')).toBeDefined();
+  // B can never see or touch A's trash.
+  expect(await codes(b.gateway.restoreEntry('old', EPOCHS), b.gateway.purgeTrashed('old', EPOCHS))).toEqual(['entry_missing', 'resolved']);
+  expect(await stored('trash/old')).toBeDefined();
+
+  const sweep = () => sweepExpired({ db: adminDb, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), now: () => clock.now });
+  clock.now = purgeAt - 1; // TRASH-04: the last moment it can still come back
+  expect(await sweep()).toMatchObject({ trash: 0, reflections: 0 });
+  clock.now = purgeAt; // A never opens the app again
+  expect(await sweep()).toMatchObject({ trash: 1, reflections: 1 });
+  expect(await containing('가상 마음')).toEqual([]);
+  expect(await containing('오래된 가상 칭찬')).toEqual([]);
+  expect(await stored('trash/b1', 'B')).toBeDefined(); // B's is an hour younger
+  expect(await sweep()).toMatchObject({ trash: 0, reflections: 0 }); // repeat
+  // A run that stopped between a diary and its reflections: the next run finishes it.
+  await user().collection('reflections').doc('left').set({ entryId: 'gone', body: '남은 가상 마음', purgeAt: new Date(purgeAt) });
+  expect(await sweep()).toMatchObject({ reflections: 1 });
+  expect(await stored('trash/b1', 'B')).toBeDefined();
+});
+
+test('WD-11: a withdrawal that stopped part way is finished by the cleanup, and withdrawal records go after their retention', async () => {
+  const phone = await device('A');
+  await saveNew(phone.gateway, 'one', TODAY, '지우다 멈춘 가상 칭찬');
+  const retentionUntil = new Date(clock.now + 183 * 24 * HOUR);
+  await account().update({ status: 'withdrawn', withdrawnAt: new Date(clock.now), dataDeleted: false, retentionUntil });
+  await adminDb.collection('withdrawalEvents').doc('e1').set({ withdrawnOn: TODAY, reasonCode: 'skipped', reasonPolicyVersion: WITHDRAW_REASON_VERSION, retentionUntil });
+  const sweep = () => sweepExpired({ db: adminDb, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), now: () => clock.now });
+  expect(await sweep()).toMatchObject({ withdrawals: 1, events: 0, accounts: 0 });
+  expect(await containing('지우다 멈춘 가상 칭찬')).toEqual([]);
+  expect(await code(adminAuth.getUser('A'))).toBe('auth/user-not-found');
+  expect((await account().get()).data()).toMatchObject({ dataDeleted: true });
+  clock.now = retentionUntil.getTime();
+  expect(await sweep()).toMatchObject({ withdrawals: 0, events: 1, accounts: 1 });
+  expect([(await account().get()).exists, (await adminDb.collection('withdrawalEvents').get()).size]).toEqual([false, 0]);
+  expect((await account('B').get()).exists).toBe(true); // active accounts have no retentionUntil
+});
+
+test('PRIV-01/04/05/07: saving needs the current privacy notice, confirmed on the server with its time; drafts are kept meanwhile', async () => {
+  const noticed = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), deleteAuthUser: async () => {},
+    noticeVersion: 'notice-test-1', allowedOrigins: [ORIGIN], now: () => clock.now, requestsPerMinute: Infinity });
+  const c = client();
+  await signInWithCustomToken(c.auth, JSON.stringify({ uid: 'A' }));
+  const gateway = createDraftGateway({ baseUrl: 'https://api.example.test', getIdToken: () => c.auth.currentUser!.getIdToken(),
+    isCurrentUser: () => c.auth.currentUser?.uid === 'A',
+    request: (url, init = {}) => noticed(new Request(String(url), { method: init.method, body: init.body,
+      headers: { ...(init.headers as Record<string, string>), Origin: ORIGIN } })) });
+  // Signed in with Toss is not the same as having seen the notice.
+  expect((await gateway.getAccount()).notice).toEqual({ required: 'notice-test-1', confirmed: null });
+  const draft = await copy(gateway, 'd1');
+  await draft.put('안내 전에 쓴 가상 글', 1, 0);
+  expect(await code(draft.commit('안내 전에 쓴 가상 글', 2, 1))).toBe('notice_required');
+  expect((await gateway.getDraft(NEW)).draft!.body).toBe('안내 전에 쓴 가상 글');
+  expect(await codes(gateway.confirmNotice({ version: 'notice-old', ...EPOCHS }), gateway.confirmNotice({ version: 'notice-test-1', ownerEpoch: 1, contentEpoch: 2 })))
+    .toEqual(['notice_changed', 'epoch_changed']);
+  await gateway.confirmNotice({ version: 'notice-test-1', ...EPOCHS });
+  expect((await account().get()).data()!.notice).toEqual({ version: 'notice-test-1', confirmedAt: expect.anything() });
+  expect((await account().get()).data()!.notice.confirmedAt.toMillis()).toBe(clock.now);
+  expect((await gateway.getAccount()).notice).toEqual({ required: 'notice-test-1', confirmed: 'notice-test-1' });
+  expect(await draft.commit('안내 전에 쓴 가상 글', 2, 1)).toMatchObject({ entryId: 'd1' });
+  // The notice changes: confirmed again before the next save.
+  const changed = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), deleteAuthUser: async () => {},
+    noticeVersion: 'notice-test-2', allowedOrigins: [ORIGIN], now: () => clock.now });
+  const res = await changed(new Request('https://api.example.test/account', { headers: { Authorization: `Bearer ${await c.auth.currentUser!.getIdToken()}`, Origin: ORIGIN } }));
+  expect((await res.json()).notice).toEqual({ required: 'notice-test-2', confirmed: 'notice-test-1' });
 });

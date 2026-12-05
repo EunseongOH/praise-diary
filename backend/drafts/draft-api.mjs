@@ -7,16 +7,17 @@
  *                                         users/{uid}, so deleting a user's data cannot reset them. GET /account creates
  *                                         it once, with the server's time. "Delete all" must only raise contentEpoch and
  *                                         keep joinedAt. Account closure sets status 'withdrawn' and withdrawnAt first, then
- *                                         deletes the data.
+ *                                         deletes the data (see withdraw). notice: the privacy notice version confirmed.
+ *   withdrawalEvents/{random}             why users left, without who: see withdraw.
  *   users/{uid}/preferences/current       boundaryHour is changed only here (PUT /preferences/boundary-hour).
  *   users/{uid}/writingSessions/{draftId} no text. Holds the date the server checked. Once closed it stays closed, so
  *                                         a late request cannot bring that draft back. Keep closed sessions longer
  *                                         than any device could still retry them.
  *   users/{uid}/drafts/{slot}             the only copy of draft text: new-current or edit-{entryId}
  *   users/{uid}/operations/{mutationId}   no text. Receipt of a saved diary, for retries after a lost response.
- *   users/{uid}/trash/{entryId}           a deleted diary, for 7 days. Its reflections stay in reflections/ and come back
- *                                         with it. Clients cannot read it: only GET /trash shows it. Expired ones are
- *                                         removed with their reflections when the account or the trash is next read.
+ *   users/{uid}/trash/{entryId}           a deleted diary, for 7 days. Its reflections stay in reflections/ with the same
+ *                                         purgeAt and come back with it. Clients cannot read it: only GET /trash shows it.
+ *                                         Expired ones go in the daily cleanup (sweepExpired) or when the account is read.
  *
  * A new diary's ID is its draftId, so one draft can become only one diary.
  *
@@ -36,6 +37,12 @@ const MAX_BODY_BYTES = 128 * 1024;
 const SERVICE_START = '2026-12-01';
 const TRASH_MS = 7 * 24 * HOUR;
 const TRASH_PAGE = 100;
+/** ponytail: 6 months is the initial proposal for keeping a withdrawal record. The privacy policy review sets the final
+ * period; nothing that identifies a user is kept longer than this. */
+const RETENTION_MS = 183 * 24 * HOUR;
+/** Stored with each withdrawal reason, so the meaning of a code can change later without guessing. */
+export const WITHDRAW_REASON_VERSION = 'withdraw-reasons-v1';
+const REASONS = ['rarely_used', 'hard_to_keep', 'inconvenient', 'missing_features', 'privacy', 'other', 'no_answer', 'skipped'];
 /** Everything here can be created only by this server, or only for a diary that already exists. */
 const DIARY_DATA = ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations', 'trash'];
 
@@ -63,6 +70,10 @@ const SCHEMAS = {
   epochs: EPOCHS,
   remove: { expectedRevision: isCount, ...EPOCHS },
   commit: { ...COPY, knownServerVersion: isCount, ...CONTENT, ...EPOCHS },
+  /** No reason is also accepted: leaving never depends on answering the survey. */
+  withdraw: { ...EPOCHS, 'reasonCode?': v => REASONS.includes(v), 'reasonDetail?': v => isText(200)(v) && v.trim() !== '' },
+  notice: { version: isText(64), ...EPOCHS },
+  none: {},
 };
 /** Unknown fields are refused, so a uid, time or status sent by the client can never be used by mistake. */
 function parse(input, schema) {
@@ -100,9 +111,11 @@ const holdsSlot = (draft, account, now) => isLive(draft, account, now) &&
 const validUntil = (session, draft) =>
   millis(draft?.draftId === session.draftId && draft.status === 'active' ? draft.expiresAt : session.expiresAt);
 
-function readAccount(data) {
+/** A token from a sign-in before the last withdrawal never reaches the account that was started again after it. */
+function readAccount(data, ref) {
   const account = { ownerEpoch: 1, contentEpoch: 1, status: 'active', ...data };
   if (account.status !== 'active') throw gone('epoch_changed');
+  if (account.withdrawnAt && !(ref.signedInAt > millis(account.withdrawnAt))) throw gone('epoch_changed');
   return account;
 }
 const kstDate = at => new Date(at + 9 * HOUR).toISOString().slice(0, 10);
@@ -164,8 +177,23 @@ export function makeRateLimit(perMinute, now = Date.now) {
   };
 }
 
-export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now, minPutIntervalMs = 5_000, requestsPerMinute = 120 }) {
-  if (!db || typeof verifyIdToken !== 'function' || !Array.isArray(allowedOrigins) || !allowedOrigins.length ||
+/** Removes everything under users/{uid}. Safe to repeat. */
+const eraseUserData = (db, uid) => db.recursiveDelete(db.collection('users').doc(uid));
+/** The last steps of a withdrawal: the data, then the Firebase Auth user, so its refresh token stops working and an old
+ * device cannot sign in silently. Safe to repeat, also from the daily cleanup after a failure part way. */
+async function finishWithdrawal(db, deleteAuthUser, uid) {
+  await eraseUserData(db, uid);
+  await deleteAuthUser(uid).catch(error => { if (error?.code !== 'auth/user-not-found') throw error; });
+  const account = db.collection('userLifecycle').doc(uid);
+  await db.runTransaction(async tx => {
+    if ((await tx.get(account)).data()?.status === 'withdrawn') tx.update(account, { dataDeleted: true });
+  });
+}
+
+/** `deleteAuthUser(uid)` deletes the Firebase Auth user. `noticeVersion`: the privacy notice every account must have
+ * confirmed before saving a diary, or null when none is required (tests that are not about it). */
+export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins, noticeVersion = null, now = Date.now, minPutIntervalMs = 5_000, requestsPerMinute = 120 }) {
+  if (!db || typeof verifyIdToken !== 'function' || typeof deleteAuthUser !== 'function' || !Array.isArray(allowedOrigins) || !allowedOrigins.length ||
       allowedOrigins.some(origin => !/^https:\/\/[^*]+$|^http:\/\/127\.0\.0\.1:\d+$/.test(origin))) {
     throw Error('Firestore, verified ID tokens and exact origins are required');
   }
@@ -185,27 +213,60 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     };
   };
 
-  /** The first call after sign-in also joins. Repeated or simultaneous calls never change joinedAt. */
+  /** The first call after sign-in also joins. Repeated or simultaneous calls never change joinedAt. A closed account is
+   * never joined again here: the user must choose to start again (POST /account/rejoin). */
   async function getAccount(ref) {
     const result = await db.runTransaction(async tx => {
       let account = (await tx.get(ref.account)).data();
       const at = now();
-      // Joining again needs a new sign-in, so a device that was still signed in cannot reopen a closed account.
-      const rejoins = account?.status === 'withdrawn' && account.withdrawnAt && ref.signedInAt > millis(account.withdrawnAt);
-      if (!account || rejoins) {
+      if (!account) {
         const found = await Promise.all(DIARY_DATA.map(name => tx.get(ref.all(name).limit(1))));
-        // With data but no join record, this is not a new user. After closure, old data must never be shown again.
+        // With data but no join record, this is not a new user.
         if (found.every(({ empty }) => empty)) {
-          account = { ownerEpoch: (account?.ownerEpoch ?? 0) + 1, contentEpoch: (account?.contentEpoch ?? 0) + 1,
-            status: 'active', joinedAt: new Date(at) };
+          account = { ownerEpoch: 1, contentEpoch: 1, status: 'active', joinedAt: new Date(at) };
           tx.set(ref.account, account);
         }
       }
-      account = readAccount(account);
-      return { ...epochsOf(account), earliestEntryDate: earliestEntryDate(account), serverNow: at };
+      if (account?.status === 'withdrawn') throw gone('withdrawn');
+      account = readAccount(account, ref);
+      return { ...epochsOf(account), earliestEntryDate: earliestEntryDate(account), serverNow: at,
+        notice: { required: noticeVersion, confirmed: account.notice?.version ?? null } };
     });
     await purgeExpired(ref);
     return result;
+  }
+
+  /** Starts again after a withdrawal, with nothing from before: new epochs, a new join time, no notice confirmed. Needs a
+   * sign-in after the withdrawal. If deleting the old data had not finished, it finishes first. Safe to repeat. */
+  async function rejoin(ref, input) {
+    parse(input, SCHEMAS.none);
+    const before = (await ref.account.get()).data();
+    if (before?.status === 'withdrawn' && ref.signedInAt > millis(before.withdrawnAt) && !before.dataDeleted) await eraseUserData(db, ref.uid);
+    return db.runTransaction(async tx => {
+      const data = (await tx.get(ref.account)).data(), at = now();
+      if (data?.status !== 'withdrawn') return { ...epochsOf(readAccount(data, ref)), serverNow: at }; // a retry
+      if (!(ref.signedInAt > millis(data.withdrawnAt))) throw gone('epoch_changed');
+      const found = await Promise.all(DIARY_DATA.map(name => tx.get(ref.all(name).limit(1))));
+      if (!found.every(({ empty }) => empty)) throw new ApiError(503, 'unavailable');
+      // withdrawnAt stays: tokens from before it are still refused (readAccount).
+      const account = { ownerEpoch: data.ownerEpoch + 1, contentEpoch: data.contentEpoch + 1, status: 'active',
+        joinedAt: new Date(at), rejoinedAt: new Date(at), withdrawnAt: data.withdrawnAt };
+      tx.set(ref.account, account);
+      return { ...epochsOf(account), serverNow: at };
+    });
+  }
+
+  /** Records that this account saw the privacy notice of `version`, with the server's time. */
+  function confirmNotice(ref, input) {
+    const request = parse(input, SCHEMAS.notice);
+    if (!noticeVersion || request.version !== noticeVersion) throw invalid('notice_changed');
+    return db.runTransaction(async tx => {
+      const accountDoc = await tx.get(ref.account), account = readAccount(accountDoc.data(), ref), at = now();
+      if (!accountDoc.exists) throw gone('epoch_changed');
+      assertEpochs(account, request);
+      tx.update(ref.account, { notice: { version: noticeVersion, confirmedAt: new Date(at) } });
+      return { serverNow: at };
+    });
   }
 
   /** Also used when the user picks another date: the server checks the new date again. */
@@ -217,7 +278,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     return db.runTransaction(async tx => {
       const [accountDoc, sessionDoc, draftDoc, entryDoc] = await tx.getAll(ref.account, ref.session(draftId),
         ref.draft(slotKey), ...(isEdit ? [ref.entry(entryId)] : []));
-      const at = now(), account = readAccount(accountDoc.data()), draft = draftDoc.data();
+      const at = now(), account = readAccount(accountDoc.data(), ref), draft = draftDoc.data();
       assertEpochs(account, request);
       let session = sessionDoc.data();
       if (session) {
@@ -248,7 +309,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     if (draftId !== null && !isId(draftId)) throw invalid();
     const [accountDoc, draftDoc, entryDoc, sessionDoc] = await db.getAll(ref.account, ref.draft(slot),
       entryId ? ref.entry(entryId) : ref.account, draftId ? ref.session(draftId) : ref.account);
-    const at = now(), account = readAccount(accountDoc.data()), draft = draftDoc.data();
+    const at = now(), account = readAccount(accountDoc.data(), ref), draft = draftDoc.data();
     const readable = holdsSlot(draft, account, at) && (mode === 'new' || isEditable(entryDoc));
     let session = null;
     if (draftId && sessionDoc.exists) {
@@ -273,7 +334,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const request = parse(input, SCHEMAS.put), { draftId, writerId, mutationId, clientChangeSeq } = request;
     return db.runTransaction(async tx => {
       const [accountDoc, sessionDoc, draftDoc] = await tx.getAll(ref.account, ref.session(draftId), ref.draft(slot));
-      const at = now(), account = readAccount(accountDoc.data()), session = sessionDoc.data(), draft = draftDoc.data();
+      const at = now(), account = readAccount(accountDoc.data(), ref), session = sessionDoc.data(), draft = draftDoc.data();
       assertEpochs(account, request);
       assertUsable(session, draft, account, at);
       assertSession(session, request, account, at);
@@ -314,7 +375,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const request = parse(input, SCHEMAS.close), { draftId, reason } = request;
     return db.runTransaction(async tx => {
       const [accountDoc, sessionDoc, draftDoc] = await tx.getAll(ref.account, ref.session(draftId), ref.draft(slot));
-      const account = readAccount(accountDoc.data()), session = sessionDoc.data(), draft = draftDoc.data();
+      const account = readAccount(accountDoc.data(), ref), session = sessionDoc.data(), draft = draftDoc.data();
       // After "delete all", every older draft is already invalid.
       if (!sameEpochs(account, request)) return { status: 'closed' };
       // A user who has not joined has no drafts. A record here would look like old data and block joining.
@@ -335,7 +396,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     return db.runTransaction(async tx => {
       const [accountDoc, operationDoc, sessionDoc, preferencesDoc] =
         await tx.getAll(ref.account, ref.operation(mutationId), ref.session(draftId), ref.preferences);
-      const at = now(), account = readAccount(accountDoc.data()), session = sessionDoc.data();
+      const at = now(), account = readAccount(accountDoc.data(), ref), session = sessionDoc.data();
       assertEpochs(account, request);
       if (operationDoc.exists) {
         const { contentEpoch: _epoch, ownerEpoch: _owner, draftId: savedDraftId, ...receipt } = operationDoc.data();
@@ -344,6 +405,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
         if (savedDraftId !== draftId || !sameEpochs(operationDoc.data(), account) || changed) throw conflict('conflict');
         return receipt;
       }
+      if (noticeVersion && account.notice?.version !== noticeVersion) throw new ApiError(428, 'notice_required');
       const draft = session && (await tx.get(ref.draft(session.slotKey))).data();
       assertUsable(session, draft, account, at);
       assertSession(session, request, account, at);
@@ -386,7 +448,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     const request = parse(input, SCHEMAS.boundary);
     return db.runTransaction(async tx => {
       const [accountDoc, preferencesDoc] = await tx.getAll(ref.account, ref.preferences);
-      const at = now(), account = readAccount(accountDoc.data()), preferences = preferencesDoc.data();
+      const at = now(), account = readAccount(accountDoc.data(), ref), preferences = preferencesDoc.data();
       assertEpochs(account, request);
       const closedBefore = serviceMonth(preferences, at);
       // Without a join record there is no diary to protect, and a record without joinedAt would block joining.
@@ -399,18 +461,22 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
   }
 
   /** Moves one diary to the trash for 7 days, removes its index and edit draft text, in one transaction. Its reflections
-   * stay and come back with it. Returns deleted: false if it was already gone, so a retry after a lost answer succeeds. */
+   * get the same purgeAt, so they expire with it even if nothing else runs (TTL or the daily cleanup), and come back with
+   * it. Returns deleted: false if it was already gone, so a retry after a lost answer succeeds. */
   function deleteEntry(ref, entryId, input) {
     const request = parse(input, SCHEMAS.remove);
     if (!isId(entryId)) throw invalid();
     return db.runTransaction(async tx => {
       const [accountDoc, entryDoc, draftDoc] = await tx.getAll(ref.account, ref.entry(entryId), ref.draft(`edit-${entryId}`));
-      assertEpochs(readAccount(accountDoc.data()), request);
-      const at = now();
+      const notes = await tx.get(ref.all('reflections').where('entryId', '==', entryId));
+      assertEpochs(readAccount(accountDoc.data(), ref), request);
+      const at = now(), purgeAt = new Date(at + TRASH_MS);
       if (!entryDoc.exists) return { deleted: false, serverNow: at };
       const entry = entryDoc.data();
       if (entry.revision !== request.expectedRevision) throw conflict('revision_changed');
-      tx.set(ref.trash(entryId), { ...entry, revision: entry.revision + 1, deletedAt: new Date(at), purgeAt: new Date(at + TRASH_MS) });
+      // ponytail: one transaction holds at most 500 writes, so a diary with more than ~495 reflections cannot be deleted.
+      notes.docs.forEach(note => tx.update(note.ref, { purgeAt }));
+      tx.set(ref.trash(entryId), { ...entry, revision: entry.revision + 1, deletedAt: new Date(at), purgeAt });
       tx.delete(entryDoc.ref); tx.delete(ref.index(entryId));
       // The only other copy of its text. A late save of that draft then finds no diary and is refused.
       if (draftDoc.exists) tx.delete(draftDoc.ref);
@@ -420,7 +486,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
 
   /** Diaries in the trash, newest deletion first. Expired ones are removed first. */
   async function listTrash(ref) {
-    const account = readAccount((await ref.account.get()).data());
+    const account = readAccount((await ref.account.get()).data(), ref);
     await purgeExpired(ref);
     const at = now();
     const found = await ref.all('trash').where('purgeAt', '>', new Date(at)).orderBy('purgeAt', 'desc').limit(TRASH_PAGE).get();
@@ -440,7 +506,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     return db.runTransaction(async tx => {
       const [accountDoc, trashDoc, entryDoc] = await tx.getAll(ref.account, ref.trash(entryId), ref.entry(entryId));
       const notes = await tx.get(ref.all('reflections').where('entryId', '==', entryId));
-      assertEpochs(readAccount(accountDoc.data()), request);
+      assertEpochs(readAccount(accountDoc.data(), ref), request);
       const at = now();
       if (!trashDoc.exists || entryDoc.exists) throw new ApiError(404, 'entry_missing');
       const { deletedAt: _deleted, purgeAt, ...entry } = trashDoc.data();
@@ -449,6 +515,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       const { body: _body, title: _title, referencePrompt: _prompt, ...meta } = restored;
       tx.set(ref.entry(entryId), restored);
       tx.set(ref.index(entryId), { ...meta, reflectionCount: notes.size });
+      notes.docs.forEach(note => { const { purgeAt: _purge, ...kept } = note.data(); tx.set(note.ref, kept); });
       tx.delete(trashDoc.ref);
       return { revision: restored.revision, serverNow: at };
     });
@@ -459,7 +526,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     return db.runTransaction(async tx => {
       const [accountDoc, trashDoc] = await tx.getAll(ref.account, ref.trash(entryId));
       const notes = await tx.get(ref.all('reflections').where('entryId', '==', entryId));
-      if (request) assertEpochs(readAccount(accountDoc.data()), request);
+      if (request) assertEpochs(readAccount(accountDoc.data(), ref), request);
       if (!trashDoc.exists || (!request && millis(trashDoc.data().purgeAt) > now())) return false;
       notes.docs.forEach(note => tx.delete(note.ref));
       tx.delete(trashDoc.ref);
@@ -471,8 +538,8 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     if (!isId(entryId)) throw invalid();
     return { purged: await purgeOne(ref, entryId, request), serverNow: now() };
   }
-  /** ponytail: runs when the account or the trash is read, so a user who never comes back keeps expired diaries. A
-   * Firestore TTL policy on trash.purgeAt (needs approval) or a scheduled job closes that gap. */
+  /** Also when the account or the trash is read, so an expired diary never shows up before the daily cleanup
+   * (sweepExpired) or a TTL policy removes it. */
   async function purgeExpired(ref) {
     const expired = await ref.all('trash').where('purgeAt', '<=', new Date(now())).limit(20).get();
     for (const doc of expired.docs) await purgeOne(ref, doc.id);
@@ -485,7 +552,7 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
   async function deleteAll(ref, input) {
     const request = parse(input, SCHEMAS.epochs);
     const epochs = await db.runTransaction(async tx => {
-      const accountDoc = await tx.get(ref.account), account = readAccount(accountDoc.data());
+      const accountDoc = await tx.get(ref.account), account = readAccount(accountDoc.data(), ref);
       if (!accountDoc.exists) throw gone('epoch_changed');
       assertEpochs(account, request);
       tx.update(ref.account, { contentEpoch: account.contentEpoch + 1 });
@@ -495,26 +562,37 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
     return { ...epochs, serverNow: now() };
   }
 
-  /** Account closure: the account is closed first, so nothing can be written any more, then all of users/{uid} goes.
-   * Joining again needs a new sign-in after withdrawnAt (see getAccount) and starts with nothing. */
+  /** Account closure: the account is closed first, so nothing can be written any more, and the reason is recorded in
+   * the same transaction. Then all of users/{uid} and the Firebase Auth user go. A failure part way leaves
+   * dataDeleted: false, so a retry or the daily cleanup finishes it; nothing comes back in between.
+   *   userLifecycle/{uid}          status, withdrawnAt, dataDeleted, retentionUntil: proves the closure, no reason.
+   *   withdrawalEvents/{random}    the reason only: no uid, no time finer than the day, no diary text.
+   * Both are removed after retentionUntil. Joining again is POST /account/rejoin. */
   async function withdraw(ref, input) {
-    const request = parse(input, SCHEMAS.epochs);
-    await db.runTransaction(async tx => {
+    const { reasonCode = 'skipped', reasonDetail, ...request } = parse(input, SCHEMAS.withdraw);
+    // A typed reason is kept only with "other". Text from before switching to another answer is never sent or kept.
+    if ((reasonCode === 'other') !== (reasonDetail !== undefined)) throw invalid();
+    const finished = await db.runTransaction(async tx => {
       const accountDoc = await tx.get(ref.account), data = accountDoc.data();
-      if (data?.status === 'withdrawn') return; // a retry after a lost answer
-      const account = readAccount(data);
+      // A retry after a lost answer. Once finished, the sign-in of a user who came back to start again is kept.
+      if (data?.status === 'withdrawn') return data.dataDeleted === true;
+      const account = readAccount(data, ref);
       if (!accountDoc.exists) throw gone('epoch_changed');
       assertEpochs(account, request);
-      tx.update(ref.account, { status: 'withdrawn', withdrawnAt: new Date(now()) });
+      const at = now(), retentionUntil = new Date(at + RETENTION_MS);
+      tx.update(ref.account, { status: 'withdrawn', withdrawnAt: new Date(at), dataDeleted: false, retentionUntil });
+      tx.create(db.collection('withdrawalEvents').doc(randomUUID()), { withdrawnOn: kstDate(at), reasonCode,
+        ...(reasonDetail ? { reasonDetail: reasonDetail.trim() } : {}), reasonPolicyVersion: WITHDRAW_REASON_VERSION, retentionUntil });
+      return false;
     });
-    await db.recursiveDelete(db.collection('users').doc(ref.uid));
+    if (!finished) await finishWithdrawal(db, deleteAuthUser, ref.uid);
     return { serverNow: now() };
   }
 
   async function getCommitStatus(ref, mutationId) {
     if (!isId(mutationId)) throw invalid();
     const [accountDoc, operationDoc] = await db.getAll(ref.account, ref.operation(mutationId));
-    const account = readAccount(accountDoc.data());
+    const account = readAccount(accountDoc.data(), ref);
     if (!operationDoc.exists) return { commit: null };
     const { draftId: _draftId, ownerEpoch, contentEpoch, ...receipt } = operationDoc.data();
     assertEpochs(account, { ownerEpoch, contentEpoch });
@@ -554,6 +632,8 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       case 'POST account 2':
         if (second === 'delete-all') return deleteAll(ref, await readJson(request));
         if (second === 'withdraw') return withdraw(ref, await readJson(request));
+        if (second === 'rejoin') return rejoin(ref, await readJson(request));
+        if (second === 'notice') return confirmNotice(ref, await readJson(request));
         break;
       case 'POST draft-sessions 1': return beginDraft(ref, await readJson(request));
       case 'GET drafts 2': return getDraft(ref, second, url.searchParams.get('draftId'));
@@ -590,4 +670,32 @@ export function makeDraftApi({ db, verifyIdToken, allowedOrigins, now = Date.now
       return error instanceof ApiError ? respond(error.status, { error: error.code, ...error.details }) : respond(503, { error: 'unavailable' });
     }
   };
+}
+
+/** The daily cleanup, for users who never open the app again. Every step is safe to repeat and to run at the same time as
+ * the API, and each document is removed on its own, so a run that stops part way simply continues next time.
+ *   trash and reflections with purgeAt <= now   a trashed diary and its reflections, 7 days after deletion
+ *   userLifecycle with dataDeleted == false     a withdrawal whose deletion stopped part way
+ *   withdrawalEvents, userLifecycle             withdrawal records after retentionUntil
+ * The two collection-group queries need the purgeAt overrides in firestore.indexes.json. */
+export async function sweepExpired({ db, deleteAuthUser, now = Date.now, pageSize = 200, maxPages = 25 }) {
+  const at = new Date(now()), removed = { trash: 0, reflections: 0, withdrawals: 0, events: 0, accounts: 0 };
+  const drain = async (query, key, keep = () => false) => {
+    for (let page = 0; page < maxPages; page++) {
+      const found = await query.limit(pageSize).get();
+      const batch = db.batch(), gone = found.docs.filter(doc => !keep(doc));
+      gone.forEach(doc => batch.delete(doc.ref));
+      if (gone.length) await batch.commit();
+      removed[key] += gone.length;
+      if (found.size < pageSize || !gone.length) return;
+    }
+  };
+  await drain(db.collectionGroup('trash').where('purgeAt', '<=', at), 'trash');
+  await drain(db.collectionGroup('reflections').where('purgeAt', '<=', at), 'reflections');
+  const unfinished = await db.collection('userLifecycle').where('dataDeleted', '==', false).limit(pageSize).get();
+  for (const doc of unfinished.docs) { await finishWithdrawal(db, deleteAuthUser, doc.id); removed.withdrawals++; }
+  await drain(db.collection('withdrawalEvents').where('retentionUntil', '<=', at), 'events');
+  // Only once the data is gone: without this record, leftover data would block joining instead of being deleted.
+  await drain(db.collection('userLifecycle').where('retentionUntil', '<=', at), 'accounts', doc => doc.data().dataDeleted !== true);
+  return removed;
 }
