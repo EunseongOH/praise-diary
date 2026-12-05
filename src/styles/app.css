@@ -384,3 +384,4 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .legal-links { display: flex; flex-wrap: wrap; gap: var(--gap-controls); }
 .legal-links a { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .home-loading { display: grid; justify-items: center; gap: var(--gap-controls); padding: 48px 0; text-align: center; }
+.live-test-badge { margin: 0; padding: 4px var(--gap-controls); text-align: center; }

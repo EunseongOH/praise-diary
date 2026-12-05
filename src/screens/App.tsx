@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
-import { DraftSyncError, type CommitReceipt, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
+import { DraftSyncError, type CommitReceipt, type EntryIndex, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
 import type { DiaryBackend, LoadedEntries } from '../data/backend';
 import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } from '../data/draftRecovery';
 import { createDrafts, type DraftSession, type FoundDraft } from '../data/draftSync';
@@ -12,7 +12,7 @@ import { DiaryList, type DiaryListVariant } from '../components/content';
 import { DiaryContent } from '../components/DiaryContent';
 import { JarArtwork } from '../components/JarArtwork';
 import { stackCount } from '../graphics/rediscover-motion.mjs';
-import { ArtworkSlot } from '../graphics/ArtworkSlot';
+import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
 import { clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode } from './HomeShell';
@@ -33,9 +33,9 @@ import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
-type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'information';
+type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'information' | 'legal';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
-type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string };
+type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string; legal?: 'terms' | 'privacy' };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
 const visitStore = {
@@ -53,9 +53,9 @@ type LoadState = 'loading' | 'failed' | 'done';
 const ARCHIVE_SERVER_PAGE = 30;
 const newestFirst = (a: DiaryEntry, b: DiaryEntry) => b.entryDate.localeCompare(a.entryDate) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 const LEGAL_LINKS = [
-  { label: COPY.notice.terms, url: import.meta.env.VITE_TERMS_URL as string | undefined },
-  { label: COPY.notice.privacy, url: import.meta.env.VITE_PRIVACY_URL as string | undefined },
-];
+  { id: 'terms', title: '이용약관', label: COPY.notice.terms, url: import.meta.env.VITE_TERMS_URL as string | undefined },
+  { id: 'privacy', title: '개인정보 처리방침', label: COPY.notice.privacy, url: import.meta.env.VITE_PRIVACY_URL as string | undefined },
+] as const;
 /** Only real, configured addresses. Without them the page says they are not ready, never a made-up link. */
 function LegalLinks() {
   const ready = LEGAL_LINKS.filter(link => link.url?.startsWith('https://'));
@@ -88,6 +88,18 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [archiveCursor, setArchiveCursor] = useState<{ cursor: string | null; floor: DiaryEntry | null; done: boolean }>({ cursor: null, floor: null, done: false });
   /** Raised by every change made here. An answer that was asked for before it may be out of date and is read again. */
   const changes = useRef(0);
+  /** Every diary's date, count and artwork flag, never its text (collection tiles, drawing a diary). */
+  const [indexItems, setIndexItems] = useState<EntryIndex[]>([]);
+  const indexCache = useRef<{ at: number; list: Promise<EntryIndex[]> } | null>(null);
+  /** Read once, and again only after a change made here. */
+  const readIndex = () => {
+    if (indexCache.current?.at !== changes.current) {
+      const list = backend!.listIndex();
+      indexCache.current = { at: changes.current, list };
+      list.catch(() => { if (indexCache.current?.list === list) indexCache.current = null; });
+    }
+    return indexCache.current.list;
+  };
   const inflight = useRef(new Set<string>());
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
@@ -108,6 +120,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     inflight.current.add(key);
     setLoads(current => ({ ...current, [key]: 'loading' }));
     try {
+      if (key === 'index') {
+        const index = await readIndex();
+        if (started !== changes.current) return null;
+        setIndexItems(index);
+        setCounts(current => new Map([...current, ...index.map(item => [item.id, item.reflectionCount] as const)]));
+        setLoads(current => ({ ...current, index: 'done' }));
+        return [];
+      }
       if (key.startsWith('days:')) {
         const index = await backend.loadDays(key.slice(5) as MonthId);
         if (started !== changes.current) return null;
@@ -117,7 +137,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         return [];
       }
       const value = key === 'all' ? await backend.loadAll()
-        : key.startsWith('month:') ? await backend.loadRange(key.slice(6) + '-01', key.slice(6) + '-31')
+        // The counts are already known when the whole index was read.
+        : key.startsWith('month:') ? await backend.loadRange(key.slice(6) + '-01', key.slice(6) + '-31', loadsRef.current.index !== 'done')
         : await backend.loadRange(key.slice(4), key.slice(4));
       if (started !== changes.current) return null;
       merge(value, scopeOf(key));
@@ -136,14 +157,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (backend && !loaded(key) && !inflight.current.has(key) && loadsRef.current[key] !== 'failed') void fetchKey(key);
   };
   /** After a change made here: the calendar's text-free days are read again when shown. */
-  const changed = () => { changes.current++; setCalendarDays({}); forget('days:'); };
+  const changed = () => { changes.current++; setCalendarDays({}); forget('days:'); forget('index'); };
   const loadArchivePage = async () => {
     if (!backend || archiveCursor.done || loads.all === 'done' || inflight.current.has('page')) return;
     const started = changes.current;
     inflight.current.add('page');
     setLoads(current => ({ ...current, page: 'loading' }));
     try {
-      const page = await backend.loadArchivePage(archiveCursor.cursor, ARCHIVE_SERVER_PAGE);
+      const page = await backend.loadArchivePage(archiveCursor.cursor, ARCHIVE_SERVER_PAGE, new Set(counts.keys()));
       if (started !== changes.current) { setLoads(current => { const { page: _old, ...rest } = current; return rest; }); return; }
       merge(page, () => false);
       setArchiveCursor({ cursor: page.nextCursor, floor: page.entries.at(-1) ?? null, done: page.nextCursor === null });
@@ -603,8 +624,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (backend) {
       drawingRef.current = true;
       try {
-        const pick = chooseDifferentEntry(await backend.listIndex(), drawnId);
+        const pick = chooseDifferentEntry<{ id: string }>(loads.all === 'done' ? state.entries : await readIndex(), drawnId);
         entry = pick && (state.entries.find(e => e.id === pick.id) ?? await backend.getEntry(pick.id) ?? undefined);
+        if (pick && !entry) indexCache.current = null; // deleted on another device: the next draw reads the index again
       } catch { setToast(COPY.loading.failed); return; } finally { drawingRef.current = false; }
       const found = entry;
       if (found) setState(current => current.entries.some(e => e.id === found.id) ? current : { ...current, entries: [...current.entries, found] });
@@ -626,7 +648,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setStack(previous => previous.slice(0, -1));
     window.scrollTo(0, 0);
   };
-  const allMonths = Array.from(new Set([...MONTH_THEMES.map(m => m.month), ...UPCOMING_MONTHS, todayMonth, ...state.entries.map(e => monthOf(e.entryDate))])).sort().reverse();
+  const allMonths = Array.from(new Set([...MONTH_THEMES.map(m => m.month), ...UPCOMING_MONTHS, todayMonth,
+    ...[...state.entries, ...indexItems].map(e => monthOf(e.entryDate))])).sort().reverse();
   // Every month that can be written must be reachable, even without a theme or a diary.
   const writableMonths: MonthId[] = [];
   for (let m = monthOf(entryWindow.earliest ?? entryWindow.latest); m <= newestMonth; m = shiftMonth(m, 1)) writableMonths.push(m);
@@ -656,7 +679,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     month: formatMonth(currentMonth), graphic: formatMonth(currentMonth), list: page.day ? `${formatDay(page.day)}의 칭찬` : page.month ? `${formatMonth(page.month)}의 칭찬` : '내가 남긴 칭찬',
     detail: '칭찬일기', write: page.editId ? '칭찬 수정하기' : COPY.write.title, saved: '칭찬 남기기',
     settings: '설정', boundary: '하루가 바뀌는 시간', 'locked-month': formatMonth(currentMonth),
-    idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, information: '서비스 정보',
+    idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, information: '서비스 정보', legal: page.legal === 'privacy' ? '개인정보 처리방침' : '이용약관',
   };
   const isTabPage = mainScreens.includes(page.screen);
   const showBack = !isTabPage;
@@ -687,11 +710,22 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
   // What the screen on display needs from the server, read once (see fetchKey).
   const readerId = page.screen==='memory'?drawnId:page.screen==='detail'?page.entryId:pendingDraw?.id;
+  /** Collection tiles need text only for months whose artwork exists (the December snowflake); every other tile is drawn
+   * from the index, which has no text. */
+  const textMonths = allMonths.filter(month => month <= newestMonth && snowflakeActive(themeFor(month)));
+  const collectionKeys = ['index', ...textMonths.map(month => `month:${month}`)];
+  // ponytail: text for every month that has artwork. Once later months get their own artwork, read lightweight monthly
+  // snapshots instead (docs/spec/41), never text for every tile.
+  const collectionEntries: DiaryEntry[] = !backend || loads.all === 'done' ? state.entries : [
+    ...state.entries.filter(entry => textMonths.includes(monthOf(entry.entryDate))),
+    ...indexItems.filter(item => !textMonths.includes(monthOf(item.entryDate)))
+      .map(({ id, entryDate, createdAt, revision, artworkExcluded }) => ({ id, entryDate, createdAt, revision, body: '', ...(artworkExcluded ? { artworkExcluded } : {}) })),
+  ];
   const neededKeys = !backend ? [] : [
     page.screen==='home' && (homeMode==='art' || !loaded(`month:${viewMonth}`)) && (homeMode==='art' ? `month:${viewMonth}` : `days:${viewMonth}`),
     page.screen==='list' && (page.day ? `day:${page.day}` : page.month ? `month:${page.month}` : null),
     (page.screen==='month'||page.screen==='graphic') && `month:${currentMonth}`,
-    page.screen==='collection' && 'all',
+    ...(page.screen==='collection' ? loaded('index') ? collectionKeys : ['index'] : []),
   ].filter((key): key is string => Boolean(key));
   useEffect(() => { neededKeys.forEach(need); }, [neededKeys.join(), loads]);
   useEffect(() => { if (backend && page.screen==='list' && !page.month && !page.day && !archiveCursor.floor) void loadArchivePage(); }, [page]);
@@ -706,6 +740,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   }, [readerId]);
   /** A failed read is offered again, never shown as "no diaries". */
   const statusOf = (key: string) => loaded(key) ? undefined : loads[key] === 'failed' ? 'failed' as const : 'loading' as const;
+  const collectionWait = backend ? collectionKeys.find(key => statusOf(key)) : undefined;
   const retry = (key: string) => { setLoads(current => { const { [key]: _failed, ...rest } = current; return rest; }); };
   const loadingView = (key: string) => statusOf(key) === 'failed'
     ? <EmptyState title={COPY.loading.failed} action={<Button variant="secondary" onClick={() => retry(key)}>{COPY.loading.retry}</Button>}/>
@@ -743,6 +778,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         } else if (sandboxEntryEnabled) markDeviceEntrySeen(visitStore, todayMonth, artworkIntroduced);
         setEntryScenario(null);
       }} />}
+    {/* The private test against the real server: testers see it on every screen, and enter fake diaries only. */}
+    {backend && import.meta.env.VITE_LIVE_TEST === '1' && <p className="small-caption live-test-badge" role="note">{COPY.liveTest}</p>}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
     <main className={`app-content ${!isTabPage ? 'app-content--no-tabs' : ''} ${page.screen === 'home' ? 'app-content--home-integrated' : ''} ${page.screen==='write'?'app-content--writer':''} ${isArchiveF?'app-content--archive-f':''}`} id="main-content">
       {page.screen === 'home' && <HomeShell month={viewMonth} months={homeMonths} mode={homeMode} today={today} window={entryWindow}
@@ -795,7 +832,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
             onMore:()=>void loadArchivePage(),onSearch:()=>need('all'),onRetry:()=>{retry('all');retry('page');if(!archiveCursor.floor||loads.page==='failed')void loadArchivePage();}}:{})}/>)
           :page.day&&statusOf(`day:${page.day}`)?loadingView(`day:${page.day}`):<DiaryList variant={listVariant==='F'?'A':listVariant} reflectionCounts={noteCounts} entries={page.day ? state.entries.filter(e => e.entryDate === page.day) : page.month ? monthEntries(state.entries,page.month) : state.entries} onOpen={entry => navigate({ screen:'detail', entryId:entry.id })} emptyContent={<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={() => startWrite()}>칭찬일기 남기러 가기</Button>} />} />}
       </Stack>}
-      {page.screen === 'collection' && backend && statusOf('all') ? loadingView('all') : page.screen === 'collection' && <CollectionScreen months={allMonths} current={newestMonth} entries={state.entries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>}
+      {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
       {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
       {page.screen === 'locked-month' && <LockedMonthDetail onIdea={()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
@@ -808,7 +845,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         }} /></div>
         <div className="setting-section"><h2>알림</h2><div className="setting-row" data-static="true"><span>{COPY.settings.notification}</span><span className="setting-row__value">{COPY.settings.notificationNotReady}</span></div><p className="small-caption">알림 기능은 앱인토스 정책 확인과 승인 이후 제공할 예정이에요.</p></div>
         <div className="setting-section"><h2>내 기록</h2><SettingRow title="기록 관리" onClick={() => navigate({screen:'records'})} /></div>
-        <div className="setting-section"><h2>서비스 정보</h2><SettingRow title="이용 안내 및 문의" onClick={() => navigate({screen:'information'})} /></div>
+        <div className="setting-section"><h2>서비스 정보</h2><SettingRow title="이용 안내 및 문의" onClick={() => navigate({screen:'information'})} />
+          {LEGAL_LINKS.map(link => <SettingRow key={link.id} title={link.title} onClick={() => navigate({ screen: 'legal', legal: link.id })} />)}</div>
       </Stack>}
       {page.screen === 'boundary' && <div className="space-stack"><div className="page-intro"><h1 className="page-title">하루를 언제 마무리할까요?</h1><p className="description">{COPY.settings.boundaryHelp}</p></div>
         <div className="radio-list" role="radiogroup" aria-label="하루가 바뀌는 시간">{[0,1,2,3,4].map(hour => <label className="radio-row" key={hour}><input type="radio" name="boundary" checked={state.boundaryHour===hour} onChange={() => void saveBoundary(hour)} />{hour===0?'오전 12:00 (기본)':`오전 ${hour}:00`}</label>)}</div>
@@ -824,6 +862,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'withdraw' && backend && <WithdrawScreen onWithdraw={withdraw} onKeep={back} />}
       {page.screen === 'trash' && backend && <TrashScreen load={backend.listTrash} now={backend.now}
         onRestore={item => restoreOne(item.entryId)} onPurge={item => backend.purgeTrashed(item.entryId)} />}
+      {page.screen === 'legal' && (link => <div className="space-stack"><h1 className="page-title">{link.title}</h1>
+        {/* Only the published document. Until it exists, nothing here can be taken for terms the user agreed to. */}
+        {link.url?.startsWith('https://') ? <a className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
+          : <p className="description">{COPY.notice.notReady}</p>}</div>)(LEGAL_LINKS.find(item => item.id === page.legal) ?? LEGAL_LINKS[0])}
       {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><LegalLinks/><p className="small-caption">운영자 문의 경로는 실제 출시 전에 별도 제공해야 합니다. 임의 링크를 만들지 않았습니다.</p></div>}
     </main>
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
@@ -834,7 +876,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}
     {deleteAllStage===1 && <Dialog title="모든 칭찬일기를 삭제할까요?" description={COPY.deletion.impact} confirmLabel="계속" danger onConfirm={() => setDeleteAllStage(2)} onCancel={() => setDeleteAllStage(0)} />}
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
-    {noticeOpen && backend && <Dialog title={COPY.notice.title} description={COPY.notice.body} cancelLabel="닫기"
+    {noticeOpen && backend && <Dialog title={COPY.notice.title} description={backend.notice.confirmed ? `${COPY.notice.changed} ${COPY.notice.body}` : COPY.notice.body} cancelLabel="닫기"
       confirmLabel={backend.notice.confirmed ? COPY.notice.again : COPY.notice.first} onCancel={() => setNoticeOpen(false)}
       onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
       <LegalLinks/></Dialog>}

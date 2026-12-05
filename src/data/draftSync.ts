@@ -2,7 +2,7 @@
  * Without `sync`, only the device is used. A synced draft is never a saved diary: only commit() saves one.
  */
 import { DraftSyncError } from './access/contract.ts';
-import type { AccountEpochs, CommitReceipt, DraftErrorCode, DraftLookup, DraftSyncGateway, ServerDraft } from './access/contract.ts';
+import type { AccountEpochs, CommitReceipt, DraftErrorCode, DraftLookup, DraftSyncGateway, NoticeState, ServerDraft } from './access/contract.ts';
 import {
   createDraftStore, createDraftWriter, hasUnsyncedChanges, isWorthRestoring, newDraft, retryDelay, sameContent, slotFor,
   slotOf, splitDraft,
@@ -22,6 +22,8 @@ export type DraftSync = {
   epochs: AccountEpochs;
   /** Everything was deleted, or the account changed: hide all private text at once. */
   onAccountChanged: () => void;
+  /** Read each time: until the required privacy notice is confirmed, drafts stay on this device only. */
+  readonly notice?: NoticeState;
 };
 /** keptOther: the server also holds a different version. It stays untouched and is offered after this one ends. */
 export type FoundDraft = { draft: LocalDraftV2; keptOther: boolean };
@@ -158,7 +160,7 @@ export function createDrafts({ storage, sync, now = Date.now }: { storage: Draft
   function open(initial: LocalDraftV2) {
     const device = createDraftWriter(store, initial, now);
     if (!sync) return { ...device, commit: undefined };
-    const { gateway } = sync;
+    const { gateway } = sync, synced = sync;
 
     let session: { draftId: string; entryDate: string; sessionId: string } | undefined;
     let sessionChain: Promise<unknown> = Promise.resolve();
@@ -201,7 +203,8 @@ export function createDrafts({ storage, sync, now = Date.now }: { storage: Draft
     let firstChangeAt: number | undefined, lastSavedAt: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const needsSave = () => {
-      const d = device.current();
+      const d = device.current(), notice = synced.notice;
+      if (notice?.required && notice.confirmed !== notice.required) return false;
       return hasUnsyncedChanges(d) && d.clientChangeSeq > refusedSeq && (isWorthRestoring(d) || d.serverVersion > 0);
     };
     const cancelTimer = () => { clearTimeout(timer); timer = undefined; };
@@ -254,7 +257,7 @@ export function createDrafts({ storage, sync, now = Date.now }: { storage: Draft
             // Both versions are kept. This one stays on the device until it is saved as a diary.
             split(); stopped = true;
           } else if (code === 'expired') split(); // the user kept writing after 12 hours: a new draft, with a new date check
-          else if (code === 'invalid' || code === 'date_not_allowed') refusedSeq = seq; // wait for the next edit
+          else if (code === 'invalid' || code === 'date_not_allowed' || code === 'notice_required') refusedSeq = seq; // wait for the next edit
           // slot_conflict: another draft is there. Keep this one on the device, and try again in case that draft ends.
           else if (code !== 'unavailable' && code !== 'rate_limited' && code !== 'slot_conflict') stopped = true;
         }
