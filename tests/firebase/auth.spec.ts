@@ -5,6 +5,7 @@
 import { test, expect } from '@playwright/test';
 import { deleteApp as deleteAdminApp, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, inMemoryPersistence, initializeAuth, signInWithCustomToken } from 'firebase/auth';
 import { collection, connectFirestoreEmulator, getDocs, getFirestore, setLogLevel } from 'firebase/firestore';
@@ -26,7 +27,7 @@ test('Toss code -> mTLS -> custom token -> Firebase sign-in: each user reaches o
   try {
     const origin = 'https://miniapp.example.test';
     const handle = createAuthService({
-      auth: getAdminAuth(admin), exchangeOptions: { url: toss.url, ca: toss.ca.cert },
+      auth: getAdminAuth(admin), db: getAdminFirestore(admin), exchangeOptions: { url: toss.url, ca: toss.ca.cert },
       env: { TOSS_MTLS_CERT: toss.client.cert, TOSS_MTLS_PRIVATE_KEY: toss.client.key,
         AUTH_UID_PEPPER: 'mock-pepper-used-only-in-this-test-0123456789', AUTH_ALLOWED_ORIGINS: origin },
     });
