@@ -50,13 +50,19 @@ export const callApi = (url: string | URL | Request, init: RequestInit = {}) => 
 })) as Promise<Response>;
 
 /** one device: emulator custom token -> Firebase ID token -> Security Rules and the draft API */
-export async function device(uid: string, firestorePort?: number) {
+export async function device(uid: string, firestorePort?: number, { token = JSON.stringify({ uid }), handler = api }: {
+  /** A custom token from the real sign-in code (makeFirebaseSessionIssuer); then `uid` is only a label. */
+  token?: string;
+  handler?: (request: Request) => Promise<Response>;
+} = {}) {
   const c = client(firestorePort);
-  await signInWithCustomToken(c.auth, JSON.stringify({ uid }));
+  const { user } = await signInWithCustomToken(c.auth, token);
   const gateway = createDraftGateway({
-    baseUrl: 'https://api.example.test', request: callApi,
-    getIdToken: () => c.auth.currentUser!.getIdToken(), isCurrentUser: () => c.auth.currentUser?.uid === uid,
+    baseUrl: 'https://api.example.test',
+    request: (url, init = {}) => handler(new Request(String(url), { method: init.method, body: init.body,
+      headers: { ...(init.headers as Record<string, string>), Origin: ORIGIN } })),
+    getIdToken: () => c.auth.currentUser!.getIdToken(), isCurrentUser: () => c.auth.currentUser?.uid === user.uid,
   });
-  return { ...c, gateway, repo: new FirestoreDiaryRepository(c.db, c.auth) };
+  return { ...c, uid: user.uid, gateway, repo: new FirestoreDiaryRepository(c.db, c.auth) };
 }
 export const code = (p: Promise<unknown>) => p.then(() => 'resolved', e => (e as { code?: string }).code ?? String(e));

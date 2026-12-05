@@ -38,8 +38,8 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
   const now = () => Date.now() + clockOffset;
   const preferences = await repository.getPreferences();
   const startMonth = monthOf(serviceDate(new Date(now()), preferences.boundaryHour));
-  const loadRange = async (from: string, to: string): Promise<LoadedEntries> => {
-    const [entries, index] = await Promise.all([repository.listBetween(from, to), repository.listIndexBetween(from, to)]);
+  const loadRange = async (from: string, to: string, withCounts = true): Promise<LoadedEntries> => {
+    const [entries, index] = await Promise.all([repository.listBetween(from, to), withCounts ? repository.listIndexBetween(from, to) : []]);
     return { entries, counts: countsOf(index) };
   };
   const joinMonth = monthOf(earliestEntryDate ?? SERVICE_START);
@@ -63,9 +63,9 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
     },
     loadRange,
     loadDays: month => repository.listIndexBetween(month + '-01', month + '-31'),
-    async loadArchivePage(cursor, limit) {
+    async loadArchivePage(cursor, limit, known) {
       const page = await repository.listArchivePage({ limit, cursor });
-      const index = await repository.listIndexFor(page.items.map(item => item.id));
+      const index = await repository.listIndexFor(page.items.map(item => item.id).filter(id => !known.has(id)));
       return { entries: page.items, counts: countsOf(index), nextCursor: page.nextCursor };
     },
     async loadAll() {

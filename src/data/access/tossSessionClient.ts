@@ -19,7 +19,8 @@ export function createTossSessionClient({ createAuthCode, serverUrl, request = f
     if (typeof code !== 'string' || !code.trim()) throw Error('Toss authentication code was not issued.');
     const response = await request(serverUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Not application/json: Cloud Functions would parse that itself and log the start of a broken body.
+      headers: { 'Content-Type': 'application/vnd.dajeongrok+json' },
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',

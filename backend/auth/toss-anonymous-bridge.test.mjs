@@ -4,7 +4,7 @@ import { makeTossAnonymousBridge } from './toss-anonymous-bridge.mjs';
 
 const origin = 'https://miniapp.example.test';
 const request = (body, from = origin) => new Request('https://auth.example.test/v1/auth/toss-anonymous/exchange', {
-  method: 'POST', headers: { Origin: from, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  method: 'POST', headers: { Origin: from, 'Content-Type': 'application/vnd.dajeongrok+json' }, body: JSON.stringify(body),
 });
 test('verified Toss exchange is required before session issuance and subject never leaks', async () => {
   const seenCodes = [], subjects = [];
@@ -68,5 +68,15 @@ test('a rejected origin is never named in the CORS response', async () => {
     const response = await handle(new Request('https://auth.example/session', { method, headers: { Origin: 'https://evil.example' } }));
     assert.equal(response.status, 403);
     assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
+  }
+});
+
+test('plain application/json is refused: Cloud Functions would parse it first and log a broken body', async () => {
+  const handler = makeTossAnonymousBridge({ allowedOrigins: [origin], exchangeCodeWithToss: async () => assert.fail('no exchange'),
+    issueSession: async () => assert.fail('no session') });
+  for (const type of ['application/json', 'text/plain']) {
+    const response = await handler(new Request('https://auth.example.test/session', { method: 'POST',
+      headers: { Origin: origin, 'Content-Type': type }, body: '{"code":"x"}' }));
+    assert.deepEqual([response.status, await response.json()], [415, { error: 'json_required' }]);
   }
 });

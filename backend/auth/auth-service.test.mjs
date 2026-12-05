@@ -13,18 +13,24 @@ let toss, tokens;
 
 before(async () => { toss = await startMockToss({ now: () => clock.now }); });
 after(() => toss.close());
-beforeEach(() => { clock.now = Date.now(); tokens = []; toss.received.length = 0; toss.reply(null); });
+beforeEach(() => { clock.now = Date.now(); tokens = []; generations.clear(); toss.received.length = 0; toss.reply(null); });
 
 const auth = { createCustomToken: async uid => { tokens.push(uid); return `mock-custom-token-for-${uid}`; } };
+/** authGenerations/{base uid}, as firebase-admin Firestore would return it. */
+const generations = new Map();
+const db = { collection: name => ({ doc: id => ({ get: async () => {
+  if (generations.get(id) === 'down') throw Error('private database detail');
+  return { data: () => name === 'authGenerations' && generations.has(id) ? { generation: generations.get(id) } : undefined };
+} }) }) };
 const env = (change = {}) => ({
   TOSS_MTLS_CERT: toss.client.cert, TOSS_MTLS_PRIVATE_KEY: toss.client.key,
   AUTH_UID_PEPPER: PEPPER, AUTH_ALLOWED_ORIGINS: ORIGIN, ...change,
 });
 const service = (change, exchangeOptions) =>
-  createAuthService({ env: env(change), auth, exchangeOptions: { url: toss.url, ca: toss.ca.cert, ...exchangeOptions } });
+  createAuthService({ env: env(change), auth, db, exchangeOptions: { url: toss.url, ca: toss.ca.cert, ...exchangeOptions } });
 const signIn = async (handle, code) => {
   const response = await handle(new Request('https://auth.example.test/session', {
-    method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
+    method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/vnd.dajeongrok+json' }, body: JSON.stringify({ code }),
   }));
   return { status: response.status, retryAfter: response.headers.get('Retry-After'), body: await response.json() };
 };
@@ -147,10 +153,24 @@ test('only HTTP 200 + SUCCESS + anonKey signs in; every other Toss answer fails 
 
 test('if Firebase cannot create a token, the answer is a server failure, not a rejected user', async () => {
   const handle = createAuthService({
-    env: env(), exchangeOptions: { url: toss.url, ca: toss.ca.cert },
+    env: env(), db, exchangeOptions: { url: toss.url, ca: toss.ca.cert },
     auth: { createCustomToken: async () => { throw Error('private signing detail'); } },
   });
   assert.deepEqual(await signIn(handle, toss.issueCode('anon-A')), { status: 502, retryAfter: null, body: { error: 'session_unavailable' } });
+});
+
+test('after the account was closed, the same Toss user signs in as the next generation; no database, no sign-in', async () => {
+  assert.throws(() => createAuthService({ env: env(), auth }), /auth_config_db/);
+  const first = await signIn(service(), toss.issueCode('anon-A'));
+  const base = tokens.at(-1);
+  assert.equal(first.status, 200);
+  assert.match(base, /^u_[0-9a-f]{64}$/); // generation 0 keeps the original ID
+  generations.set(base, 2);
+  assert.equal((await signIn(service(), toss.issueCode('anon-A'))).status, 200);
+  assert.equal(tokens.at(-1), `${base}_g2`);
+  generations.set(base, 'down');
+  assert.deepEqual(await signIn(service(), toss.issueCode('anon-A')), { status: 502, retryAfter: null, body: { error: 'session_unavailable' } });
+  assert.equal(tokens.length, 2);
 });
 
 test('secrets, codes and user keys never reach responses or logs', async t => {

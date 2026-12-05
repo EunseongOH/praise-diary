@@ -10,18 +10,21 @@
  * is missing or fails, this throws and the app shows an error, never the sessionStorage demo.
  */
 import { User } from '@apps-in-toss/web-framework';
-import { initializeApp } from 'firebase/app';
-import { inMemoryPersistence, initializeAuth, signInWithCustomToken } from 'firebase/auth';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { inMemoryPersistence, initializeAuth, signInWithCustomToken, type Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { createTossSessionClient } from './access/tossSessionClient';
 import { connectBackend } from './connectBackend';
 import { readRealConfig } from './realConfig';
 import type { DiaryBackend } from './backend';
 
+let firebase: { app: FirebaseApp; auth: Auth } | undefined;
 export async function connectRealBackend(onAccountChanged: () => void): Promise<DiaryBackend> {
   const { apiKey, projectId, appId, authExchangeUrl, apiBaseUrl } = readRealConfig(import.meta.env);
-  const app = initializeApp({ apiKey, projectId, appId, authDomain: `${projectId}.firebaseapp.com` });
-  const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+  // Once per page: "try again" and starting again after a withdrawal sign in again on the same instance.
+  firebase ??= (app => ({ app, auth: initializeAuth(app, { persistence: inMemoryPersistence }) }))(
+    initializeApp({ apiKey, projectId, appId, authDomain: `${projectId}.firebaseapp.com` }));
+  const { app, auth } = firebase;
   const session = await createTossSessionClient({
     serverUrl: authExchangeUrl,
     // A Toss app that never answers must not leave the app loading forever.

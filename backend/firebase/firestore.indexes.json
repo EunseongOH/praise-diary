@@ -35,10 +35,6 @@
       { "order": "DESCENDING", "queryScope": "COLLECTION" },
       { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
     ] },
-    { "collectionGroup": "reflections", "fieldPath": "purgeAt", "indexes": [
-      { "order": "ASCENDING", "queryScope": "COLLECTION" },
-      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
-    ] },
     { "collectionGroup": "withdrawalEvents", "fieldPath": "reasonDetail", "indexes": [] }
   ]
 }

@@ -5,6 +5,8 @@
 import { test, expect } from '@playwright/test';
 import { signInAnonymously, signInWithCustomToken } from 'firebase/auth';
 import { WITHDRAW_REASON_VERSION, makeDraftApi, makeRateLimit, sweepExpired } from '../../backend/drafts/draft-api.mjs';
+import { makeFirebaseSessionIssuer } from '../../backend/auth/auth-service.mjs';
+import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { createDraftGateway } from '../../src/data/access/draftGateway';
 import type { DraftSlot, DraftSyncGateway } from '../../src/data/access/contract';
 import { ORIGIN, PROJECT, adminAuth, adminDb, api, callApi, client, clock, closeClients, code, device, host, kst, port } from './support';
@@ -336,37 +338,122 @@ test('an account that was never joined, or lost its join time, gets no guessed d
   expect(await edit.commit('고친 예전 일기', 1, 0)).toMatchObject({ entryId: 'one', revision: 2, entryDate: TODAY });
 });
 
-test('WD-12/14: after closing the account nothing joins by itself; starting again needs a new sign-in, starts empty and old tokens stay out', async () => {
-  const { gateway, auth } = await device('A');
-  const draft = await copy(gateway, 'd1');
-  await draft.put('예전 계정의 글', 1, 0);
-  const signedIn = Number((await auth.currentUser!.getIdTokenResult()).claims.auth_time) * 1000;
-  clock.now = kst('2027-05-20T12:00:00');
-  const close = (withdrawnAt: number) => account().update({ status: 'withdrawn', withdrawnAt: new Date(withdrawnAt) });
+/** A real server accepts a signed ID token until it expires (up to an hour), even after its user was deleted. The emulator
+ * refuses it at once, so this reads the token like the real server does within that hour. Tests only. */
+const tokenWithinItsHour = async (token: string) => {
+  const claims = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
+  return { ...claims, uid: claims.sub };
+};
+const lateApi = makeDraftApi({ db: adminDb, verifyIdToken: tokenWithinItsHour, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid),
+  allowedOrigins: [ORIGIN], now: () => clock.now, requestsPerMinute: Infinity });
+const issue = makeFirebaseSessionIssuer({ auth: adminAuth, db: adminDb, secretPepper: 'mock-pepper-used-only-in-this-test-0123456789' });
+/** The real sign-in after the Toss exchange: the same Toss user, whatever generation the server holds now. */
+/** Every user's documents that contain this text. */
+const anywhere = async (text: string) => {
+  const found: string[] = [];
+  for (const one of await adminDb.collection('users').listDocuments()) found.push(...await containing(text, one.id));
+  return found;
+};
+const tossSignIn = async (subject = 'anon-A') => device('', undefined, { token: (await issue({ subject })).token, handler: lateApi });
 
-  await close(signedIn); // this device signed in before the account was closed
-  await user().collection('drafts').doc(NEW).delete();
-  await user().collection('writingSessions').doc('d1').delete();
-  expect(await codes(gateway.getAccount(), draft.put('늦은 글', 2, 1), gateway.rejoin())).toEqual(['withdrawn', 'epoch_changed', 'epoch_changed']);
-  expect(await joinedAt()).toBe(JOINED);
+test('AUTH-GEN, WD-12/14: a closed account starts again under a new user ID; tokens from before reach nothing new, also within their hour', async () => {
+  const old = await tossSignIn(), tablet = await tossSignIn();
+  const base = old.uid;
+  expect(tablet.uid).toBe(base); // generation 0 is the original ID: nothing changes for existing users
+  await old.gateway.getAccount();
+  const draft = await copy(old.gateway, 'd1');
+  await draft.commit('탈퇴 전 가상 칭찬', 1, 0);
+  await old.gateway.withdraw(EPOCHS);
+  expect((await adminDb.collection('authGenerations').doc(base).get()).data()).toEqual({ generation: 1 });
+  expect((await adminDb.collection('users').doc(base).listCollections()).length).toBe(0);
 
-  await close(signedIn - 1_000); // signed in after the account was closed
-  expect(await code(gateway.getAccount())).toBe('withdrawn'); // never joined without asking
-  await user().collection('entries').doc('left').set({ body: '아직 지우지 못한 글' }); // a deletion that stopped part way
-  await account().update({ dataDeleted: false });
-  expect(await gateway.rejoin()).toEqual({ ownerEpoch: 2, contentEpoch: 2 });
-  expect((await user().collection('entries').get()).size).toBe(0);
-  expect(await gateway.rejoin()).toEqual({ ownerEpoch: 2, contentEpoch: 2 }); // a retry
-  expect(await gateway.getAccount()).toMatchObject({ ownerEpoch: 2, contentEpoch: 2, earliestEntryDate: '2027-05-01' });
-  expect((await account().get()).data()).toMatchObject({ status: 'active', rejoinedAt: expect.anything(), withdrawnAt: expect.anything() });
-  expect((await account().get()).data()).not.toHaveProperty('retentionUntil');
-  expect(await joinedAt()).toBe(clock.now);
-  expect(await codes(draft.put('늦은 글', 2, 1), draft.commit('늦은 글', 2, 1), draft.begin())).toEqual(Array(3).fill('epoch_changed'));
+  // Another device still holding a token of the closed account (its refresh token is gone with the Firebase user).
+  const reads = async (who: typeof old, uid: string) => getDocs(collection(who.db, `users/${uid}/entries`)).then(r => r.size, e => e.code as string);
+  expect(await reads(tablet, base)).toBe(0); // its own old path is empty
+  expect(await codes(tablet.gateway.getAccount(), tablet.gateway.rejoin(), copy(tablet.gateway, 'd2'), tablet.gateway.withdraw(EPOCHS)))
+    .toEqual(['withdrawn', 'invalid', 'epoch_changed', 'resolved']);
 
-  // A device still holding a token from before the withdrawal never reaches the new account.
-  await close(signedIn + 1_000);
-  await account().update({ status: 'active' });
-  expect(await codes(gateway.getAccount(), copy(gateway, 'd9', { contentEpoch: 2 }))).toEqual(['epoch_changed', 'epoch_changed']);
+  // Coming back: the same Toss user signs in as the next generation, is asked first, and starts empty.
+  const back = await tossSignIn();
+  expect(back.uid).toBe(`${base}_g1`);
+  expect(await code(back.gateway.getAccount())).toBe('withdrawn'); // never joined without asking
+  expect(await back.gateway.rejoin()).toEqual({ ownerEpoch: 1, contentEpoch: 1 });
+  expect(await back.gateway.rejoin()).toEqual({ ownerEpoch: 1, contentEpoch: 1 }); // a retry
+  expect(await back.gateway.getAccount()).toMatchObject({ earliestEntryDate: '2026-12-01' });
+  const fresh = await copy(back.gateway, 'n1');
+  await fresh.commit('재가입 후 가상 칭찬', 1, 0);
+  expect(await reads(back, back.uid)).toBe(1);
+
+  // Tokens from before reach nothing of the new generation: neither the rules nor the API, neither reading nor writing.
+  expect(await reads(tablet, back.uid)).toBe('permission-denied');
+  expect(await code(setDoc(doc(tablet.db, `users/${back.uid}/preferences/current`), { ownerId: back.uid }))).toBe('permission-denied');
+  expect(await codes(tablet.gateway.getAccount(), copy(tablet.gateway, 'd3'), tablet.gateway.deleteEntry('n1', { expectedRevision: 1, ...EPOCHS })))
+    .toEqual(['withdrawn', 'epoch_changed', 'epoch_changed']);
+  expect(await stored('entries/n1', back.uid)).toMatchObject({ body: '재가입 후 가상 칭찬' });
+  expect(await anywhere('탈퇴 전 가상 칭찬')).toEqual([]);
+
+  // A second withdrawal and return: generation 2, again empty.
+  await back.gateway.withdraw(EPOCHS);
+  expect((await tossSignIn()).uid).toBe(`${base}_g2`);
+  expect(await anywhere('재가입 후 가상 칭찬')).toEqual([]);
+  // Another Toss user is never affected.
+  expect((await tossSignIn('anon-B')).uid).not.toMatch(/_g/);
+});
+
+test('AUTH-GEN: a sign-in at the same moment as the withdrawal, a server failure part way, and a lost answer all end in one closed account', async () => {
+  // Sign-in and withdrawal at once: the sign-in gets either the closed ID (then only "start again" is offered, and
+  // refused) or the next one. The next sign-in always gets the next one.
+  const phone = await tossSignIn(), base = phone.uid;
+  await phone.gateway.getAccount();
+  await saveNew(phone.gateway, 'one', TODAY, '동시에 지워질 가상 칭찬');
+  const [, racer] = await Promise.all([phone.gateway.withdraw(EPOCHS), tossSignIn()]);
+  if (racer.uid === base) expect(await codes(racer.gateway.getAccount(), racer.gateway.rejoin())).toEqual(['withdrawn', 'invalid']);
+  else expect(racer.uid).toBe(`${base}_g1`);
+  expect((await tossSignIn()).uid).toBe(`${base}_g1`);
+  expect(await anywhere('동시에 지워질 가상 칭찬')).toEqual([]);
+
+  // The Firebase user is deleted, then the server fails before recording it: the answer is a failure, a retry finishes.
+  const next = await tossSignIn(), uid = next.uid;
+  await next.gateway.rejoin();
+  await saveNew(next.gateway, 'two', TODAY, '실패 중에 지울 가상 칭찬');
+  let failOnce = true;
+  const failing = makeDraftApi({ db: adminDb, verifyIdToken: tokenWithinItsHour, allowedOrigins: [ORIGIN], now: () => clock.now,
+    deleteAuthUser: async (id: string) => { await adminAuth.deleteUser(id); if (failOnce) { failOnce = false; throw Error('private failure'); } } });
+  const broken = await device('', undefined, { token: (await issue({ subject: 'anon-A' })).token, handler: failing });
+  expect(await code(broken.gateway.withdraw(EPOCHS))).toBe('unavailable');
+  expect((await adminDb.collection('userLifecycle').doc(uid).get()).data()).toMatchObject({ status: 'withdrawn', dataDeleted: false });
+  expect(await anywhere('실패 중에 지울 가상 칭찬')).toEqual([]); // the data went first
+  expect(await code(adminAuth.getUser(uid))).toBe('auth/user-not-found');
+  // The answer of the retry is lost as well: the work is done all the same, and a third try changes nothing.
+  await broken.gateway.withdraw(EPOCHS).catch(() => {});
+  expect((await adminDb.collection('userLifecycle').doc(uid).get()).data()).toMatchObject({ dataDeleted: true });
+  await broken.gateway.withdraw(EPOCHS);
+  expect((await adminDb.collection('withdrawalEvents').get()).size).toBe(2);
+  expect((await adminDb.collection('authGenerations').doc(base).get()).data()).toEqual({ generation: 2 });
+});
+
+test('AUTH-GEN: after the retention, a returning user is simply new; a generation that is still in use is never forgotten', async () => {
+  const sweep = () => sweepExpired({ db: adminDb, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), now: () => clock.now });
+  const first = await tossSignIn(), base = first.uid;
+  await first.gateway.getAccount();
+  await first.gateway.withdraw(EPOCHS);
+  // A token of the closed account wrote a setting in its last hour; and the user started again.
+  await adminDb.doc(`users/${base}/preferences/current`).set({ ownerId: base, reducedMotion: true });
+  const again = await tossSignIn();
+  await again.gateway.rejoin();
+  clock.now += 184 * 24 * HOUR;
+  expect(await sweep()).toMatchObject({ accounts: 1, events: 1 });
+  expect((await adminDb.collection('users').doc(base).listCollections()).length).toBe(0);
+  expect((await adminDb.collection('authGenerations').doc(base).get()).exists).toBe(true); // generation 1 is in use
+  expect((await tossSignIn()).uid).toBe(`${base}_g1`);
+
+  await again.gateway.withdraw(EPOCHS);
+  clock.now += 184 * 24 * HOUR;
+  expect(await sweep()).toMatchObject({ accounts: 1 });
+  expect((await adminDb.collection('authGenerations').doc(base).get()).exists).toBe(false);
+  const later = await tossSignIn();
+  expect(later.uid).toBe(base);
+  expect(await later.gateway.getAccount()).toMatchObject({ ownerEpoch: 1, contentEpoch: 1 }); // a new user, nothing kept
 });
 
 test('DATEWIN-19: every save checks the window again, not only the first check of the date', async () => {
@@ -406,7 +493,7 @@ test('DD-12: the server refuses forged dates, times, owners and other users\' se
 
   const token = await auth.currentUser!.getIdToken();
   const call = (body: object) => callApi('https://api.example.test/draft-sessions', { method: 'POST', body: JSON.stringify(body),
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/vnd.dajeongrok+json' } });
   const good = { draftId: 'z', mode: 'new', entryDate: TODAY, ...EPOCHS };
   for (const extra of [{ uid: 'B' }, { ownerId: 'B' }, { serverStartedAt: 0 }, { expiresAt: 9e15 }, { status: 'active' },
     { joinedAt: 0 }, { createdAt: '2020-01-01' }, { earliestEntryDate: '2020-01-01' }, { continuesDraftId: 'd1' },
@@ -676,7 +763,7 @@ test('limits: text length, request size, save frequency, broken emoji, and blank
 
   const token = await auth.currentUser!.getIdToken();
   const huge = await callApi('https://api.example.test/entries/commit', { method: 'POST', body: JSON.stringify({ body: 'a'.repeat(200_000) }),
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/vnd.dajeongrok+json' } });
   expect(huge.status).toBe(413);
 });
 
@@ -691,9 +778,14 @@ test('HTTP boundary: exact origins, no caching, and no text, path or provider de
       expect([response.status, response.headers.get('Access-Control-Allow-Origin')]).toEqual([403, null]);
     }
     const { auth } = await device('A'), token = await auth.currentUser!.getIdToken();
-    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Origin: ORIGIN };
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/vnd.dajeongrok+json', Origin: ORIGIN };
     for (const [path, status] of [['/', 404], ['/users/B', 404], ['/drafts/edit-', 422], ['/drafts/other', 422], ['/drafts/%E0%A4%A', 422]] as const) {
       expect((await callApi('https://api.example.test' + path, { headers })).status, path).toBe(status);
+    }
+    // Plain application/json is refused: Cloud Functions parses it before this code and logs the start of a broken body.
+    for (const type of ['application/json', 'text/plain']) {
+      const refused = await callApi('https://api.example.test/account/notice', { method: 'POST', headers: { ...headers, 'Content-Type': type }, body: '{}' });
+      expect(refused.status, type).toBe(415);
     }
     const broken = makeDraftApi({ allowedOrigins: [ORIGIN], deleteAuthUser: async () => {}, verifyIdToken: (t: string) => adminAuth.verifyIdToken(t),
       db: { collection: () => { throw Error('users/A/drafts 비밀 원문'); } } as never });
@@ -876,7 +968,7 @@ test('TRASH-04..07/10: the daily cleanup removes an expired diary and its reflec
   clock.now += HOUR;
   await b.gateway.deleteEntry('b1', { expectedRevision: 1, ...EPOCHS });
   const purgeAt = (await stored('trash/old'))!.purgeAt.toMillis();
-  expect((await stored('reflections/r1'))!.purgeAt.toMillis()).toBe(purgeAt); // expires with its diary, even by TTL
+  expect(await stored('reflections/r1')).not.toHaveProperty('purgeAt'); // untouched: removed with its diary by the cleanup
   // A trashed diary's reflection can be neither changed nor removed by the app.
   expect(await codes(a.repo.saveReflection({ id: 'r1', entryId: 'old', body: '고친 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'y' }, 1),
     a.repo.deleteReflection('old', 'r1'))).toEqual(['not_found', 'resolved']);
@@ -894,10 +986,43 @@ test('TRASH-04..07/10: the daily cleanup removes an expired diary and its reflec
   expect(await containing('오래된 가상 칭찬')).toEqual([]);
   expect(await stored('trash/b1', 'B')).toBeDefined(); // B's is an hour younger
   expect(await sweep()).toMatchObject({ trash: 0, reflections: 0 }); // repeat
-  // A run that stopped between a diary and its reflections: the next run finishes it.
-  await user().collection('reflections').doc('left').set({ entryId: 'gone', body: '남은 가상 마음', purgeAt: new Date(purgeAt) });
-  expect(await sweep()).toMatchObject({ reflections: 1 });
+  // A run that stopped part way leaves the diary in the trash with some of its reflections: the next run finishes it.
+  await user().collection('trash').doc('half').set({ entryDate: TODAY, body: '반쯤 지운 가상 칭찬', purgeAt: new Date(purgeAt), purging: true });
+  await user().collection('reflections').doc('left').set({ entryId: 'half', body: '남은 가상 마음' });
+  expect(await sweep()).toMatchObject({ trash: 1, reflections: 1 });
+  expect(await containing('남은 가상 마음')).toEqual([]);
   expect(await stored('trash/b1', 'B')).toBeDefined();
+});
+
+test('TRASH-05/07: a diary with 600 reflections is deleted, restored, purged and swept in batches; a purge in progress cannot be restored', async () => {
+  const { gateway } = await device('A');
+  const sweep = () => sweepExpired({ db: adminDb, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), now: () => clock.now });
+  const withNotes = async (id: string, count: number) => {
+    await saveNew(gateway, id, TODAY, '마음이 많은 가상 칭찬');
+    for (let from = 0; from < count; from += 400) {
+      const batch = adminDb.batch();
+      for (let i = from; i < Math.min(count, from + 400); i++) batch.set(user().collection('reflections').doc(`${id}-${i}`),
+        { ownerId: 'A', entryId: id, body: '가상 마음', reflectionDate: TODAY, createdAt: 'x', updatedAt: 'x', revision: 1 });
+      await batch.commit();
+    }
+    await user().collection('entryIndex').doc(id).update({ reflectionCount: count });
+  };
+  const notesOf = async (id: string) => (await user().collection('reflections').where('entryId', '==', id).count().get()).data().count;
+  await withNotes('big', 600);
+  await gateway.deleteEntry('big', { expectedRevision: 1, ...EPOCHS }); // more than one transaction could ever write
+  expect(await gateway.restoreEntry('big', EPOCHS)).toEqual({ revision: 3 });
+  expect((await stored('entryIndex/big'))!.reflectionCount).toBe(600);
+  await gateway.deleteEntry('big', { expectedRevision: 3, ...EPOCHS });
+  await withNotes('mine', 450);
+  await gateway.deleteEntry('mine', { expectedRevision: 1, ...EPOCHS });
+  await user().collection('trash').doc('mine').update({ purging: true }); // a purge that stopped part way
+  expect(await code(gateway.restoreEntry('mine', EPOCHS))).toBe('entry_missing');
+  expect((await gateway.listTrash()).map(item => item.entryId)).toEqual(['big']);
+  expect(await gateway.purgeTrashed('mine', EPOCHS)).toBe(true);
+  expect(await notesOf('mine')).toBe(0);
+  clock.now += 7 * 24 * HOUR;
+  expect(await sweep()).toMatchObject({ trash: 1, reflections: 600 });
+  expect([await notesOf('big'), (await user().collection('trash').get()).size]).toEqual([0, 0]);
 });
 
 test('WD-11: a withdrawal that stopped part way is finished by the cleanup, and withdrawal records go after their retention', async () => {
@@ -917,7 +1042,7 @@ test('WD-11: a withdrawal that stopped part way is finished by the cleanup, and 
   expect((await account('B').get()).exists).toBe(true); // active accounts have no retentionUntil
 });
 
-test('PRIV-01/04/05/07: saving needs the current privacy notice, confirmed on the server with its time; drafts are kept meanwhile', async () => {
+test('PRIV-01/04/05/07/08: no text reaches the server, as a draft or a diary, before the current privacy notice is confirmed there with its time', async () => {
   const noticed = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), deleteAuthUser: async () => {},
     noticeVersion: 'notice-test-1', allowedOrigins: [ORIGIN], now: () => clock.now, requestsPerMinute: Infinity });
   const c = client();
@@ -928,16 +1053,17 @@ test('PRIV-01/04/05/07: saving needs the current privacy notice, confirmed on th
       headers: { ...(init.headers as Record<string, string>), Origin: ORIGIN } })) });
   // Signed in with Toss is not the same as having seen the notice.
   expect((await gateway.getAccount()).notice).toEqual({ required: 'notice-test-1', confirmed: null });
-  const draft = await copy(gateway, 'd1');
-  await draft.put('안내 전에 쓴 가상 글', 1, 0);
-  expect(await code(draft.commit('안내 전에 쓴 가상 글', 2, 1))).toBe('notice_required');
-  expect((await gateway.getDraft(NEW)).draft!.body).toBe('안내 전에 쓴 가상 글');
+  const draft = await copy(gateway, 'd1'); // a session holds the date only, no text
+  expect(await codes(draft.put('안내 전에 쓴 가상 글', 1, 0), draft.commit('안내 전에 쓴 가상 글', 2, 0))).toEqual(['notice_required', 'notice_required']);
+  expect(await containing('안내 전에 쓴 가상 글')).toEqual([]);
   expect(await codes(gateway.confirmNotice({ version: 'notice-old', ...EPOCHS }), gateway.confirmNotice({ version: 'notice-test-1', ownerEpoch: 1, contentEpoch: 2 })))
     .toEqual(['notice_changed', 'epoch_changed']);
   await gateway.confirmNotice({ version: 'notice-test-1', ...EPOCHS });
   expect((await account().get()).data()!.notice).toEqual({ version: 'notice-test-1', confirmedAt: expect.anything() });
   expect((await account().get()).data()!.notice.confirmedAt.toMillis()).toBe(clock.now);
   expect((await gateway.getAccount()).notice).toEqual({ required: 'notice-test-1', confirmed: 'notice-test-1' });
+  await draft.put('안내 전에 쓴 가상 글', 1, 0);
+  expect((await gateway.getDraft(NEW)).draft!.body).toBe('안내 전에 쓴 가상 글');
   expect(await draft.commit('안내 전에 쓴 가상 글', 2, 1)).toMatchObject({ entryId: 'd1' });
   // The notice changes: confirmed again before the next save.
   const changed = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), deleteAuthUser: async () => {},

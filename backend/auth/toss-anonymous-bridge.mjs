@@ -41,7 +41,8 @@ export function makeTossAnonymousBridge({ exchangeCodeWithToss, issueSession, al
       } });
     }
     if (request.method !== 'POST') return response(405, { error: 'method_not_allowed' }, origin);
-    if (!(request.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/json')) {
+    // Not application/json, which Cloud Functions parses first and logs when broken (see draft-api.mjs readJson).
+    if (!(request.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/vnd.dajeongrok+json')) {
       return response(415, { error: 'json_required' }, origin);
     }
     const declaredSize = Number(request.headers.get('Content-Length'));

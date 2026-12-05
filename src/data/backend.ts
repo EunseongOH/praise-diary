@@ -37,11 +37,13 @@ export type DiaryBackend = {
   readonly notice: NoticeState;
   confirmNotice: () => Promise<void>;
   /** Diaries dated from..to, inclusive. */
-  loadRange: (from: string, to: string) => Promise<LoadedEntries>;
+  /** withCounts: false when the reflection counts are already known (the whole index was read). */
+  loadRange: (from: string, to: string, withCounts?: boolean) => Promise<LoadedEntries>;
   /** The calendar: which days of a month have diaries, without any text. */
   loadDays: (month: MonthId) => Promise<EntryIndex[]>;
   /** Newest first. nextCursor null = the last page. */
-  loadArchivePage: (cursor: string | null, limit: number) => Promise<LoadedEntries & { nextCursor: string | null }>;
+  /** `known`: diaries whose reflection count the app already has, so their index is not read again. */
+  loadArchivePage: (cursor: string | null, limit: number, known: ReadonlySet<string>) => Promise<LoadedEntries & { nextCursor: string | null }>;
   loadAll: () => Promise<LoadedEntries>;
   /** Every diary's id and date, without text: rediscovery draws from it. */
   listIndex: () => Promise<EntryIndex[]>;

@@ -34,9 +34,10 @@ function askToRejoin(account: WithdrawnAccount, load: () => Promise<DiaryBackend
     busy = true;
     account.rejoin().then(() => connect(load), () => { busy = false; root.render(screen(true)); });
   };
+  // After a failure the button signs in again first: a token from before the withdrawal can never start again.
   const screen = (failed = false) => <main className="app-shell"><div className="app-content app-content--no-tabs">
     <EmptyState title={COPY.rejoin.title} description={failed ? COPY.rejoin.failed : COPY.rejoin.body}
-      action={<Stack gap="controls"><Button onClick={start}>{COPY.rejoin.start}</Button>
+      action={<Stack gap="controls"><Button onClick={failed ? () => connect(load) : start}>{COPY.rejoin.start}</Button>
         <Button variant="secondary" onClick={closeApp}>{COPY.withdraw.close}</Button></Stack>}/>
   </div></main>;
   root.render(screen());

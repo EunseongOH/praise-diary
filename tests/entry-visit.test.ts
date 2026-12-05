@@ -54,9 +54,16 @@ test('the real build refuses missing, demo or non-HTTPS configuration', async ()
   const { readRealConfig } = await import('../src/data/realConfig.ts');
   const ok = { VITE_FIREBASE_API_KEY: 'public-web-key', VITE_FIREBASE_PROJECT_ID: 'dajeongrok-a5f49', VITE_FIREBASE_APP_ID: '1:2:web:3',
     VITE_AUTH_EXCHANGE_URL: 'https://asia-northeast3-x.cloudfunctions.net/tossAuth', VITE_DIARY_API_URL: 'https://asia-northeast3-x.cloudfunctions.net/diaryApi' };
-  assert.equal(readRealConfig(ok).projectId, 'dajeongrok-a5f49');
-  for (const broken of [{}, { ...ok, VITE_FIREBASE_API_KEY: ' ' }, { ...ok, VITE_FIREBASE_PROJECT_ID: 'demo-dajeongrok-local' },
-    { ...ok, VITE_AUTH_EXCHANGE_URL: 'http://127.0.0.1:4180' }, { ...ok, VITE_DIARY_API_URL: 'https://' }]) {
+  const live = { ...ok, VITE_LIVE_TEST: '1' }, legal = { VITE_TERMS_URL: 'https://example.test/terms', VITE_PRIVACY_URL: 'https://example.test/privacy' };
+  assert.deepEqual([readRealConfig(live).projectId, readRealConfig(live).liveTest], ['dajeongrok-a5f49', true]);
+  assert.equal(readRealConfig({ ...ok, ...legal }).liveTest, false);
+  // A build for real users without published terms, another project, or mixed with the emulator build: refused.
+  for (const broken of [ok, { ...ok, VITE_TERMS_URL: legal.VITE_TERMS_URL }, { ...live, VITE_FIREBASE_PROJECT_ID: 'other-project' },
+    { ...live, VITE_DRAFT_SYNC_EMULATOR: '1' }]) {
+    assert.throws(() => readRealConfig(broken), /backend_config/);
+  }
+  for (const broken of [{}, { ...live, VITE_FIREBASE_API_KEY: ' ' }, { ...live, VITE_FIREBASE_PROJECT_ID: 'demo-dajeongrok-local' },
+    { ...live, VITE_AUTH_EXCHANGE_URL: 'http://127.0.0.1:4180' }, { ...live, VITE_DIARY_API_URL: 'https://' }]) {
     assert.throws(() => readRealConfig(broken), /backend_config/);
   }
 });
