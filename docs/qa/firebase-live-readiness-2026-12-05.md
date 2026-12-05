@@ -200,3 +200,56 @@ B를 고른 이유:
   - 실제 토큰 만료와 탈퇴 후 차단, 정리 일정, 비용 측정
 - NOT_RUN
   - 화면 낭독기, 한국어 IME, 토스 뒤로가기, 실기기 WebView
+
+## 10. 실서버 반영 (2026-12-06, 사용자 승인 항목 2~8)
+모두 `dajeongrok-a5f49`에서 했다. 비밀값 원문은 열거나 출력하지 않았다.
+
+| 항목 | 결과 | 근거 |
+|---|---|---|
+| 1 Auth 시작(사용자) | PASS | 설정 200, `FIREBASE_AUTH`, 로그인 제공업체 없음, 사용자 0명 |
+| 2 API | PASS | 9개 켬(승인한 8개 + 서비스 계정을 만드는 데 필요한 `iam`). 배포 도구가 `firebaseextensions`, `storage`도 켜고 Pub/Sub·Eventarc 서비스 ID를 만들었다(비용 없음) |
+| 3 서비스 계정 | PASS | `dajeongrok-functions@` 1개. 역할은 `datastore.user`, `firebaseauth.admin`, 자기 자신의 Token Creator, 비밀 3개의 `secretAccessor`(배포가 부여)뿐 |
+| 4 비밀값(사용자) | PASS | 3개 모두 v1 ENABLED, 자동 복제. 접근 권한은 함수 계정만 |
+| 5 색인 | PASS | `trash.purgeAt` 컬렉션 그룹 색인. Rules 릴리스는 그대로(2026-12-04 ruleset) |
+| 6 함수 | PASS | 3개 ACTIVE, 서울, 최소 0 / 최대 5·10·1, 전용 계정. Scheduler 작업 1개(04:30 Asia/Seoul, OIDC=함수 계정, 재시도 0). `dailyCleanup`은 함수 계정만 호출 가능, 나머지 둘은 공개(앱 수준 인증) |
+| 6 IAM 변화 | 확인 | 배포 전후 프로젝트 IAM 비교: Google 관리 계정 3개만 추가됨(Artifact Registry·Firebase Extensions 서비스 에이전트, Google APIs 서비스 에이전트 `cloudservices`의 editor). 우리 함수 계정의 권한 확대 없음 |
+| 7 `.ait` | PASS(업로드) | 커밋 `ecc9b31`, sha256 `89806a41…3d95025`, deploymentId `01a24709-7b25-779e-9bea-7e16e93f16b4`, 비공개 링크만. PR #28의 deploymentId는 그대로 |
+| 8 실서버 검수 | 일부 | 아래 |
+
+### 실서버에서 확인한 것 (기기 없이)
+
+| 검사 | 결과 |
+|---|---|
+| diaryApi: 출처 없음 / 다른 출처 | 403 / 403 |
+| diaryApi: 토큰 없음 / 가짜 토큰 | 401 / 401(CORS 헤더는 허용 출처에만) |
+| diaryApi: 사전 요청 | 204, 정확한 출처만 |
+| tossAuth: 출처 없음 / GET / 신원 필드 추가 | 403 / 405 / 400 |
+| tossAuth: 가짜 1회용 코드 | **401 `verification_failed`**: 토스와 mTLS 연결이 되고 토스가 코드를 거절함(인증서·키 정상) |
+| dailyCleanup: 외부 호출 | 403 |
+| Scheduler 수동 실행 1회 | 200, 로그에는 개수만 |
+| 로그 | 앱 로그에 본문·코드·키 없음. 요청 로그(경로, 상태, IP)는 Google이 남긴다 |
+
+**발견하고 고친 결함 (P0, 개인정보)**
+- 증상: Cloud Functions 프레임워크는 `application/json` 본문을 우리 코드보다 먼저 해석한다. 깨진 JSON이면 본문 앞부분을 오류 로그에 남긴다. 네트워크에서 잘린 일기 저장 요청이면 일기 앞부분이 로그에 남을 수 있었다.
+- 수정(`859150b`)
+  - 앱은 요청 본문을 `application/vnd.dajeongrok+json`으로 보낸다. 서버 두 곳은 이 형식만 받는다(그 밖은 415).
+  - 이 형식은 프레임워크가 해석하지 않고 그대로 넘긴다.
+- 재배포 후 깨진 본문을 새 형식으로 보냈다. 우리 코드가 400 JSON으로 답했고 로그에는 남지 않았다.
+
+**빌드 개선(`ecc9b31`)**
+- `npm run bundle:ait:live-test`를 추가했다.
+  - 실제 서버 + `VITE_LIVE_TEST=1`
+  - 공개 웹 설정은 `.env.firebase.local`에서 읽고 출력하지 않는다.
+  - 커밋되지 않은 변경이 있으면 거부한다.
+- Windows 빌드의 `\` 파일 이름을 고쳤다. SDK가 `path.relative`로 이름을 만들기 때문이었다. 이제 Linux와 같은 이름이 된다.
+- 저장소가 공개라서 실제 설정이 든 번들은 CI 산출물로 만들지 않았다.
+- 업로드 전에 묶음 파일을 풀어서 확인했다.
+  - 서버 비밀·PEM·에뮬레이터 코드가 없음
+  - 일반 브라우저에서 열면 오류 화면만 보이고 외부 요청 0건
+
+### 남은 것
+- 토스 QR 실기기 검수: 사용자가 해야 한다. 체크리스트는 승인 요청서 §7.
+- 실제 기기 출처(`private-apps.tossmini.com`)가 맞는지는 첫 QR 접속의 요청 로그로 확인한다.
+- Artifact Registry 이미지 정리 정책이 없다. 배포마다 이미지가 쌓여 소액 과금이 늘 수 있다. 설정하려면 승인이 필요하다(`functions:artifacts:setpolicy`, 기본 1일 지난 이미지 삭제).
+- 권장: Firebase 웹 API 키에 사용 범위 제한(필요한 Firebase API만). 하지 않았다.
+- 예산 알림: 아직 확인하지 못했다.

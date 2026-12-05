@@ -36,6 +36,8 @@
 | 7 | 테스트용 `.ait` 빌드·업로드 | Claude(CI 빌드) | 커밋된 코드로 Linux CI에서 `VITE_BACKEND=firebase VITE_LIVE_TEST=1`과 공개 웹 설정, 함수 주소로 빌드 → 새 비공개 업로드 | 새 deploymentId. **PR #28의 deploymentId와 .ait는 그대로** |
 | 8 | 실서버 검수 | 사용자 + Claude | 토스 QR로 가상 계정 2개, 가상 일기만 | 테스트 계정의 가상 데이터 |
 
+**진행 상황(2026-12-06)**: 1~7 완료, 8은 기기 없이 할 수 있는 것만 완료. 자세한 결과는 `docs/qa/firebase-live-readiness-2026-12-05.md` §10.
+
 **하지 않는 것**: `firebase deploy` 전체 실행, Rules 변경, TTL 정책, 로그인 제공업체 켜기, 최소 인스턴스, 기존 Firestore DB·색인·Auth 사용자 삭제, 공개 출시, 검토 요청, main 병합.
 
 ## 2. IAM (최소 권한)
