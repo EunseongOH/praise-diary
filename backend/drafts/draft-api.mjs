@@ -634,7 +634,9 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
     return paths(user.uid);
   }
   async function readJson(request) {
-    if (!(request.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/json')) throw new ApiError(415, 'invalid');
+    // Our own type, never application/json: Cloud Functions parses that before this code runs and logs the start of a
+    // body it cannot read, which could be a diary. This one reaches us untouched (rawBody).
+    if (!(request.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/vnd.dajeongrok+json')) throw new ApiError(415, 'invalid');
     if (Number(request.headers.get('Content-Length')) > MAX_BODY_BYTES) throw new ApiError(413, 'invalid');
     const bytes = await request.arrayBuffer();
     if (bytes.byteLength > MAX_BODY_BYTES) throw new ApiError(413, 'invalid');

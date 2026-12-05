@@ -493,7 +493,7 @@ test('DD-12: the server refuses forged dates, times, owners and other users\' se
 
   const token = await auth.currentUser!.getIdToken();
   const call = (body: object) => callApi('https://api.example.test/draft-sessions', { method: 'POST', body: JSON.stringify(body),
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/vnd.dajeongrok+json' } });
   const good = { draftId: 'z', mode: 'new', entryDate: TODAY, ...EPOCHS };
   for (const extra of [{ uid: 'B' }, { ownerId: 'B' }, { serverStartedAt: 0 }, { expiresAt: 9e15 }, { status: 'active' },
     { joinedAt: 0 }, { createdAt: '2020-01-01' }, { earliestEntryDate: '2020-01-01' }, { continuesDraftId: 'd1' },
@@ -763,7 +763,7 @@ test('limits: text length, request size, save frequency, broken emoji, and blank
 
   const token = await auth.currentUser!.getIdToken();
   const huge = await callApi('https://api.example.test/entries/commit', { method: 'POST', body: JSON.stringify({ body: 'a'.repeat(200_000) }),
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/vnd.dajeongrok+json' } });
   expect(huge.status).toBe(413);
 });
 
@@ -778,9 +778,14 @@ test('HTTP boundary: exact origins, no caching, and no text, path or provider de
       expect([response.status, response.headers.get('Access-Control-Allow-Origin')]).toEqual([403, null]);
     }
     const { auth } = await device('A'), token = await auth.currentUser!.getIdToken();
-    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Origin: ORIGIN };
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/vnd.dajeongrok+json', Origin: ORIGIN };
     for (const [path, status] of [['/', 404], ['/users/B', 404], ['/drafts/edit-', 422], ['/drafts/other', 422], ['/drafts/%E0%A4%A', 422]] as const) {
       expect((await callApi('https://api.example.test' + path, { headers })).status, path).toBe(status);
+    }
+    // Plain application/json is refused: Cloud Functions parses it before this code and logs the start of a broken body.
+    for (const type of ['application/json', 'text/plain']) {
+      const refused = await callApi('https://api.example.test/account/notice', { method: 'POST', headers: { ...headers, 'Content-Type': type }, body: '{}' });
+      expect(refused.status, type).toBe(415);
     }
     const broken = makeDraftApi({ allowedOrigins: [ORIGIN], deleteAuthUser: async () => {}, verifyIdToken: (t: string) => adminAuth.verifyIdToken(t),
       db: { collection: () => { throw Error('users/A/drafts 비밀 원문'); } } as never });

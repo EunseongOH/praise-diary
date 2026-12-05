@@ -30,7 +30,7 @@ const service = (change, exchangeOptions) =>
   createAuthService({ env: env(change), auth, db, exchangeOptions: { url: toss.url, ca: toss.ca.cert, ...exchangeOptions } });
 const signIn = async (handle, code) => {
   const response = await handle(new Request('https://auth.example.test/session', {
-    method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
+    method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/vnd.dajeongrok+json' }, body: JSON.stringify({ code }),
   }));
   return { status: response.status, retryAfter: response.headers.get('Retry-After'), body: await response.json() };
 };

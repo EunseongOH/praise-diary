@@ -29,7 +29,7 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
       const json = body && JSON.stringify(body);
       response = await request(baseUrl.replace(/\/$/, '') + path, {
         method,
-        headers: { Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/vnd.dajeongrok+json' } : {}) },
         body: json,
         // Lets a last save continue while the page is closing. It is never guaranteed.
         keepalive: json !== undefined && new TextEncoder().encode(json).length < KEEPALIVE_LIMIT_BYTES,
