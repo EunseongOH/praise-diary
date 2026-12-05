@@ -11,8 +11,10 @@ type HomeProps = {
   month: MonthId; months: MonthId[]; mode: HomeMode; today: string; window: EntryWindow;
   /** Only in the calendar, and only a date of the month on screen. Both write buttons use it. Without it, they use today. */
   selectedDay?: string; onSelectDay: (day: string | null) => void;
-  /** entries: every record, for the calendar. artwork: only what this month's artwork is made of. */
-  theme?: MonthTheme; entries: DiaryEntry[]; artwork: DiaryEntry[]; reducedMotion: boolean;
+  /** recordedDays: every date of this month with a diary, for the calendar. artwork: only what this month's artwork is made of. */
+  theme?: MonthTheme; recordedDays: ReadonlySet<string>; artwork: DiaryEntry[]; reducedMotion: boolean;
+  /** Real server only: this month is still being read, or could not be read. Never shown as an empty month. */
+  status?: 'loading' | 'failed'; onRetry?: () => void;
   onMonth: (month: MonthId) => void; onMode: (mode: HomeMode) => void;
   onWrite: () => void; onSettings: () => void; onDay: (day: string) => void;
   onMonthEntries: () => void; onAllEntries: () => void; onArt: () => void;
@@ -25,7 +27,7 @@ export function HomeShell(p: HomeProps) {
   const current = p.month === monthOf(p.today);
   // A month opens on its first day in Korea, even if the user's diary day is still in the month before.
   const future = p.month > monthOf(p.window.latest);
-  const days = new Set(p.entries.map(e => e.entryDate)), artworkDays = new Set(p.artwork.map(e => e.entryDate)).size;
+  const days = p.recordedDays, artworkDays = new Set(p.artwork.map(e => e.entryDate)).size;
   const monthIndex = p.months.indexOf(p.month);
   const writeLabel = p.firstVisitHint ? '첫 칭찬 남기기' : p.selectedDay ? `${shortDay(p.selectedDay)}의 칭찬 남기기`
     : !current ? COPY.home.newEntry : days.has(p.today) ? '칭찬 하나 더 남기기' : '칭찬 하나 남기기';
@@ -52,6 +54,9 @@ export function HomeShell(p: HomeProps) {
       <h1 className="section-title">{p.theme ? '아직 열리지 않은 작품이에요' : '아직 정해지지 않은 작품이에요'}</h1>
       <p className="description">{p.theme ? '이달이 찾아오면 작품을 만나볼 수 있어요.' : '이달의 그래픽은 아직 준비 중이에요.'}</p>
       {!p.theme && <TextAction onClick={p.onIdea}>이런 그래픽은 어때요? 의견 남기기</TextAction>}
+    </div> : p.status ? <div className="home-loading" role={p.status === 'failed' ? 'alert' : 'status'}>
+      <p className="description">{p.status === 'failed' ? COPY.loading.failed : COPY.loading.busy}</p>
+      {p.status === 'failed' && <TextAction onClick={() => p.onRetry?.()}>{COPY.loading.retry}</TextAction>}
     </div> : p.mode === 'art' ? <>
       {p.theme && <h1 className="home-artwork-title">{p.theme.title}</h1>}
       <div className="home-artwork-stage">

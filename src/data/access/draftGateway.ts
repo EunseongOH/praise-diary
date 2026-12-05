@@ -68,5 +68,10 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
       return { ownerEpoch, contentEpoch };
     },
     withdraw: async body => { await send('POST', path('account', 'withdraw'), body); },
+    rejoin: async () => {
+      const { ownerEpoch, contentEpoch } = await send<AccountEpochs>('POST', path('account', 'rejoin'), {});
+      return { ownerEpoch, contentEpoch };
+    },
+    confirmNotice: async body => { await send('POST', path('account', 'notice'), body); },
   };
 }

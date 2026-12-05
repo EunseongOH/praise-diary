@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
-import { DraftSyncError, type CommitReceipt, type ReflectionRecord } from '../data/access/contract';
-import type { DiaryBackend } from '../data/backend';
+import { DraftSyncError, type CommitReceipt, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
+import type { DiaryBackend, LoadedEntries } from '../data/backend';
 import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } from '../data/draftRecovery';
 import { createDrafts, type DraftSession, type FoundDraft } from '../data/draftSync';
 import { createDeviceStorage } from '../data/draftStorage';
@@ -21,18 +21,19 @@ import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHin
 import { ArchiveScreen, type ArchiveSnapshot } from './ArchiveScreen';
 import { WriterLayout } from './WriterLayout';
 import { TrashScreen } from './TrashScreen';
+import { WithdrawScreen } from './WithdrawScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
 import { COPY, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
 import { SNOWFLAKE_ARTWORK, SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { findPrompt, pickPrompts, type Prompt, type PromptDay } from '../data/prompts';
-import { initialState, loadState, saveState, reconcileRediscoveryUnlock, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
+import { initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
-type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'information';
+type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'information';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
@@ -46,6 +47,22 @@ const revisionOf = (entry: DiaryEntry) => entry.revision ?? 1;
 const contentOf = (entry: DiaryEntry) => ({ entryDate: entry.entryDate, title: entry.title ?? '', body: entry.body, referencePrompt: entry.referencePrompt });
 /** stale: the saved diary changed after this edit draft was started, so it must not be continued over it. */
 type DraftToRestore = FoundDraft & { edit?: DiaryEntry; stale: boolean };
+/** Diaries on the real server are read per screen. A key names what was read: month:2026-12, day:2026-12-10, days:2026-12
+ * (the calendar, no text), page (all diaries, newest first, a page at a time), all. */
+type LoadState = 'loading' | 'failed' | 'done';
+const ARCHIVE_SERVER_PAGE = 30;
+const newestFirst = (a: DiaryEntry, b: DiaryEntry) => b.entryDate.localeCompare(a.entryDate) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+const LEGAL_LINKS = [
+  { label: COPY.notice.terms, url: import.meta.env.VITE_TERMS_URL as string | undefined },
+  { label: COPY.notice.privacy, url: import.meta.env.VITE_PRIVACY_URL as string | undefined },
+];
+/** Only real, configured addresses. Without them the page says they are not ready, never a made-up link. */
+function LegalLinks() {
+  const ready = LEGAL_LINKS.filter(link => link.url?.startsWith('https://'));
+  return ready.length === LEGAL_LINKS.length
+    ? <div className="legal-links">{ready.map(link => <a key={link.label} className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>)}</div>
+    : <p className="small-caption">{COPY.notice.notReady}</p>;
+}
 function restoreCopy({ draft, edit, stale }: DraftToRestore) {
   const copy = stale ? COPY.draft.stale : edit ? COPY.draft.edit : COPY.draft.new;
   return { ...copy, description: copy.description(formatDraftExpiry(draftExpiresAt(draft))) };
@@ -56,10 +73,83 @@ function restoreCopy({ draft, edit, stale }: DraftToRestore) {
  */
 export default function App({ backend }: { backend?: DiaryBackend }) {
   const [state, setState] = useState<PrototypeState>(() => backend
-    ? reconcileRediscoveryUnlock({ ...initialState(), entries: backend.entries, reflections: backend.reflections,
+    ? { ...initialState(), entries: backend.entries, reflections: [],
       boundaryHour: backend.preferences.boundaryHour, reducedMotion: backend.preferences.reducedMotion,
-      letterDrawUnlockedAt: backend.preferences.rediscoverUnlockedAt, postGoalCopyCounter: backend.preferences.postGoalCopyCounter })
+      // Ten diaries saved before the unlock was recorded: recorded now (below). It is permanent.
+      letterDrawUnlockedAt: backend.preferences.rediscoverUnlockedAt ?? (backend.entryTotal >= 10 ? new Date(backend.now()).toISOString() : null),
+      postGoalCopyCounter: backend.preferences.postGoalCopyCounter }
     : loadState());
+  // ---- Real server: what has been read so far. The demo keeps every diary in memory, so everything is loaded there. ----
+  const [entryTotal, setEntryTotal] = useState(() => backend?.entryTotal ?? 0);
+  const total = backend ? entryTotal : state.entries.length;
+  const [counts, setCounts] = useState(() => new Map(backend?.counts));
+  const [loads, setLoads] = useState<Record<string, LoadState>>(() => backend ? { [`month:${backend.startMonth}`]: 'done' } : {});
+  const [calendarDays, setCalendarDays] = useState<Record<string, string[]>>({});
+  const [archiveCursor, setArchiveCursor] = useState<{ cursor: string | null; floor: DiaryEntry | null; done: boolean }>({ cursor: null, floor: null, done: false });
+  /** Raised by every change made here. An answer that was asked for before it may be out of date and is read again. */
+  const changes = useRef(0);
+  const inflight = useRef(new Set<string>());
+  const loadsRef = useRef(loads);
+  loadsRef.current = loads;
+  const loaded = (key: string) => !backend || loads.all === 'done' || loads[key] === 'done'
+    || (key.startsWith('day:') && loads[`month:${key.slice(4, 11)}`] === 'done');
+  const forget = (prefix: string) => setLoads(current => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(prefix))));
+  /** Replaces what was read before for the same diaries (scope), and adds their reflection counts. */
+  const merge = ({ entries, counts: found }: LoadedEntries, scope: (entry: DiaryEntry) => boolean) => {
+    const ids = new Set(entries.map(entry => entry.id));
+    setState(current => ({ ...current, entries: [...current.entries.filter(entry => !scope(entry) && !ids.has(entry.id)), ...entries] }));
+    setCounts(current => new Map([...current, ...found]));
+  };
+  const scopeOf = (key: string) => (entry: DiaryEntry) => key === 'all' || entry.entryDate.startsWith(key.slice(key.indexOf(':') + 1));
+  /** Reads one key once. Resolves with the diaries, or null if it failed or became out of date. */
+  const fetchKey = async (key: string): Promise<DiaryEntry[] | null> => {
+    if (!backend) return null;
+    const started = changes.current;
+    inflight.current.add(key);
+    setLoads(current => ({ ...current, [key]: 'loading' }));
+    try {
+      if (key.startsWith('days:')) {
+        const index = await backend.loadDays(key.slice(5) as MonthId);
+        if (started !== changes.current) return null;
+        setCalendarDays(current => ({ ...current, [key]: [...new Set(index.map(item => item.entryDate))] }));
+        setCounts(current => new Map([...current, ...index.map(item => [item.id, item.reflectionCount] as const)]));
+        setLoads(current => ({ ...current, [key]: 'done' }));
+        return [];
+      }
+      const value = key === 'all' ? await backend.loadAll()
+        : key.startsWith('month:') ? await backend.loadRange(key.slice(6) + '-01', key.slice(6) + '-31')
+        : await backend.loadRange(key.slice(4), key.slice(4));
+      if (started !== changes.current) return null;
+      merge(value, scopeOf(key));
+      setLoads(current => ({ ...current, [key]: 'done' }));
+      return value.entries;
+    } catch {
+      setLoads(current => ({ ...current, [key]: 'failed' }));
+      return null;
+    } finally {
+      inflight.current.delete(key);
+      // Out of date: forgotten, so the screen that needs it reads it again.
+      if (started !== changes.current) setLoads(current => { const { [key]: _old, ...rest } = current; return rest; });
+    }
+  };
+  const need = (key: string) => {
+    if (backend && !loaded(key) && !inflight.current.has(key) && loadsRef.current[key] !== 'failed') void fetchKey(key);
+  };
+  /** After a change made here: the calendar's text-free days are read again when shown. */
+  const changed = () => { changes.current++; setCalendarDays({}); forget('days:'); };
+  const loadArchivePage = async () => {
+    if (!backend || archiveCursor.done || loads.all === 'done' || inflight.current.has('page')) return;
+    const started = changes.current;
+    inflight.current.add('page');
+    setLoads(current => ({ ...current, page: 'loading' }));
+    try {
+      const page = await backend.loadArchivePage(archiveCursor.cursor, ARCHIVE_SERVER_PAGE);
+      if (started !== changes.current) { setLoads(current => { const { page: _old, ...rest } = current; return rest; }); return; }
+      merge(page, () => false);
+      setArchiveCursor({ cursor: page.nextCursor, floor: page.entries.at(-1) ?? null, done: page.nextCursor === null });
+      setLoads(current => ({ ...current, page: 'done' }));
+    } catch { setLoads(current => ({ ...current, page: 'failed' })); } finally { inflight.current.delete('page'); }
+  };
   // With a backend, dates follow the server's clock: a wrong device clock must not quietly choose another valid date.
   const readClock = () => backend ? new Date(backend.now()) : currentPreviewTime();
   const [nowForPreview, setNowForPreview] = useState(readClock);
@@ -68,12 +158,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const entryEnabled = Boolean(backend) || sandboxEntryEnabled;
   const [entryScenario, setEntryScenario] = useState<EntryScenario | null>(() => {
     const month = monthOf(todayAndYesterday(readClock(), state.boundaryHour).today);
-    const hasEntries = state.entries.length > 0;
+    const hasEntries = total > 0;
     return reviewEntryScenario(window.location.search, hasEntries, month)
       ?? (backend ? accountVisitScenario(backend.visit, hasEntries)
         : sandboxEntryEnabled ? readDeviceVisitScenario(visitStore, month, hasEntries) : null);
   });
-  const [homeHintVisible, setHomeHintVisible] = useState(() => entryEnabled && state.entries.length === 0
+  const [homeHintVisible, setHomeHintVisible] = useState(() => entryEnabled && total === 0
     && !(backend ? backend.visit.homeHint : hasSeenHomeHint(visitStore)));
   const dismissHomeHint = () => {
     // Best effort: if it is not saved, the hint may show once more. It never blocks writing.
@@ -97,7 +187,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [toast, setToast] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteAllStage, setDeleteAllStage] = useState<0 | 1 | 2 | 3>(0);
-  const [withdrawStage, setWithdrawStage] = useState<0 | 1 | 2>(0);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [withdrawn, setWithdrawn] = useState(false);
   const [deletePhrase, setDeletePhrase] = useState('');
   const [drawnId, setDrawnId] = useState<string | null>(null);
@@ -244,6 +334,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (entryScenario) { setEntryScenario(null); return; }
     if (confirmDelete) { setConfirmDelete(null); return; }
     if (deleteAllStage !== 0) { setDeleteAllStage(0); return; }
+    if (noticeOpen) { setNoticeOpen(false); return; }
     if (dateOpen) { setDateOpen(false); return; }
     if (leaveWriting) { setLeaveWriting(false); return; }
     if (draftToRestore) { setDraftToRestore(null); return; }
@@ -289,7 +380,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const found = await drafts.find(edit);
     if (!found) return null;
     // Nothing changed, or the diary was already saved but its draft could not be removed.
-    const finished = edit ? sameContent(found.draft, contentOf(edit)) : state.entries.some(e => e.id === found.draft.draftId);
+    const finished = edit ? sameContent(found.draft, contentOf(edit))
+      : state.entries.some(e => e.id === found.draft.draftId) || Boolean(backend && await backend.getEntry(found.draft.draftId).catch(() => null));
     if (!finished) return found;
     await drafts.discard(found.draft).catch(() => {});
     return null;
@@ -355,6 +447,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!writerBody.trim() || savingRef.current) return;
     const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
+    // The privacy notice comes before the first save on the server. The text on screen stays as it is.
+    if (backend?.notice.required && backend.notice.confirmed !== backend.notice.required) { setNoticeOpen(true); return; }
     let receipt: CommitReceipt | undefined;
     if (writer?.commit) {
       // Locked until the answer arrives: nothing typed or tapped now could be lost or cancel the save.
@@ -370,9 +464,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // With a backend, only the server decides this. The demo copies its rule.
     const closed = receipt ? receipt.artworkClosed
       : isMonthClosed(writerDate, serviceDate(now, state.boundaryHour)) || monthOf(writerDate) < (state.artworkClosedBefore ?? '');
+    if (receipt) changed();
     if (page.editId) {
       const edited = state.entries.find(entry => entry.id === page.editId);
-      if (!persist({ ...state, entries: state.entries.map(entry => entry.id === page.editId ? { ...entry, ...artworkFields(entry, closed), title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: receipt?.revision ?? revisionOf(entry) + 1 } : entry) })) return;
+      const edit = (entries: DiaryEntry[]) => entries.map(entry => entry.id === page.editId ? { ...entry, ...artworkFields(entry, closed), title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, revision: receipt?.revision ?? revisionOf(entry) + 1 } : entry);
+      if (backend) setState(current => ({ ...current, entries: edit(current.entries) }));
+      else if (!persist({ ...state, entries: edit(state.entries) })) return;
       // The artwork is corrected to the new text, without any growth or completion motion. The cached artwork is keyed
       // by the old text, so it must not stay in memory.
       if (edited && !edited.artworkExcluded && edited.body !== writerBody.trim()) void clearArtworkCaches();
@@ -384,17 +481,30 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const month = monthOf(writerDate);
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
-    const beforeDays = writtenDays(state.entries, month);
     const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
-    const newCount = state.entries.length + 1;
+    // The month's other diaries decide the growth. On the server they may not have been read yet: read them now (the new
+    // diary is already among them). If that fails, the diary is still saved and the screen shows it without growth.
+    let others = state.entries.filter(entry => monthOf(entry.entryDate) === month);
+    if (backend && !loaded(`month:${month}`)) {
+      setSaving(true);
+      others = await fetchKey(`month:${month}`) ?? others;
+      setSaving(false);
+    }
+    others = others.filter(entry => entry.id !== next.id);
+    const beforeDays = writtenDays(others, month);
+    const newCount = total + 1;
     const unlockTime = !state.letterDrawUnlockedAt && newCount >= 10 ? new Date().toISOString() : state.letterDrawUnlockedAt;
-    const afterDays = writtenDays([...state.entries, next], month);
+    const afterDays = writtenDays([...others, next], month);
     // The 15-day target is NOT confirmed for December. Only a deliberate review query may preview that policy.
     const previewGoal = SNOWFLAKE_REVIEW && new URLSearchParams(window.location.search).get('goalPreview') === '15' && theme?.kind === 'snowflake' ? 15 : undefined;
     const target = previewGoal ?? theme?.targetDays ?? null;
     const mode = closed ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
     const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
-    if (!persist({ ...state, entries: [...state.entries, next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter })) return;
+    if (backend) {
+      setState(current => ({ ...current, entries: [...current.entries.filter(entry => entry.id !== next.id), next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter }));
+      setEntryTotal(count => count + 1);
+      setCounts(current => new Map(current).set(next.id, 0));
+    } else if (!persist({ ...state, entries: [...state.entries, next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter })) return;
     // The diary itself is already saved. These only choose later copy and unlock rediscovery, so a failure is retried
     // at the next start (see above) instead of blocking the saved screen.
     const newUnlock = unlockTime !== state.letterDrawUnlockedAt;
@@ -420,7 +530,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         return false;
       }));
       if (!done) return;
+      changed();
       setState(current => removeDiary(current, id));
+      setEntryTotal(count => count - 1);
     } else if (!persist(removeDiary(state,id))) return;
     void clearArtworkCaches();
     void drafts.forget({ id }).catch(() => {});
@@ -431,6 +543,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!backend) return;
     try {
       const { entry, reflections } = await backend.restoreEntry(id);
+      changed();
+      setEntryTotal(count => count + 1);
+      setCounts(current => new Map(current).set(entry.id, reflections.length));
       setState(current => ({ ...current, entries: [...current.entries.filter(e => e.id !== id), entry],
         reflections: [...current.reflections.filter(r => r.entryId !== id), ...reflections] }));
       void clearArtworkCaches();
@@ -440,15 +555,16 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       throw error;
     }
   };
-  const withdraw = async () => {
+  /** Rejects if the server did not finish, so the screen never says it is done when it is not. */
+  const withdraw = async (reason: WithdrawReason) => {
     if (!backend) return;
-    const done = await serverWrite(() => backend.withdraw().then(() => true, () => false));
-    setWithdrawStage(0);
-    if (!done) { setToast('탈퇴하지 못했어요. 다시 시도해 주세요.'); return; }
-    // Nothing of the account stays in memory or on the device. The app is not restarted: signing in again would join again.
+    await backend.withdraw(reason);
+    // Nothing of the account stays in memory or on the device. Opening the app again asks before starting again.
+    changed();
     void clearArtworkCaches();
     await drafts.clearAll().catch(() => {});
     setState(initialState());
+    setCounts(new Map());
     setWithdrawn(true);
   };
   const deleteAll = async () => {
@@ -464,21 +580,38 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     void clearArtworkCaches();void drafts.clearAll().catch(() => {});
     setDeleteAllStage(0);setDeletePhrase('');setToast('모든 칭찬일기를 삭제했어요.');
   };
+  /** Whether it is the last diary of its date needs every diary of that date. */
+  const askDelete = async (id: string) => {
+    const entry = state.entries.find(e => e.id === id);
+    if (backend && entry && !loaded(`day:${entry.entryDate}`) && !await fetchKey(`day:${entry.entryDate}`)) { setToast(COPY.loading.failed); return; }
+    setConfirmDelete(id);
+  };
   const entryToDelete = confirmDelete ? state.entries.find(e => e.id === confirmDelete) : undefined;
   const lastOnDate = entryToDelete ? artworkEntries(state.entries, monthOf(entryToDelete.entryDate)).filter(e => e.entryDate === entryToDelete.entryDate).length === 1 : false;
-  const eligibleForRediscovery = state.entries; // Prototype: recently written eligible; minimum age is not yet agreed.
-  const drawn = eligibleForRediscovery.find(e => e.id === drawnId);
+  const drawn = state.entries.find(e => e.id === drawnId);
   const completeDraw = (id:string) => {
     setPendingDraw(null);
     setDrawnId(id);
     navigate({screen:'memory'});
   };
-  const startDraw = () => {
-    if(pendingDraw||!isUnlocked)return;
-    const entry=chooseDifferentEntry(eligibleForRediscovery,drawnId);
+  const drawingRef = useRef(false);
+  /** Every diary may be drawn (a minimum age is not agreed yet). On the server only the text-free index is read for the
+   * draw, then the one diary drawn and, when it is opened, its reflections. */
+  const startDraw = async () => {
+    if(pendingDraw||!isUnlocked||drawingRef.current)return;
+    let entry: DiaryEntry | undefined;
+    if (backend) {
+      drawingRef.current = true;
+      try {
+        const pick = chooseDifferentEntry(await backend.listIndex(), drawnId);
+        entry = pick && (state.entries.find(e => e.id === pick.id) ?? await backend.getEntry(pick.id) ?? undefined);
+      } catch { setToast(COPY.loading.failed); return; } finally { drawingRef.current = false; }
+      const found = entry;
+      if (found) setState(current => current.entries.some(e => e.id === found.id) ? current : { ...current, entries: [...current.entries, found] });
+    } else entry = chooseDifferentEntry(state.entries, drawnId);
     if(!entry)return;
     if(state.reducedMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches){completeDraw(entry.id);return}
-    setPendingDraw({id:entry.id,pick:Math.floor(Math.random()*stackCount(state.entries.length))});
+    setPendingDraw({id:entry.id,pick:Math.floor(Math.random()*stackCount(total))});
     window.scrollTo(0,0);
   };
   const openMonth = (month: MonthId) => {
@@ -498,7 +631,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const writableMonths: MonthId[] = [];
   for (let m = monthOf(entryWindow.earliest ?? entryWindow.latest); m <= newestMonth; m = shiftMonth(m, 1)) writableMonths.push(m);
   const homeMonths = [...new Set([...allMonths, ...writableMonths, viewMonth])].sort();
-  const noteCounts=reflectionCounts(state.reflections);
+  const noteCounts=backend?counts:reflectionCounts(state.reflections);
   const saveBoundary = async (hour: number) => {
     // Saved on the server first, so success is never shown for a setting that was not saved.
     try { await backend?.saveBoundaryHour(hour); } catch { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return; }
@@ -518,6 +651,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   };
 
   const pageTitle: Record<Screen, string> = {
+    withdraw: COPY.withdraw.action,
     home: COPY.appName, rediscover: '꺼내보기', memory: '꺼내보기', collection: '도감',
     month: formatMonth(currentMonth), graphic: formatMonth(currentMonth), list: page.day ? `${formatDay(page.day)}의 칭찬` : page.month ? `${formatMonth(page.month)}의 칭찬` : '내가 남긴 칭찬',
     detail: '칭찬일기', write: page.editId ? '칭찬 수정하기' : COPY.write.title, saved: '칭찬 남기기',
@@ -539,6 +673,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const saved=await serverWrite(()=>backend.reflectionStore.saveReflection(old?{...old,body,updatedAt:now}:note,old?.revision).catch(()=>null));
     if(!saved)return false;
     setState(current=>({...current,reflections:current.reflections.some(r=>r.id===saved.id)?current.reflections.map(r=>r.id===saved.id?saved:r):[...current.reflections,saved]}));
+    if(!old)setCounts(current=>new Map(current).set(entryId,(current.get(entryId)??0)+1));
     return true;
   };
   const deleteReflection = async (entryId:string, id:string) => {
@@ -546,14 +681,46 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const done=await serverWrite(()=>backend.reflectionStore.deleteReflection(entryId,id).then(()=>true,()=>false));
     if(!done){setToast('삭제하지 못했어요. 다시 시도해 주세요.');return false;}
     setState(current=>removeReflection(current,entryId,id));
+    setCounts(current=>new Map(current).set(entryId,Math.max(0,(current.get(entryId)??1)-1)));
     return true;
   };
 
+  // What the screen on display needs from the server, read once (see fetchKey).
+  const readerId = page.screen==='memory'?drawnId:page.screen==='detail'?page.entryId:pendingDraw?.id;
+  const neededKeys = !backend ? [] : [
+    page.screen==='home' && (homeMode==='art' || !loaded(`month:${viewMonth}`)) && (homeMode==='art' ? `month:${viewMonth}` : `days:${viewMonth}`),
+    page.screen==='list' && (page.day ? `day:${page.day}` : page.month ? `month:${page.month}` : null),
+    (page.screen==='month'||page.screen==='graphic') && `month:${currentMonth}`,
+    page.screen==='collection' && 'all',
+  ].filter((key): key is string => Boolean(key));
+  useEffect(() => { neededKeys.forEach(need); }, [neededKeys.join(), loads]);
+  useEffect(() => { if (backend && page.screen==='list' && !page.month && !page.day && !archiveCursor.floor) void loadArchivePage(); }, [page]);
+  const [notesLoaded, setNotesLoaded] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!backend || !readerId || notesLoaded.has(readerId)) return;
+    const id = readerId;
+    backend.listReflections(id).then(notes => {
+      setState(current => ({ ...current, reflections: [...current.reflections.filter(r => r.entryId !== id), ...notes] }));
+      setNotesLoaded(current => new Set(current).add(id));
+    }, () => setToast(COPY.loading.failed));
+  }, [readerId]);
+  /** A failed read is offered again, never shown as "no diaries". */
+  const statusOf = (key: string) => loaded(key) ? undefined : loads[key] === 'failed' ? 'failed' as const : 'loading' as const;
+  const retry = (key: string) => { setLoads(current => { const { [key]: _failed, ...rest } = current; return rest; }); };
+  const loadingView = (key: string) => statusOf(key) === 'failed'
+    ? <EmptyState title={COPY.loading.failed} action={<Button variant="secondary" onClick={() => retry(key)}>{COPY.loading.retry}</Button>}/>
+    : <div role="status"><EmptyState title={COPY.loading.busy}/></div>;
+  const homeKey = homeMode === 'art' || loaded(`month:${viewMonth}`) ? `month:${viewMonth}` : `days:${viewMonth}`;
+  const homeStatus = !backend ? undefined : homeKey.startsWith('days:') ? (loads[homeKey] === 'done' ? undefined : loads[homeKey] === 'failed' ? 'failed' as const : 'loading' as const) : statusOf(homeKey);
+  const recordedDays = homeKey.startsWith('days:') ? new Set(calendarDays[homeKey] ?? []) : new Set(monthEntries(state.entries, viewMonth).map(e => e.entryDate));
+  /** All diaries, newest first, as far as they have been read: nothing older is skipped. */
+  const archiveComplete = !backend || loads.all === 'done' || archiveCursor.done;
+  const archiveEntries = archiveComplete ? state.entries : state.entries.filter(entry => archiveCursor.floor && newestFirst(entry, archiveCursor.floor) <= 0);
   const pendingEntry = pendingDraw ? state.entries.find(e=>e.id===pendingDraw.id) : undefined;
   const isDrawing = page.screen==='rediscover'&&Boolean(pendingEntry);
   const renderReader=(entry:DiaryEntry,mode:'random'|'direct')=><DiaryContent key={entry.id} entry={entry} reflections={reflectionsFor(state,entry.id)} mode={mode} date={koreanClock(nowForPreview).date}
     onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>deleteReflection(entry.id,id)}
-    onEditEntry={()=>startWrite(entry)} onDeleteEntry={()=>setConfirmDelete(entry.id)}/>;
+    onEditEntry={()=>startWrite(entry)} onDeleteEntry={()=>void askDelete(entry.id)}/>;
   const isArchiveF=page.screen==='list'&&!page.day&&(!reviewMode||listVariant==='F');
   if (withdrawn) return <main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title={COPY.withdraw.done} description={COPY.withdraw.doneBody}
     action={<Button onClick={() => { try { void closeView(); } catch { /* not inside Toss */ } }}>{COPY.withdraw.close}</Button>} /></div></main>;
@@ -580,10 +747,11 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     <main className={`app-content ${!isTabPage ? 'app-content--no-tabs' : ''} ${page.screen === 'home' ? 'app-content--home-integrated' : ''} ${page.screen==='write'?'app-content--writer':''} ${isArchiveF?'app-content--archive-f':''}`} id="main-content">
       {page.screen === 'home' && <HomeShell month={viewMonth} months={homeMonths} mode={homeMode} today={today} window={entryWindow}
         selectedDay={homeDay} onSelectDay={setSelectedDay}
-        theme={themeFor(viewMonth)} entries={monthEntries(state.entries, viewMonth)} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
+        theme={themeFor(viewMonth)} recordedDays={recordedDays} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
+        status={homeStatus} onRetry={() => retry(homeKey)}
         onMonth={month => { setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeMode(mode); setSelectedDay(null); }}
         onWrite={() => { if (homeHintVisible) dismissHomeHint(); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
-        firstVisitHint={entryEnabled && homeHintVisible && !entryScenario && state.entries.length === 0 && homeMode === 'art'}
+        firstVisitHint={entryEnabled && homeHintVisible && !entryScenario && total === 0 && homeMode === 'art'}
         onDismissFirstVisitHint={dismissHomeHint}
         onDay={day => navigate({screen:'list', month:viewMonth, day})}
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
@@ -604,15 +772,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       </div>}
 
       {page.screen === 'rediscover' && <section className="rediscover-screen" data-locked={!isUnlocked} aria-busy={isDrawing}>
-        <JarArtwork entryCount={state.entries.length} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={state.reducedMotion}
+        <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={state.reducedMotion}
           onComplete={()=>{if(pendingEntry)completeDraw(pendingEntry.id)}}
           preview={pendingEntry?renderReader(pendingEntry,'random'):undefined}/>
         <div className="rediscover-copy">
-          {!isUnlocked?<><p className="rediscover-lead">{COPY.rediscover.locked}</p><p className="description">10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.</p>{state.entries.length>0&&<p className="small-caption">지금까지 {state.entries.length}개의 칭찬이 쌓였어요.</p>}</>:state.entries.length===0?<><h1 className="section-title">{COPY.rediscover.empty}</h1><p className="description">다시 일기를 남기면 언제든 꺼내볼 수 있어요.</p></>:<p className="rediscover-lead">{COPY.rediscover.prompt}</p>}
+          {!isUnlocked?<><p className="rediscover-lead">{COPY.rediscover.locked}</p><p className="description">10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.</p>{total>0&&<p className="small-caption">지금까지 {total}개의 칭찬이 쌓였어요.</p>}</>:total===0?<><h1 className="section-title">{COPY.rediscover.empty}</h1><p className="description">다시 일기를 남기면 언제든 꺼내볼 수 있어요.</p></>:<p className="rediscover-lead">{COPY.rediscover.prompt}</p>}
         </div>
         <div className="rediscover-actions">
-          {!isUnlocked||!state.entries.length?<Button className="ui-button--full" onClick={()=>startWrite()}>{COPY.rediscover.lockedCta}</Button>:<>
-            <Button className="ui-button--full" disabled={isDrawing} onClick={startDraw}>{COPY.rediscover.draw}</Button>
+          {!isUnlocked||!total?<Button className="ui-button--full" onClick={()=>startWrite()}>{COPY.rediscover.lockedCta}</Button>:<>
+            <Button className="ui-button--full" disabled={isDrawing} onClick={()=>void startDraw()}>{COPY.rediscover.draw}</Button>
             <TextAction disabled={isDrawing} onClick={()=>navigate({screen:'list'})}>모든 칭찬 보기</TextAction>
           </>}
         </div>
@@ -622,10 +790,13 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
       {page.screen === 'list' && <Stack>
         {reviewMode&&<aside className="writer-review-panel" aria-label="검수용 기록 목록 비교"><Stack gap="controls"><p>검수용 · 기록 목록 비교</p><SegmentedChoice label="기록 목록 시안" value={listVariant} onChange={setListVariant} options={[{value:"A",label:"A 구분선"},{value:"B",label:"B 카드"},{value:"C",label:"C 날짜별"},{value:"F",label:"F 검색"}]}/></Stack></aside>}
-        {isArchiveF?<ArchiveScreen key={page.month??'all'} entries={state.entries} reflectionCounts={noteCounts} scopeMonth={page.month} heading={pageTitle.list} onBack={back} initial={archiveReturn.current} onOpen={(entry,snapshot)=>{archiveReturn.current=snapshot;navigate({screen:'detail',entryId:entry.id})}} onWrite={()=>startWrite()}/>:<DiaryList variant={listVariant==='F'?'A':listVariant} reflectionCounts={noteCounts} entries={page.day ? state.entries.filter(e => e.entryDate === page.day) : page.month ? monthEntries(state.entries,page.month) : state.entries} onOpen={entry => navigate({ screen:'detail', entryId:entry.id })} emptyContent={<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={() => startWrite()}>칭찬일기 남기러 가기</Button>} />} />}
+        {isArchiveF?(page.month&&statusOf(`month:${page.month}`)?<><AppBar title={pageTitle.list} onBack={back}/>{loadingView(`month:${page.month}`)}</>:<ArchiveScreen key={page.month??'all'} entries={page.month?state.entries:archiveEntries} reflectionCounts={noteCounts} scopeMonth={page.month} heading={pageTitle.list} onBack={back} initial={archiveReturn.current} onOpen={(entry,snapshot)=>{archiveReturn.current=snapshot;navigate({screen:'detail',entryId:entry.id})}} onWrite={()=>startWrite()}
+          {...(backend&&!page.month?{total,complete:archiveComplete,status:loads.all==='failed'||loads.page==='failed'?'failed' as const:archiveComplete?undefined:'loading' as const,
+            onMore:()=>void loadArchivePage(),onSearch:()=>need('all'),onRetry:()=>{retry('all');retry('page');if(!archiveCursor.floor||loads.page==='failed')void loadArchivePage();}}:{})}/>)
+          :page.day&&statusOf(`day:${page.day}`)?loadingView(`day:${page.day}`):<DiaryList variant={listVariant==='F'?'A':listVariant} reflectionCounts={noteCounts} entries={page.day ? state.entries.filter(e => e.entryDate === page.day) : page.month ? monthEntries(state.entries,page.month) : state.entries} onOpen={entry => navigate({ screen:'detail', entryId:entry.id })} emptyContent={<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={() => startWrite()}>칭찬일기 남기러 가기</Button>} />} />}
       </Stack>}
-      {page.screen === 'collection' && <CollectionScreen months={allMonths} current={newestMonth} entries={state.entries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>}
-      {(page.screen === 'month'||page.screen === 'graphic') && <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>}
+      {page.screen === 'collection' && backend && statusOf('all') ? loadingView('all') : page.screen === 'collection' && <CollectionScreen months={allMonths} current={newestMonth} entries={state.entries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>}
+      {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
       {page.screen === 'locked-month' && <LockedMonthDetail onIdea={()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
 
@@ -644,15 +815,16 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         <p className="small-caption">{COPY.settings.boundarySaved}</p>
       </div>}
       {page.screen === 'records' && <div className="space-stack"><p className="description">{backend ? '모든 칭찬일기 삭제와 탈퇴는 되돌릴 수 없으니 신중하게 선택해 주세요.' : '기록 삭제는 되돌릴 수 없으니 신중하게 선택해 주세요.'}</p>
-        <div className="info-sheet"><p>저장된 칭찬일기 {state.entries.length}개 · 꺼내보기 {isUnlocked ? '열림' : '잠김'}</p></div>
+        <div className="info-sheet"><p>저장된 칭찬일기 {total}개 · 꺼내보기 {isUnlocked ? '열림' : '잠김'}</p></div>
         {backend && <SettingRow title={COPY.trash.title} onClick={() => navigate({screen:'trash'})} />}
-        <Button className="ui-button--full" variant="secondary" disabled={state.entries.length===0} onClick={() => {setDeleteAllStage(1);setDeletePhrase('');}}>모든 칭찬일기 삭제</Button>
+        <Button className="ui-button--full" variant="secondary" disabled={total===0} onClick={() => {setDeleteAllStage(1);setDeletePhrase('');}}>모든 칭찬일기 삭제</Button>
         <p className="small-caption">모든 일기를 삭제해도 이미 열린 꺼내보기 기능은 계속 이용할 수 있어요.{backend ? ' 최근 삭제한 기록도 함께 지워져요.' : ''}</p>
-        {backend && <Button className="ui-button--full" variant="secondary" onClick={() => setWithdrawStage(1)}>{COPY.withdraw.action}</Button>}
+        {backend && <Button className="ui-button--full" variant="secondary" onClick={() => navigate({screen:'withdraw'})}>{COPY.withdraw.action}</Button>}
       </div>}
+      {page.screen === 'withdraw' && backend && <WithdrawScreen onWithdraw={withdraw} onKeep={back} />}
       {page.screen === 'trash' && backend && <TrashScreen load={backend.listTrash} now={backend.now}
         onRestore={item => restoreOne(item.entryId)} onPurge={item => backend.purgeTrashed(item.entryId)} />}
-      {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><p className="small-caption">약관·개인정보처리방침·운영자 문의 경로는 실제 출시 전에 별도 제공해야 합니다. 시연 프로젝트이므로 임의 링크를 만들지 않았습니다.</p></div>}
+      {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><LegalLinks/><p className="small-caption">운영자 문의 경로는 실제 출시 전에 별도 제공해야 합니다. 임의 링크를 만들지 않았습니다.</p></div>}
     </main>
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
     {toast && <Toast message={toast} />}
@@ -662,8 +834,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}
     {deleteAllStage===1 && <Dialog title="모든 칭찬일기를 삭제할까요?" description={COPY.deletion.impact} confirmLabel="계속" danger onConfirm={() => setDeleteAllStage(2)} onCancel={() => setDeleteAllStage(0)} />}
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
-    {withdrawStage===1 && <Dialog title={COPY.withdraw.title} description={COPY.withdraw.impact} confirmLabel="계속" danger onConfirm={() => setWithdrawStage(2)} onCancel={() => setWithdrawStage(0)} />}
-    {withdrawStage===2 && <Dialog title={COPY.withdraw.lastStep} description={COPY.withdraw.lastBody} confirmLabel={COPY.withdraw.action} danger onConfirm={() => void withdraw()} onCancel={() => setWithdrawStage(0)} />}
+    {noticeOpen && backend && <Dialog title={COPY.notice.title} description={COPY.notice.body} cancelLabel="닫기"
+      confirmLabel={backend.notice.confirmed ? COPY.notice.again : COPY.notice.first} onCancel={() => setNoticeOpen(false)}
+      onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
+      <LegalLinks/></Dialog>}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
 }

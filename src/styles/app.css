@@ -378,3 +378,9 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-controls); }
 .info-sheet .trash-preview { margin: 0; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .trash-actions { display: flex; flex-wrap: wrap; gap: var(--gap-controls); }
+/* 탈퇴 사유, 서비스 안내, 서버에서 읽는 중 */
+.withdraw-screen .radio-row:has(input:checked) { background: var(--accent-soft); }
+.withdraw-error { margin: 0; color: var(--ink); font-weight: 600; }
+.legal-links { display: flex; flex-wrap: wrap; gap: var(--gap-controls); }
+.legal-links a { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.home-loading { display: grid; justify-items: center; gap: var(--gap-controls); padding: 48px 0; text-align: center; }

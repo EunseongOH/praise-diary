@@ -1,8 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './screens/App';
-import { Button, EmptyState } from './components/ui';
+import { closeView } from '@apps-in-toss/web-framework';
+import { Button, EmptyState, Stack } from './components/ui';
 import type { DiaryBackend } from './data/backend';
+import { WithdrawnAccount } from './data/withdrawnAccount';
+import { COPY } from './content/copy';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/components.css';
@@ -14,13 +17,29 @@ const show = (backend?: DiaryBackend) => root.render(
 // After an account change or "delete all", the screen is removed at once, and the reload clears all memory, including
 // artwork made from diary text.
 const restart = () => { root.unmount(); window.location.reload(); };
+const closeApp = () => { try { void closeView(); } catch { /* not inside Toss */ } };
 /** Nothing private is shown before sign-in and the account check finish, and a failure never falls back to the demo. */
 function connect(load: () => Promise<DiaryBackend>) {
   root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title="기록을 불러오고 있어요."/></div></main>);
-  load().then(show, () => root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
+  load().then(show, error => error instanceof WithdrawnAccount ? askToRejoin(error, load) : root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
     <EmptyState title="연결하지 못했어요." description="토스 로그인과 인터넷 연결을 확인한 뒤 다시 시도해 주세요. 연결되기 전에는 칭찬을 저장하지 않아요."
       action={<Button onClick={() => connect(load)}>다시 시도</Button>}/>
   </div></main>));
+}
+/** After a withdrawal, starting again is the user's choice, and nothing from before comes back. */
+function askToRejoin(account: WithdrawnAccount, load: () => Promise<DiaryBackend>) {
+  let busy = false;
+  const start = () => {
+    if (busy) return;
+    busy = true;
+    account.rejoin().then(() => connect(load), () => { busy = false; root.render(screen(true)); });
+  };
+  const screen = (failed = false) => <main className="app-shell"><div className="app-content app-content--no-tabs">
+    <EmptyState title={COPY.rejoin.title} description={failed ? COPY.rejoin.failed : COPY.rejoin.body}
+      action={<Stack gap="controls"><Button onClick={start}>{COPY.rejoin.start}</Button>
+        <Button variant="secondary" onClick={closeApp}>{COPY.withdraw.close}</Button></Stack>}/>
+  </div></main>;
+  root.render(screen());
 }
 
 if (import.meta.env.VITE_DRAFT_SYNC_EMULATOR === '1') {
