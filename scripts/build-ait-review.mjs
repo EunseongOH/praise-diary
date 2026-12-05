@@ -3,18 +3,24 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-/** QR sandbox ONLY. The live app still persists entries in sessionStorage.
- * Both Vite and ait build inherit the review env; no secrets are compiled.
+/** QR sandbox ONLY (default): diaries stay in sessionStorage.
+ * `live-test`: the private QR test against the real server (dajeongrok-a5f49), for fake diaries only. Its public web
+ * config comes from .env.firebase.local (Vite mode "firebase") and is never printed; it needs a clean, committed tree.
+ * Both Vite and ait build inherit the env; no server secret is compiled (check:secrets scans the unpacked bundle).
  * The production release command is deliberately blocked by audit:ait:strict.
  */
+const live = process.argv[2] === 'live-test';
+const API = 'https://asia-northeast3-dajeongrok-a5f49.cloudfunctions.net';
 const env = {
   ...process.env,
-  VITE_AIT_REVIEW_BUILD: '1',
+  VITE_AIT_REVIEW_BUILD: live ? '' : '1',
   VITE_AIT_NATIVE_NAV: '1',
   VITE_SNOWFLAKE_ARTWORK: '1',
   // Do not allow test URLs or fake diary entries from a caller's local env.
   VITE_DEMO_DATE: '',
   VITE_SNOWFLAKE_COMPLETION_REPLAY: '',
+  VITE_DRAFT_SYNC_EMULATOR: '',
+  ...(live ? { VITE_LIVE_TEST: '1', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
 };
 function run(command, args) {
   const result=spawnSync(command,args,{
@@ -28,14 +34,16 @@ function run(command, args) {
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const version = name => JSON.parse(readFileSync(`node_modules/${name}/package.json`, 'utf8')).version;
 
-run(process.platform==='win32'?'npm.cmd':'npm',['run','build']);
+if (live && git('status', '--porcelain', '--untracked-files=no') !== '') throw Error('live-test: commit first, so the bundle can be traced.');
+run(process.platform==='win32'?'npm.cmd':'npm',['run','build',...(live?['--','--mode','firebase']:[])]);
 // Inside the bundle, so a bundle on a phone can be traced to the exact commit. Public data only.
 const info = {
-  app: 'dajeongrok', version: JSON.parse(readFileSync('package.json', 'utf8')).version, sandboxOnly: true,
+  app: 'dajeongrok', version: JSON.parse(readFileSync('package.json', 'utf8')).version, sandboxOnly: !live, liveTest: live,
   commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '',
   node: process.version, webFramework: version('@apps-in-toss/web-framework'),
 };
 writeFileSync('dist/ait-build.json', JSON.stringify(info, null, 2) + '\n');
+env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --require ${path.resolve('scripts/ait-posix-paths.cjs')}`.trim();
 run(process.platform==='win32'?'npx.cmd':'npx',['--no-install','ait','build']);
 const roots=['.','build','dist'];
 const bundles=roots.filter(existsSync).flatMap(dir=>
@@ -75,12 +83,12 @@ const inside = JSON.parse(readFileSync(path.join(unpacked, 'ait-build.json'), 'u
 if (inside.commit !== info.commit) throw Error('The bundle does not contain this commit.');
 if (reader.appName !== 'dajeongrok') throw Error(`Unexpected app name: ${reader.appName}`);
 
-console.log('AIT sandbox-only bundle created:', bundles[0]);
+console.log(live ? 'AIT private live-test bundle (real server, fake diaries only) created:' : 'AIT sandbox-only bundle created:', bundles[0]);
 console.log(JSON.stringify({
   file: bundles[0], bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
   appName: reader.appName, deploymentId: reader.deploymentId, formatVersion: reader.formatVersion,
   permissions: reader.permissions, appFiles: files.length, sameAsDist: true, backslashPaths, ...info,
 }, null, 2));
-if (backslashPaths) console.log('WARNING: built on Windows, so file paths use "\\". Until a phone confirms this loads, upload the Linux CI bundle.');
+if (backslashPaths) throw Error('The bundle has "\\" in file names: the path fix (scripts/ait-posix-paths.cjs) did not apply.');
 if (info.dirty) console.log('WARNING: built from uncommitted changes. This bundle cannot be traced to a commit; do not upload it.');
 console.log('DO NOT submit this bundle for production review until server storage/privacy QA pass.');
