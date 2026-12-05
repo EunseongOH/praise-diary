@@ -11,3 +11,12 @@ export async function deriveAppUserId({verifiedSubject, appId, secretPepper}) {
   const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, value));
   return 'u_'+Array.from(bytes, n=>n.toString(16).padStart(2,'0')).join('');
 }
+
+/** Someone who closed their account and starts again gets a new user ID (the next generation), so a token from before,
+ * still valid for up to an hour, can never reach the new diaries. Generation 0 is the original ID: existing users keep it.
+ * The server keeps the generation in authGenerations/{base uid}; no client can read or change it. */
+export const generationUid = (base, generation) => generation > 0 ? `${base}_g${generation}` : base;
+export function generationOf(uid) {
+  const found = /^(.+)_g([1-9]\d*)$/.exec(uid);
+  return found ? { base: found[1], generation: Number(found[2]) } : { base: uid, generation: 0 };
+}
