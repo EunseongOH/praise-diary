@@ -25,6 +25,7 @@
 - CLI의 `deploy --only auth`는 로그인 제공업체를 켜는 기능뿐이다.
 - `identityPlatform:initializeAuth`는 프로젝트를 Identity Platform(별도 제품·요금)으로 바꾼다.
 - 그래서 콘솔에서 '시작하기'를 한 번 누르는 것이 안전한 유일한 방법이다(제공업체는 켜지 않음). 사용자에게 이 한 가지만 요청한다.
+- **2026-12-06 사용자가 시작했다.** 읽기만 해서 확인한 결과: 설정 200(`CONFIGURATION_NOT_FOUND` 해소), `subtype: FIREBASE_AUTH`, 모든 로그인 제공업체 꺼짐, 사용자 0명. 커스텀 토큰 로그인은 제공업체 없이 동작한다.
 
 ## 2. 환경 분리
 

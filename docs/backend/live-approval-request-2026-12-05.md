@@ -16,7 +16,7 @@
 | Firestore Rules | 배포된 규칙과 저장소의 `firestore.rules`가 같음 |
 | 색인 | 복합 색인 2개 READY. `trash.purgeAt` 컬렉션 그룹 색인은 아직 없음 |
 | TTL | 없음 |
-| Firebase Authentication | **시작되지 않음**(`CONFIGURATION_NOT_FOUND`) |
+| Firebase Authentication | 2026-12-05 시작 안 됨 → **2026-12-06 사용자가 콘솔에서 시작함.** 확인(읽기만): 설정 200, `subtype: FIREBASE_AUTH`(Identity Platform 아님), 이메일·전화·익명·외부 제공업체 모두 꺼짐, 사용자 0명 |
 | 켜진 API | firestore, identitytoolkit, securetoken, firebaserules, pubsub, logging 등 |
 | 꺼진 API | cloudfunctions, run, cloudbuild, artifactregistry, cloudscheduler, secretmanager, iamcredentials |
 | 서비스 계정 | `firebase-adminsdk-*`만 있다. 역할: sdkAdminServiceAgent, firebaseauth.admin, serviceAccountTokenCreator |
@@ -27,7 +27,7 @@
 
 | # | 작업 | 누가 | 명령 / 화면 | 바뀌는 것 |
 |---|---|---|---|---|
-| 1 | Firebase Authentication 시작하기 | **사용자**(콘솔에서 한 번 클릭) | 콘솔 > Authentication > 시작하기. **로그인 제공업체는 하나도 켜지 않는다** | Auth 설정 생성. 커스텀 토큰 로그인은 제공업체 없이 동작 |
+| 1 | ~~Firebase Authentication 시작하기~~ **완료(2026-12-06)** | **사용자**(콘솔에서 한 번 클릭) | 콘솔 > Authentication > 시작하기. **로그인 제공업체는 하나도 켜지 않는다** | Auth 설정 생성. 커스텀 토큰 로그인은 제공업체 없이 동작 |
 | 2 | API 켜기 | Claude | `gcloud services enable cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com cloudscheduler.googleapis.com secretmanager.googleapis.com iamcredentials.googleapis.com eventarc.googleapis.com --project dajeongrok-a5f49` | API 8개 |
 | 3 | 함수 전용 서비스 계정 | Claude | `gcloud iam service-accounts create dajeongrok-functions` → 역할 부여(아래 §2) | 계정 1개, 역할 3개 |
 | 4 | 비밀값 3개 등록 | **사용자** 본인 PC에서 | `npx firebase-tools@15.37.0 functions:secrets:set TOSS_MTLS_CERT --data-file <파일> --project dajeongrok-a5f49` (KEY, PEPPER도 같은 방법) | 비밀 3개, 각 버전 1개 |
