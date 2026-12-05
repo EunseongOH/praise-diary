@@ -40,7 +40,8 @@ export const ORIGIN = 'https://miniapp.example.test';
 export const clock = { now: 0 };
 export const kst = (time: string) => Date.parse(time + '+09:00');
 export const api = makeDraftApi({
-  db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), allowedOrigins: [ORIGIN], now: () => clock.now,
+  db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token), deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid),
+  allowedOrigins: [ORIGIN], now: () => clock.now,
   requestsPerMinute: Infinity, // tested on its own in draft-api.spec.ts
 });
 /** Runs the real gateway against the real handler, without a network. */

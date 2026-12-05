@@ -8,6 +8,7 @@ dist/
 coverage/
 dist-snowflake/
 dist-draft-sync/
+dist-e2e/
 dist-ait-unpacked/
 artifacts/snowflake-service-review/
 

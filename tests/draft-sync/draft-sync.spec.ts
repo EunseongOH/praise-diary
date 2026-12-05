@@ -9,16 +9,18 @@ import { PROJECT, adminAuth, adminDb, host, port } from '../firebase/support';
 
 const API = 'http://127.0.0.1:4180', HOUR = 3_600_000;
 /** The server clock runs normally, plus this offset. */
-const server = { offset: 0 };
+/** notice: the privacy notice version the server asks for. Set before the server starts (see PRIV tests). */
+const server = { offset: 0, notice: null as string | null };
 const log: Array<{ call: string; draftId: string; body: string; status: number }> = [];
 let listener: http.Server;
 let running = 0;
 
 test.beforeAll(async () => {
-  const handle = makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token),
-    allowedOrigins: ['http://127.0.0.1:4177'], now: () => Date.now() + server.offset,
+  // Made for each request, so a test can ask for the privacy notice (server.notice).
+  const handle = (request: Request) => makeDraftApi({ db: adminDb, verifyIdToken: (token: string) => adminAuth.verifyIdToken(token),
+    deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), noticeVersion: server.notice, allowedOrigins: ['http://127.0.0.1:4177'], now: () => Date.now() + server.offset,
     // Every test here signs in as the same few users within a minute. The limit is tested in draft-api.spec.ts (RATE-01).
-    requestsPerMinute: Infinity });
+    requestsPerMinute: Infinity })(request);
   const answer = async (request: http.IncomingMessage, response: http.ServerResponse) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
@@ -46,6 +48,7 @@ test.beforeEach(async () => {
   const reset = await fetch(`http://${host}:${port}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
   expect(reset.ok).toBe(true);
   server.offset = 0;
+  server.notice = null;
   log.length = 0;
 });
 test.afterEach(async () => {
@@ -942,30 +945,158 @@ test('REAL-04, FIRE-05: "delete all" deletes on the server, starts the app again
   await expect(phone.getByText('전부 지울 가상 칭찬')).toHaveCount(0);
 });
 
-test('REAL-07, DEL-16/18: withdrawing deletes every server record of that account only, ends the app, and a new sign-in starts empty', async ({ browser }) => {
+test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last button deletes, and only on the server\'s answer; opening again asks before starting empty', async ({ browser }) => {
   const other = await openDevice(browser, { user: 'B' });
   await writeDiary(other, 'B의 가상 칭찬');
   const phone = await openDevice(browser);
   await writeDiary(phone, '탈퇴로 지울 가상 칭찬');
-  await phone.getByRole('button', { name: '설정' }).click();
-  await phone.getByRole('button', { name: '기록 관리' }).click();
+  const toWithdraw = async () => {
+    await phone.getByRole('button', { name: '설정' }).click();
+    await phone.getByRole('button', { name: '기록 관리' }).click();
+    await phone.getByRole('button', { name: '탈퇴하기' }).click();
+  };
+  await toWithdraw();
+  await expect(phone.getByRole('heading', { name: '다정록을 떠나시는 이유를 알려주세요.' })).toBeVisible();
+  const next = phone.getByRole('button', { name: '다음', exact: true }), radios = phone.getByRole('radio');
+  await expect(radios).toHaveCount(7);
+  await expect(next).toBeDisabled(); // WD-01
+  await phone.getByRole('radio', { name: '원하는 기능이 부족해요' }).check();
+  await phone.getByRole('radio', { name: '기타' }).check(); // WD-02: one answer at a time
+  await expect(phone.getByRole('radio', { name: '원하는 기능이 부족해요' })).not.toBeChecked();
+  const detail = phone.getByRole('textbox', { name: '떠나시는 이유' }); // WD-03
+  await expect(next).toBeDisabled();
+  await detail.fill('   '); // WD-04
+  await expect(next).toBeDisabled();
+  await detail.fill('가'.repeat(205)); // WD-05
+  await expect(detail).toHaveValue('가'.repeat(200));
+  await detail.fill('가상의 다른 이유');
+  await phone.getByRole('radio', { name: '답변하고 싶지 않아요' }).check(); // WD-06: the typed text is not sent
+  await expect(detail).toHaveCount(0);
+  await next.click();
+  await expect(phone.getByText('삭제한 기록은 다시 가입해도 복구할 수 없어요.')).toBeVisible();
+  await phone.getByRole('button', { name: '계속 이용하기' }).click(); // WD-08
+  await expect.poll(async () => (await lifecycle().get()).data()?.status).toBe('active');
+  expect((await entries()).map(e => e.body)).toEqual(['탈퇴로 지울 가상 칭찬']);
+
+  // WD-10: the server cannot be reached. Nothing says it is done.
+  await phone.getByRole('button', { name: '탈퇴하기' }).click(); // back on 기록 관리
+  await phone.getByRole('button', { name: '사유를 남기지 않고 계속하기' }).click(); // WD-07
+  await phone.route(`${API}/account/withdraw`, route => route.abort());
+  await phone.route(`${API}/account`, route => route.abort());
   await phone.getByRole('button', { name: '탈퇴하기' }).click();
-  await expect(popup(phone)).toContainText('되돌릴 수 없어요');
-  await choose(phone, '계속');
-  await choose(phone, '탈퇴하기');
+  await expect(phone.getByRole('alert')).toContainText('탈퇴하지 못했어요');
+  await expect(phone.getByText('탈퇴했어요.')).toHaveCount(0);
+  await phone.unroute(`${API}/account/withdraw`);
+  await phone.unroute(`${API}/account`);
+  await phone.getByRole('button', { name: '탈퇴하기' }).click();
   await expect(phone.getByText('탈퇴했어요.')).toBeVisible({ timeout: 30_000 });
   await expect(phone.getByText('탈퇴로 지울 가상 칭찬')).toHaveCount(0);
-  expect((await lifecycle().get()).data()).toMatchObject({ status: 'withdrawn' });
+  expect((await lifecycle().get()).data()).toMatchObject({ status: 'withdrawn', dataDeleted: true });
+  expect((await adminDb.collection('withdrawalEvents').get()).docs.map(d => d.data().reasonCode)).toEqual(['skipped']);
+  expect(log.filter(l => l.call === 'POST /account/withdraw' && l.status === 200)).toHaveLength(1);
   expect((await adminDb.collection('users').doc('A').listCollections()).length).toBe(0);
   expect((await entries('B')).map(e => e.body)).toEqual(['B의 가상 칭찬']);
   await expect.poll(() => storage(phone)).not.toContain('탈퇴로 지울');
   await phone.context().close();
   await new Promise(resolve => setTimeout(resolve, 1_100)); // a sign-in's auth_time has whole seconds
-  // ponytail: a later sign-in joins again with nothing. A rejoin confirmation screen is still a product decision.
-  const again = await openDevice(browser);
+
+  // WD-12: opening the app again never joins by itself.
+  const context = await browser.newContext();
+  contexts.push(context);
+  const again = await context.newPage();
+  await enterLikeAUser(again);
+  await again.goto('/?emulatorUser=A');
+  await expect(again.getByRole('heading', { name: '다정록을 다시 시작할까요?' })).toBeVisible({ timeout: 30_000 });
+  expect((await lifecycle().get()).data()).toMatchObject({ status: 'withdrawn' });
+  await again.getByRole('button', { name: '새로 시작하기' }).click();
+  await expect(again.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
   await again.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
-  await expect(again.getByText('탈퇴로 지울 가상 칭찬')).toHaveCount(0);
+  await expect(again.getByText('아직 남긴 칭찬이 없어요.')).toBeVisible();
   expect((await lifecycle().get()).data()).toMatchObject({ status: 'active', ownerEpoch: 2 });
+});
+
+test('PRIV-02/03/05/06/07: the privacy notice comes before the first save only, keeps the text, and a failed confirmation saves nothing', async ({ browser }) => {
+  server.notice = 'notice-ui-1';
+  const phone = await openDevice(browser);
+  await openWriter(phone);
+  await body(phone).fill('안내를 보고 저장할 가상 칭찬');
+  await save(phone).click();
+  await expect(popup(phone)).toContainText('내 칭찬을 안전하게 보관할게요.');
+  // No made-up links: this build has no published terms yet.
+  await expect(popup(phone)).toContainText('정식 출시 전에');
+  await choose(phone, '닫기'); // PRIV-06
+  await expect(body(phone)).toHaveValue('안내를 보고 저장할 가상 칭찬');
+  expect(await entries()).toEqual([]);
+  await save(phone).click();
+  await phone.route(`${API}/account/notice`, route => route.abort()); // PRIV-07
+  await choose(phone, '확인하고 첫 칭찬 저장하기');
+  await expect(phone.getByText('확인 내용을 저장하지 못했어요.')).toBeVisible();
+  expect(await entries()).toEqual([]);
+  await phone.unroute(`${API}/account/notice`);
+  await choose(phone, '확인하고 첫 칭찬 저장하기');
+  await expect(savedScreen(phone)).toBeVisible();
+  expect((await lifecycle().get()).data()!.notice).toMatchObject({ version: 'notice-ui-1' }); // PRIV-04
+  await phone.getByRole('button', { name: '칭찬 하나 더 남기기' }).click(); // PRIV-05: not again
+  await body(phone).fill('두 번째 가상 칭찬');
+  await save(phone).click();
+  await expect(savedScreen(phone)).toBeVisible();
+  expect((await entries()).map(e => e.body)).toEqual(['안내를 보고 저장할 가상 칭찬', '두 번째 가상 칭찬']);
+});
+
+/** A fake diary stored the way the server stores it. */
+async function seed(id: string, entryDate: string, text: string, user = 'A') {
+  const meta = { ownerId: user, entryDate, createdAt: `${entryDate}T03:00:00.000Z`, updatedAt: `${entryDate}T03:00:00.000Z`, revision: 1 };
+  await collection('entries', user).doc(id).set({ ...meta, body: text });
+  await collection('entryIndex', user).doc(id).set({ ...meta, reflectionCount: 0 });
+}
+test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a day, pages, search and a draw each read what they show', async ({ browser }) => {
+  await lifecycle().set({ ownerEpoch: 1, contentEpoch: 1, status: 'active', joinedAt: new Date('2026-12-01T00:00:00+09:00') });
+  for (let i = 0; i < 40; i++) await seed(`dec${i}`, `2026-12-${String(1 + (i % 28)).padStart(2, '0')}`, `12월 가상 칭찬 ${i}`);
+  await seed('jan1', '2027-01-05', '1월 가상 칭찬');
+  await seed('feb1', '2027-02-03', '2월 가상 칭찬');
+  // Rediscovery already unlocked, so the start does not also record it (one more read, once).
+  await collection('preferences').doc('current').set({ ownerId: 'A', boundaryHour: 0, reducedMotion: false,
+    rediscoverUnlockedAt: '2026-12-20T00:00:00.000Z', postGoalCopyCounter: 0, revision: 2 });
+  const phone = await openDevice(browser, { time: '2027-02-10T12:00:00+09:00' });
+  const reads = () => phone.evaluate(() => (window as unknown as { backendReads: () => number }).backendReads());
+  // February: its diary and index (2), the count (1), preferences (1), three "seen" marks (3). Before, every diary and
+  // every reflection was read at start: 42 + 1 (no reflections) + 4 = 47.
+  expect(await reads()).toBe(7);
+  await expect(phone.getByText('1일의 칭찬')).toBeVisible();
+  // The calendar of January: dates only, never the text.
+  await calendar(phone);
+  await phone.getByRole('button', { name: '이전 달' }).click();
+  await expect(day(phone, '2027-01-05')).toHaveClass(/has-entry/);
+  expect(await reads()).toBe(8);
+  await expect(phone.getByText('1월 가상 칭찬')).toHaveCount(0);
+  await day(phone, '2027-01-05').click();
+  await phone.getByRole('button', { name: '이날의 칭찬 보기' }).click();
+  await expect(phone.getByText('1월 가상 칭찬')).toBeVisible();
+  expect(await reads()).toBe(10);
+  // All diaries: one page of 30 (with the index of its dates), more on request.
+  await phone.goto('/?emulatorUser=A');
+  await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+  const start = await reads();
+  await phone.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
+  await expect(phone.getByText('30 / 42개')).toBeVisible();
+  expect(await reads() - start).toBe(31 + 30); // a page of 30 (+1 to know there is more) and their 30 reflection counts
+  await phone.getByRole('button', { name: '더 보기' }).click();
+  await expect(phone.locator('.diary-row')).toHaveCount(42);
+  // Search finds an old diary that was not on screen: everything is read first.
+  await phone.getByRole('button', { name: '칭찬 검색하기' }).click();
+  const field = phone.getByPlaceholder('칭찬 검색하기');
+  await field.fill('가상 칭찬 0');
+  await field.press('Enter');
+  await expect(phone.getByText('칭찬 1개')).toBeVisible();
+  // FETCH-08: drawing a diary reads the index (no text) and only the one diary that was picked, then its reflections.
+  await phone.goto('/?emulatorUser=A');
+  await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+  await phone.evaluate(() => { Math.random = () => 0; });
+  const before = await reads();
+  await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
+  await phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
+  await expect(phone.getByText('12월 가상 칭찬 0', { exact: true })).toBeVisible({ timeout: 10_000 });
+  expect(await reads() - before).toBe(42 + 1 + 1);
 });
 
 test('INTRO-07: the first visit belongs to the account on the server, never to the device', async ({ browser }) => {
