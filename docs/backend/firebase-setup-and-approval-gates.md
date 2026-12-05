@@ -24,14 +24,15 @@ npm run test:firebase
 | `reflections/{id}` | 덧붙인 마음. `entryId`로 일기와 1:N 연결 |
 | `preferences/current` | 설정. 키 이름은 앱 계약과 같은 `reducedMotion`. **`boundaryHour`는 서버 API(`PUT /preferences/boundary-hour`)만 바꿀 수 있음** |
 | `artworkSeen/{key}` | 소개를 본 작품. 키의 `/`는 `__`로 바꿈 |
-| `trash/{entryId}` | 삭제한 일기(현재 본문 그대로)와 `deletedAt`, `purgeAt`(7일 뒤). 덧붙인 마음은 `reflections`에 남아 함께 복원·파기된다. **서버 전용**(`GET /trash`로만 보여줌) |
+| `trash/{entryId}` | 삭제한 일기(현재 본문 그대로)와 `deletedAt`, `purgeAt`(7일 뒤). 덧붙인 마음은 `reflections`에 남되 **같은 `purgeAt`이 붙어** 함께 복원·파기된다. 마음에 `purgeAt`이 있으면 앱이 고치거나 지울 수 없다(Rules 모양 검사). **서버 전용**(`GET /trash`로만 보여줌) |
 | `drafts/{slot}` | 초안 원문. 새 글은 `new-current`, 수정은 `edit-{entryId}`. **서버 전용** |
 | `writingSessions/{draftId}` | 서버가 날짜를 확인한 기록과 종료 표시. 원문 없음. **서버 전용** |
 | `operations/{mutationId}` | 저장 완료 기록. 원문 없음. **서버 전용** |
-| `/userLifecycle/{uid}` | 계정·콘텐츠 세대와 상태. 사용자 데이터를 지워도 초기화되지 않도록 `users` 밖에 둔다. **서버 전용** |
+| `/userLifecycle/{uid}` | 계정·콘텐츠 세대와 상태, 확인한 서비스 안내 버전(`notice`). 탈퇴하면 `withdrawnAt`, `dataDeleted`, `retentionUntil`(6개월, 초기 검토안)이 붙는다. 사용자 데이터를 지워도 초기화되지 않도록 `users` 밖에 둔다. **서버 전용** |
+| `/withdrawalEvents/{random}` | 탈퇴 사유만: `withdrawnOn`(날짜), `reasonCode`, 기타일 때만 `reasonDetail`(200자), `reasonPolicyVersion`, `retentionUntil`. **UID·시각·일기 내용 없음.** `reasonDetail`은 색인 제외. **서버 전용**(Rules 기본 거부) |
 | `ideas/*`, `artworkCatalog/*`, `monthlySnapshots/*` 등 나머지 | **모두 차단**. 쓰는 코드가 없어 2026-12-04에 규칙에서 뺐다 |
 
-본문, 제목, 질문, 마음은 검색할 필요가 없으므로 초안과 휴지통을 포함해 단일 필드 색인에서 제외한다. 초안과 작성 세션의 `expiresAt`도 제외한다. **TTL 정책은 설정하지 않았다.**
+본문, 제목, 질문, 마음은 검색할 필요가 없으므로 초안과 휴지통을 포함해 단일 필드 색인에서 제외한다. 초안과 작성 세션의 `expiresAt`도 제외한다. 매일 정리 작업이 쓰는 `trash.purgeAt`, `reflections.purgeAt`의 컬렉션 그룹 색인을 `firestore.indexes.json`에 추가했다(2026-12-05, **아직 배포하지 않음 — 승인 필요**). **TTL 정책은 설정하지 않았다.**
 
 ### 초안에서 해결한 차이
 
@@ -58,9 +59,11 @@ npm run test:firebase
 | 저장 | 일기, 색인, 저장 완료 기록, 초안 종료를 한 트랜잭션에서 처리. 새 일기 ID는 `draftId`와 같아 중복 생성 불가 |
 | 일기 삭제 | `POST /entries/{id}/delete`: 일기를 `trash`로 옮기고 색인과 그 일기의 수정 초안 본문을 지운다(한 트랜잭션). 마음은 남는다. 다른 기기가 먼저 고쳤으면 `revision_changed`. 이미 없으면 `deleted: false` |
 | 휴지통 | `GET /trash`: 만료 전 목록(날짜, 제목, 본문 앞 80자, 남은 기간). `POST /trash/{id}/restore`: 7일 안이면 원래 날짜·본문·마음과 함께 복원하고 `revision`을 올린다(삭제 전에 시작한 수정 초안은 저장 불가). 만료면 `expired`. `POST /trash/{id}/purge`: 마음과 함께 바로 파기 |
-| 만료 정리 | `GET /account`와 `GET /trash`가 만료된 항목을 마음과 함께 지운다(한 번에 20개). **앱을 다시 열지 않는 사용자의 만료 항목은 TTL 정책이나 예약 작업이 있어야 지워진다(승인 필요)** |
+| 만료 정리 | `GET /account`와 `GET /trash`가 만료된 항목을 마음과 함께 지운다(한 번에 20개). 앱을 다시 열지 않는 사용자는 매일 정리 작업 `sweepExpired`(함수 `dailyCleanup`, 04:30 KST)가 `purgeAt`이 지난 휴지통 문서와 마음을 지운다. 문서마다 따로 지우므로 반복·중단 후 재개해도 안전하다. **함수와 Cloud Scheduler 배포는 승인 필요.** 같은 필드에 TTL 정책을 걸어도 일기와 마음이 각각 지워진다(승인 필요) |
 | 전체 삭제 | `POST /account/delete-all`: `contentEpoch`를 먼저 올린 뒤 일기·색인·마음·휴지통·초안·세션·저장 기록을 삭제. `joinedAt`, 설정, 본 안내 기록은 유지. 이전 세대의 재요청은 거부 |
-| 탈퇴 | `POST /account/withdraw`: 계정을 `withdrawn`으로 먼저 바꿔 모든 쓰기를 막은 뒤 `users/{uid}` 전체를 삭제. 다시 보내도 성공. 화면: 설정 > 기록 관리 > 탈퇴하기(2단계 확인). 탈퇴 뒤에는 앱을 다시 시작하지 않고 '탈퇴했어요' 화면만 보여준다. **나중에 다시 로그인하면 빈 계정으로 재가입된다. 재가입 확인 화면과 약관·개인정보 동의는 아직 없음** |
+| 탈퇴 | `POST /account/withdraw {reasonCode?, reasonDetail?}`: 한 트랜잭션에서 계정을 `withdrawn`으로 바꾸고 사유를 `withdrawalEvents`에 남긴 뒤, `users/{uid}` 전체와 **Firebase Auth 사용자**를 삭제하고 `dataDeleted: true`를 기록한다. 사유는 없어도 된다(`skipped`). 다시 보내도 성공하고 사유는 한 번만 남는다. 중간에 실패하면 `dataDeleted: false`로 남아 재시도나 매일 정리 작업이 마무리한다. 화면: 설정 > 기록 관리 > 탈퇴하기 → 사유 → 최종 확인 |
+| 재가입 | 탈퇴한 계정의 `GET /account`는 `withdrawn`을 돌려주고 **저절로 가입하지 않는다.** 앱이 '다정록을 다시 시작할까요?'를 묻고, 사용자가 고르면 `POST /account/rejoin`이 세대를 올리고 가입 시각을 새로 기록한다. 탈퇴 전에 로그인한 토큰은 재가입 후에도 거부한다(`withdrawnAt` 유지) |
+| 서비스 안내 | `GET /account`가 `notice {required, confirmed}`를 준다. `required`가 있으면 일기 저장(`commit`) 전에 `POST /account/notice {version}`으로 확인해야 하고, 서버 시각과 버전을 `userLifecycle.notice`에 남긴다. 확인 전에는 `notice_required`(428). 버전이 바뀌면 다시 확인한다. 초안 자동 저장은 막지 않는다 |
 
 - **마감된 달의 작품에는 새 기록이 들어가지 않는다**([명세 48](../spec/48_Artwork_Close_by_Day_Boundary_and_Edit_Correction_2026-12-02.md)). 일기를 저장할 때 서버가 판단하며 요청으로 바꿀 수 없다. 서버 시각에 사용자의 하루 경계를 적용한 서비스 날짜가 다음 달이 되면 이전 달을 마감한다. 작성할 수 있는 날짜는 지금처럼 실제 KST 오늘까지다.
   - `artworkExcluded: true`: 달이 마감된 뒤 처음 저장한 글. 달력·목록·검색에만 나온다. 이후 수정해도 바뀌지 않고, 색인에도 있어서 본문을 읽지 않고 작품 일수를 셀 수 있다.
@@ -115,7 +118,8 @@ npm run test:firebase
 | 함수 | 하는 일 | 비밀값 |
 |---|---|---|
 | `tossAuth` | 토스 코드 → mTLS 교환 → HMAC 사용자 ID → custom token | `TOSS_MTLS_CERT`, `TOSS_MTLS_PRIVATE_KEY`, `AUTH_UID_PEPPER` |
-| `diaryApi` | 초안, 일기 저장·삭제, 전체 삭제, 탈퇴, 하루 경계 | 없음 |
+| `diaryApi` | 초안, 일기 저장·삭제, 전체 삭제, 탈퇴(Auth 사용자 삭제 포함), 재가입, 서비스 안내 확인, 하루 경계 | 없음 |
+| `dailyCleanup` | 매일 04:30 KST `sweepExpired`: 만료 휴지통과 마음, 끝나지 않은 탈퇴, 보존 기간이 지난 탈퇴 기록. 개수만 기록 | 없음. **Cloud Scheduler 작업 1개가 생김(승인 필요)** |
 
 - 서울(`asia-northeast3`), Node 22, `firebase-functions` 7.4.0, `firebase-admin` 14.5.1. 함수 소스는 `backend/`이며 테스트와 마이그레이션은 올리지 않는다(`firebase.json`).
 - 두 함수 모두 `ALLOWED_ORIGINS`(토스 WebView의 정확한 HTTPS 출처)만 허용한다. **실제 출처는 아직 확인하지 못했다.** 실기기에서 확인한 뒤 정한다.
