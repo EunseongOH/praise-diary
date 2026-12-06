@@ -84,7 +84,7 @@ export function HomeShell(p: HomeProps) {
       {current && p.firstVisitHint && <aside className="home-first-hint" aria-label="첫 칭찬 안내">
         <div className="home-first-hint__copy">
           <p className="home-first-hint__title">오늘의 작은 칭찬부터 시작해요.</p>
-          <p>아래 버튼을 눌러 칭찬을 남겨보세요. 남긴 글자들이 모여 이달의 작품을 만들어요.</p>
+          <p>나에게 남긴 칭찬이 모여 이달의 작품이 돼요.</p>
         </div>
         <button type="button" className="home-first-hint__close" onClick={p.onDismissFirstVisitHint} aria-label="첫 칭찬 안내 닫기">닫기</button>
       </aside>}
