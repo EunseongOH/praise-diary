@@ -108,6 +108,37 @@
 .rediscover-actions{display:flex;flex-direction:column;gap:var(--gap-component);width:100%}
 .rediscover-handoff{position:absolute;inset:0 var(--gutter) auto;z-index:11;padding-block:var(--gutter);pointer-events:none;opacity:0;text-align:start}
 .rediscover-handoff .diary-paper{will-change:transform,opacity}
+
+/* One physical DiaryContent remains mounted throughout the 3D/SVG -> reader
+   transition. Its viewport position stays constant even when the tab bar and
+   the 꺼내보기 app bar disappear: no new card, no relayout, no duplicate flash. */
+.rediscover-reader-bridge{
+  position:fixed;inset:0 auto 0 50%;transform:translateX(-50%);
+  z-index:24;width:min(100%,var(--content-width));height:100dvh;
+  padding:var(--app-top-padding,20px) var(--gutter) max(24px,env(safe-area-inset-bottom));
+  box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;
+  opacity:0;background:transparent;min-width:0;
+}
+.rediscover-reader-bridge[data-phase=drawing]{pointer-events:none}
+.rediscover-reader-bridge[data-phase=drawing] .diary-reader-header,
+.rediscover-reader-bridge[data-phase=drawing] .diary-add-action{opacity:0;visibility:hidden}
+.rediscover-reader-bridge[data-phase=drawing] .diary-paper{will-change:transform,opacity}
+.rediscover-reader-bridge[data-phase=ready]{
+  opacity:1!important;background:var(--background);pointer-events:auto
+}
+.rediscover-reader-bridge[data-phase=ready] .diary-paper{
+  transform:none!important;opacity:1!important;will-change:auto
+}
+.rediscover-reader-bridge[data-phase=ready] .diary-original,
+.rediscover-reader-bridge[data-phase=ready] .reflection-section{opacity:1!important}
+.rediscover-reader-bridge[data-phase=ready] .diary-reader-header,
+.rediscover-reader-bridge[data-phase=ready] .diary-add-action{
+  opacity:1;visibility:visible;transition:opacity .16s ease-out
+}
+@media(prefers-reduced-motion:reduce){
+  .rediscover-reader-bridge[data-phase=ready] .diary-reader-header,
+  .rediscover-reader-bridge[data-phase=ready] .diary-add-action{transition:none}
+}
 .app-shell[data-drawing=true]{overflow-x:clip}
 .app-shell[data-drawing=true]>.app-bar{transition:opacity .18s ease}
 @media(max-width:348px){.rediscover-jar{width:min(100%,240px)}.rediscover-screen[data-locked=true] .rediscover-jar{width:min(100%,185px)}}
