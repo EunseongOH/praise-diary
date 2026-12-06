@@ -1,26 +1,100 @@
-import {useEffect,useId,useMemo,useRef} from 'react';
-import type {ReactNode} from 'react';
-import {DRAW_DURATION,applyJarFrame,jarMarkup,stackCount} from '../graphics/rediscover-motion.mjs';
-type Props={entryCount:number;pick?:number;onComplete?:()=>void;reducedMotion:boolean;preview?:ReactNode};
-export function JarArtwork({entryCount,pick=-1,onComplete,reducedMotion,preview}:Props){
- const id=useId(),root=useRef<HTMLDivElement>(null),overlay=useRef<HTMLDivElement|null>(null),done=useRef(onComplete);
- done.current=onComplete;
- const count=stackCount(entryCount),drawing=pick>=0&&pick<count;
- const markup=useMemo(()=>({__html:jarMarkup(count,pick,id)}),[count,pick,id]);
- useEffect(()=>{
-  if(!drawing||!root.current)return;
-  const media=window.matchMedia('(prefers-reduced-motion: reduce)');
-  if(reducedMotion||media.matches){done.current?.();return}
-  let raf=0,start:number|undefined,active=true;
-  const finish=()=>{if(!active)return;active=false;cancelAnimationFrame(raf);done.current?.()};
-  const change=()=>{if(media.matches)finish()};
-  media.addEventListener('change',change);
-  const tick=(now:number)=>{if(!active||!root.current)return;start??=now;const elapsed=Math.min(DRAW_DURATION,now-start);applyJarFrame(root.current,overlay.current,count,pick,elapsed);if(elapsed>=DRAW_DURATION)finish();else raf=requestAnimationFrame(tick)};
-  raf=requestAnimationFrame(tick);
-  return()=>{active=false;cancelAnimationFrame(raf);media.removeEventListener('change',change)};
- },[count,pick,drawing,reducedMotion]);
- return <>
-  <div ref={root} className="rediscover-jar" data-note-count={count} data-phase={drawing?'select':'closed'} aria-hidden="true" dangerouslySetInnerHTML={markup}/>
-  {drawing&&preview&&<div ref={el=>{overlay.current=el;el?.setAttribute('inert','')}} className="rediscover-handoff" aria-hidden="true">{preview}</div>}
- </>;
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { DRAW_DURATION, applyJarFrame, jarMarkup, stackCount } from '../graphics/rediscover-motion.mjs';
+import { CORKS, RIMS, improvedJarMarkup } from '../dev/glassLab/neck';
+
+/**
+ * WebGL is deliberately opt-in until real iOS/Android Toss WebView verification.
+ * When disabled, V10 stays byte-for-byte the original operating experience.
+ * When enabled, the chosen K4/R2* SVG is an always-available fallback.
+ * Three.js is loaded only after opening 꺼내보기 (never on home or write).
+ */
+const GLASS_3D = import.meta.env.VITE_GLASS_3D === '1';
+const ShaderJarArtwork = GLASS_3D ? lazy(() => import('./ShaderJarArtwork')) : null;
+
+export type JarProps = {
+  entryCount: number; pick?: number; onComplete?: () => void; reducedMotion: boolean; preview?: ReactNode;
+};
+type SvgProps = JarProps & { improved?: boolean; hidden?: boolean };
+
+/** Existing V10 draw/reader handoff remains the fallback and reduced-motion path. */
+function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, preview, improved = false, hidden = false }: SvgProps) {
+  const id = useId(), root = useRef<HTMLDivElement>(null), overlay = useRef<HTMLDivElement | null>(null), done = useRef(onComplete);
+  done.current = onComplete;
+  const count = stackCount(entryCount), drawing = pick >= 0 && pick < count;
+  const markup = useMemo(() => ({ __html: improved
+    ? improvedJarMarkup(count, pick, id, CORKS.artisan!.p, RIMS.chosen!.p)
+    : jarMarkup(count, pick, id) }), [count, pick, id, improved]);
+  useEffect(() => {
+    if (!drawing || !root.current) return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (reducedMotion || media.matches) { done.current?.(); return; }
+    let raf = 0, start: number | undefined, active = true;
+    const finish = () => { if (!active) return; active = false; cancelAnimationFrame(raf); done.current?.(); };
+    const change = () => { if (media.matches) finish(); };
+    const visibility = () => { if (document.hidden) finish(); };
+    media.addEventListener('change', change);
+    document.addEventListener('visibilitychange', visibility);
+    const tick = (now: number) => {
+      if (!active || !root.current) return;
+      start ??= now;
+      const elapsed = Math.min(DRAW_DURATION, now - start);
+      applyJarFrame(root.current, overlay.current, count, pick, elapsed);
+      if (elapsed >= DRAW_DURATION) finish();
+      else raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      active = false; cancelAnimationFrame(raf); media.removeEventListener('change', change);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [count, pick, drawing, reducedMotion]);
+  return <>
+    <div ref={root} className={`rediscover-jar ${hidden ? 'rediscover-jar--inactive' : ''}`}
+      data-engine={improved ? 'svg-chosen' : 'svg-v10'} data-note-count={count} data-phase={drawing ? 'select' : 'closed'}
+      aria-hidden="true" dangerouslySetInnerHTML={markup}/>
+    {drawing && preview && <div ref={el => { overlay.current = el; el?.setAttribute('inert', ''); }}
+      className="rediscover-handoff" aria-hidden="true">{preview}</div>}
+  </>;
+}
+
+/**
+ * Choose a renderer once at draw start. A slow import may improve the idle jar,
+ * but must NEVER replace an in-progress SVG draw or restart its selected note.
+ * Context loss during 3D draw switches to the same selected-note SVG path.
+ */
+export function JarArtwork(props: JarProps) {
+  const [available, setAvailable] = useState(false);
+  const [chosen, setChosen] = useState<'svg' | '3d' | null>(null);
+  const done = useRef(props.onComplete), finished = useRef(false);
+  done.current = props.onComplete;
+  const count = stackCount(props.entryCount), pick = props.pick ?? -1, drawing = pick >= 0 && pick < count;
+  const reduced = props.reducedMotion;
+  const webglAllowed = GLASS_3D && !reduced;
+  const mode = drawing ? chosen ?? (webglAllowed && available ? '3d' : 'svg') : (webglAllowed && available ? '3d' : 'svg');
+  useEffect(() => {
+    if (drawing && chosen === null) setChosen(webglAllowed && available ? '3d' : 'svg');
+    if (!drawing) { setChosen(null); finished.current = false; }
+  }, [drawing, chosen, available, webglAllowed]);
+  const complete = () => {
+    if (finished.current) return;
+    finished.current = true;
+    done.current?.();
+  };
+  const onReady = (ready: boolean) => {
+    setAvailable(ready);
+    if (!ready && drawing && mode === '3d') setChosen('svg');
+  };
+  if (!GLASS_3D) return <SvgJarArtwork {...props} onComplete={complete}/>;
+
+  const useThree = mode === '3d';
+  return <>
+    <SvgJarArtwork {...props} pick={useThree ? -1 : pick} preview={useThree ? undefined : props.preview}
+      onComplete={complete} improved hidden={useThree}/>
+    {ShaderJarArtwork && webglAllowed && <Suspense fallback={null}>
+      <ShaderJarArtwork entryCount={props.entryCount} pick={useThree ? pick : -1}
+        onComplete={useThree ? complete : undefined} preview={useThree ? props.preview : undefined}
+        onReady={onReady} active={useThree}/>
+    </Suspense>}
+  </>;
 }
