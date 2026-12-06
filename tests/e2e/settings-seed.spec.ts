@@ -16,7 +16,7 @@ async function openSettings(page: import('@playwright/test').Page) {
 }
 
 for (const width of [320, 390, 430]) {
-  test('settings are grouped, usable and stable at ' + width + 'px', async ({ page }) => {
+  test('settings are grouped, usable and stable at ' + width + 'px', async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
     await openSettings(page);
     await expect(page.locator('.settings-section')).toHaveCount(3);
@@ -25,6 +25,7 @@ for (const width of [320, 390, 430]) {
     await expect(page.getByRole('heading', { name: '서비스' })).toBeVisible();
     await expect(page.getByText('알림 기능은 앱인토스 정책 확인')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '이용 안내', exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('settings-' + width + '.png'), fullPage: true });
 
     for (const row of await page.locator('.setting-row,.setting-switch-row').all()) {
       const geometry = await row.evaluate(el => ({
