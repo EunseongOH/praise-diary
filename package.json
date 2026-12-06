@@ -32,7 +32,10 @@
     "test:ait": "node --test tests/ait-integration.test.mjs",
     "test:draft-sync": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.draft-sync.config.ts\"",
     "test:search:perf": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts --grep @perf\"",
-    "test:firebase": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts\""
+    "test:firebase": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts\"",
+    "build:glass-lab": "vite build -c vite.glass-lab.config.ts",
+    "test:glass-lab": "node --experimental-strip-types --test tests/glass-lab/neck.test.ts tests/glass-lab/pile.test.ts && playwright test -c playwright.glass-lab.config.ts",
+    "review:glass-lab": "playwright test -c playwright.glass-lab.config.ts --grep @review"
   },
   "dependencies": {
     "@apps-in-toss/web-framework": "^3.0.2",
@@ -46,8 +49,10 @@
     "@playwright/test": "1.56.1",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^4.4.1",
     "firebase-admin": "^14.5.1",
+    "three": "0.187.0",
     "typescript": "^5.8.3",
     "vite": "^6.0.0"
   }
