@@ -68,7 +68,7 @@ export function HomeShell(p: HomeProps) {
       <p className="description">{p.status === 'failed' ? COPY.loading.failed : COPY.loading.busy}</p>
       {p.status === 'failed' && <TextAction onClick={() => p.onRetry?.()}>{COPY.loading.retry}</TextAction>}
     </div> : p.mode === 'art' ? <>
-      {p.theme && <h1 className="home-artwork-title">{p.theme.title}</h1>}
+      {p.theme && <h1 className="home-artwork-title" tabIndex={-1}>{p.theme.title}</h1>}
       <div className="home-artwork-stage">
         {p.theme ? <button className="illustration-stage__view" type="button" onClick={p.onArt} aria-label="월간 작품 보기">
           <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}
