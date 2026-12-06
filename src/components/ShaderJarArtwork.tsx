@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { DRAW_DURATION, stackCount } from '../graphics/rediscover-motion.mjs';
 import { createJarScene, defaultOptions, type JarScene, type Options } from '../dev/glassLab/scene';
 import { mix, seg } from '../dev/glassLab/neck';
@@ -8,6 +8,7 @@ type Props = {
   entryCount: number;
   pick: number;
   preview?: ReactNode;
+  handoffRoot?: RefObject<HTMLDivElement | null>;
   active: boolean;
   onComplete?: () => void;
   onReady: (ready: boolean) => void;
@@ -34,7 +35,7 @@ function handoff(root: HTMLElement | null, source: DOMRect | null, t: number) {
 }
 
 /** Isolated GPU lifecycle: lazy mounted, frame only while drawing, dispose on exit. */
-export default function ShaderJarArtwork({ entryCount, pick, preview, active, onReady, onComplete }: Props) {
+export default function ShaderJarArtwork({ entryCount, pick, preview, handoffRoot, active, onReady, onComplete }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<JarScene | null>(null);
@@ -134,7 +135,7 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, active, on
       const elapsed = Math.min(DRAW_DURATION, now - start);
       try {
         scene.frame(elapsed);
-        handoff(overlay.current, scene.noteRect(), elapsed);
+        handoff(handoffRoot?.current ?? overlay.current, scene.noteRect(), elapsed);
       } catch {
         running = false;
         report.current(false); // the parent will restart the *same* selected note via SVG.
@@ -149,7 +150,7 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, active, on
       media.removeEventListener('change', reduce);
       document.removeEventListener('visibilitychange', hidden);
     };
-  }, [drawing, ready, pick, count]);
+  }, [drawing, ready, pick, count, handoffRoot]);
 
   return <>
     <div ref={host} className="rediscover-jar rediscover-jar--three"
