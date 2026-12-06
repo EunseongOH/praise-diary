@@ -18,6 +18,16 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
   const [deleteId,setDeleteId]=useState<string|null>(null);
   const [error,setError]=useState('');
   const [savingReflection,setSavingReflection]=useState(false);
+  // The animated preview is inert. Focus the real close control only after it
+  // becomes an interactive reader, so keyboard and screen-reader users are oriented.
+  useEffect(() => {
+    if (mode !== 'random') return;
+    const frame = requestAnimationFrame(() => {
+      const node = document.querySelector<HTMLButtonElement>('.diary-reader-header button[aria-label="닫기"]');
+      if (node && !node.closest('[inert]')) node.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mode, entry.id]);
   const area=useRef<HTMLTextAreaElement>(null);
   const add=useRef<HTMLDivElement>(null);
   const dirty=Boolean(composer&&composer.body!==composer.initial);

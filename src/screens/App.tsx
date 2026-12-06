@@ -29,7 +29,7 @@ import { COPY, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
 import { SNOWFLAKE_ARTWORK, SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { findPrompt, pickPrompts, type Prompt, type PromptDay } from '../data/prompts';
-import { initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
+import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
@@ -247,7 +247,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const aitReview = import.meta.env.VITE_AIT_REVIEW_BUILD === '1';
   const [drafts] = useState(() => createDrafts(backend
     ? { storage: { ...createDeviceStorage(nativeNav), scope: backend.scope, migrateV1: false }, sync: backend }
-    : { storage: createDeviceStorage(nativeNav) }));
+    : { storage: createDeviceStorage(nativeNav, FULL_FLOW_DEMO ? 'full-flow-preview' : 'browser-preview') }));
   const draftWriter = useRef<DraftSession | null>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -909,6 +909,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {/* The private test against the real server: testers see it on every screen, and enter fake diaries only. */}
     {backend && import.meta.env.VITE_LIVE_TEST === '1' && <p className="small-caption live-test-badge" role="note">{COPY.liveTest}</p>}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
+    {FULL_FLOW_DEMO && <aside className="full-flow-demo-banner">
+      검수용 가상 기록 10건을 사용 중이에요. 기존 일기와 초안은 분리되어 있어요.
+    </aside>}
     <main className={`app-content ${!isTabPage ? 'app-content--no-tabs' : ''} ${page.screen === 'home' ? 'app-content--home-integrated' : ''} ${page.screen==='write'?'app-content--writer':''} ${isArchiveF?'app-content--archive-f':''}`} id="main-content">
       {page.screen === 'home' && <HomeShell month={viewMonth} months={homeMonths} mode={homeMode} today={today} window={entryWindow}
         selectedDay={homeDay} onSelectDay={setSelectedDay}

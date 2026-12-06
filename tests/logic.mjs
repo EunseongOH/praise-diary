@@ -11,7 +11,7 @@ try { ts = require('typescript'); } catch {
 }
 const root=new URL('../src/',import.meta.url);
 function load(file, injectedRequire=()=>{throw Error('unexpected require')}){
- let content=fs.readFileSync(new URL(file,root),'utf8').replaceAll('import.meta.env.VITE_DEMO_DATE','undefined');
+ let content=fs.readFileSync(new URL(file,root),'utf8').replaceAll('import.meta.env.VITE_DEMO_DATE','undefined').replaceAll('import.meta.env.VITE_FULL_FLOW_DEMO','undefined').replaceAll('import.meta.env.VITE_BACKEND','undefined');
  const js=ts.transpileModule(content,{fileName:file,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const module={exports:{}};
  vm.runInNewContext(js,{module,exports:module.exports,require:injectedRequire,Date,Intl,Set,Math,Array,JSON,sessionStorage:{getItem:()=>null,setItem:()=>{}},console},{filename:file});

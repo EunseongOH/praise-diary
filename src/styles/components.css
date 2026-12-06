@@ -69,6 +69,24 @@
    Interactive geometry belongs to the shared Button/TextAction and layout tokens. */
 .rediscover-screen{display:flex;flex-direction:column;align-items:center;gap:var(--gap-section);min-width:0;padding-block:var(--gap-component);text-align:center}
 .rediscover-jar{width:min(100%,310px);aspect-ratio:320/330;flex:none;pointer-events:none}
+
+/* WebGL preview: SVG and 3D share one grid cell. The grid is intentionally
+   NOT positioned: the existing .rediscover-handoff must stay anchored to the
+   app shell so the actual DiaryContent card lands where V10 does. */
+.rediscover-visual-host{display:grid;grid-template-columns:minmax(0,1fr);place-items:center;width:min(100%,310px);aspect-ratio:320/330;flex:none;min-width:0}
+.rediscover-visual-host>.rediscover-jar{grid-column:1;grid-row:1;width:100%;height:100%;min-width:0}
+.rediscover-jar--inactive,.rediscover-jar--three[data-active=false],.rediscover-jar--three[data-ready=false]{visibility:hidden;pointer-events:none}
+.rediscover-jar--three{overflow:hidden;opacity:0;transition:opacity .24s ease-out}
+.rediscover-jar--three[data-ready=true][data-active=true]{opacity:1}
+@media(prefers-reduced-motion:reduce){.rediscover-jar--three{transition:none}}
+.rediscover-jar__canvas{display:block;width:100%;height:100%}
+.rediscover-jar-loading{grid-column:1;grid-row:1;display:flex;align-items:center;justify-content:center;
+  width:100%;height:100%;min-width:0;padding:var(--space-3);box-sizing:border-box;
+  color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);
+  text-align:center;overflow-wrap:anywhere}
+.rediscover-screen[data-locked=true] .rediscover-visual-host{width:min(100%,248px)}
+@media(max-width:348px){.rediscover-visual-host{width:min(100%,240px)}.rediscover-screen[data-locked=true] .rediscover-visual-host{width:min(100%,185px)}}
+
 .rediscover-screen[data-locked=true]{gap:var(--gap-component)}
 .rediscover-screen[data-locked=true] .rediscover-jar{width:min(100%,248px)}
 .rediscover-jar svg{display:block;width:100%;height:100%;overflow:visible}
@@ -543,3 +561,8 @@
   opacity:0;transform:translateY(-4px);
 }
 @media(prefers-reduced-motion:reduce){.home-save-feedback__message,.home-save-feedback__detail{transition:none;transform:none}}
+
+/* QA-only notice, compiled out unless the explicit local-only full-flow flag and URL match. */
+.full-flow-demo-banner{max-width:var(--app-width);margin-inline:auto;padding:var(--space-2) var(--space-3);
+  color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);
+  text-align:center;word-break:keep-all}
