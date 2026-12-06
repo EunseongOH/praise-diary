@@ -207,8 +207,8 @@ test('DATEWIN-12/13, FREEZE-06/09: changing the date keeps the title, text and q
   expect((await saved(page)).at(-1)).toMatchObject({ entryDate: '2027-02-03', artworkExcluded: true, title: '지켜야 할 제목', body: '지켜야 할 본문' });
   await expect.poll(() => draft(page)).toBeNull();
 
-  // "One more" after a past date starts with today.
-  await button(page, '칭찬 하나 더 남기기').click();
+  // The home toolbar's plus still creates a new diary for today, independently of the viewed month.
+  await plus(page).click();
   await expect(writerDate(page)).toHaveAttribute('data-value', '2027-03-20');
   await back(page);
   await expect(page.locator('.home-integrated')).toBeVisible();
