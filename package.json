@@ -35,7 +35,8 @@
     "test:firebase": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts\"",
     "build:glass-lab": "vite build -c vite.glass-lab.config.ts",
     "test:glass-lab": "node --experimental-strip-types --test tests/glass-lab/neck.test.ts tests/glass-lab/pile.test.ts && playwright test -c playwright.glass-lab.config.ts",
-    "review:glass-lab": "playwright test -c playwright.glass-lab.config.ts --grep @review"
+    "review:glass-lab": "playwright test -c playwright.glass-lab.config.ts --grep @review",
+    "dev:full-flow": "node scripts/dev-full-flow.mjs"
   },
   "dependencies": {
     "@apps-in-toss/web-framework": "^3.0.2",

@@ -39,7 +39,7 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, active, on
   const overlay = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<JarScene | null>(null);
   const opts = useRef<Options>({ ...defaultOptions(), pick: -1, count: stackCount(entryCount),
-    dpr: 1.5, transmissionScale: 0.5 });
+    dpr: 2, transmissionScale: 1 });
   const complete = useRef(onComplete), report = useRef(onReady);
   complete.current = onComplete; report.current = onReady;
   const [generation, setGeneration] = useState(0);
@@ -119,6 +119,9 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, active, on
       complete.current?.();
     };
     if (media.matches) { finish(); return; }
+    // GPU frames can stop without throwing (background tab/driver scheduling).
+    // The confirmed picked diary must always become readable, even if the shader stalls.
+    const watchdog = window.setTimeout(finish, DRAW_DURATION + 1200);
     const reduce = () => { if (media.matches) finish(); };
     const hidden = () => { if (document.hidden) finish(); };
     media.addEventListener('change', reduce);
@@ -142,7 +145,7 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, active, on
     };
     raf = requestAnimationFrame(tick);
     return () => {
-      running = false; cancelAnimationFrame(raf);
+      running = false; cancelAnimationFrame(raf); window.clearTimeout(watchdog);
       media.removeEventListener('change', reduce);
       document.removeEventListener('visibilitychange', hidden);
     };

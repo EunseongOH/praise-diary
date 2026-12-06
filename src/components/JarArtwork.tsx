@@ -76,6 +76,7 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
  */
 export function JarArtwork(props: JarProps) {
   const [available, setAvailable] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [osReduced, setOsReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   // A failed capability probe should not fetch the heavy WebGL chunk at all.
   // Release the disposable probe context immediately to respect mobile GPU limits.
@@ -100,28 +101,39 @@ export function JarArtwork(props: JarProps) {
   const count = stackCount(props.entryCount), pick = props.pick ?? -1, drawing = pick >= 0 && pick < count;
   const reduced = props.reducedMotion;
   const webglAllowed = GLASS_3D && webgl2 && !reduced && !osReduced;
-  const mode = !webglAllowed || !available ? 'svg' : drawing ? (chosen ?? '3d') : '3d';
+  const mode = !webglAllowed || unavailable || !available ? 'svg' : drawing ? (chosen ?? '3d') : '3d';
+  // Avoid showing an obviously different SVG jar for a fraction of a second
+  // and then swapping it for glass. Keep the same-sized calm loading stage.
+  const preparing = webglAllowed && !unavailable && !available && !drawing;
   useEffect(() => {
-    if (drawing && (!webglAllowed || !available)) setChosen('svg');
+    if (!preparing) return;
+    const timer = window.setTimeout(() => setUnavailable(true), 5500);
+    return () => window.clearTimeout(timer);
+  }, [preparing]);
+  useEffect(() => {
+    if (drawing && (!webglAllowed || !available || unavailable)) setChosen('svg');
     else if (drawing && chosen === null) setChosen('3d');
     if (!drawing) { setChosen(null); finished.current = false; }
-  }, [drawing, chosen, available, webglAllowed]);
+  }, [drawing, chosen, available, webglAllowed, unavailable]);
   const complete = () => {
     if (finished.current) return;
     finished.current = true;
     done.current?.();
   };
   const onReady = (ready: boolean) => {
+    if (unavailable) return;
+    if (!ready) setUnavailable(true);
     setAvailable(ready);
     if (!ready && drawing && mode === '3d') setChosen('svg');
   };
   if (!GLASS_3D) return <SvgJarArtwork {...props} onComplete={complete}/>;
 
   const useThree = mode === '3d';
-  return <div className="rediscover-visual-host" data-active-engine={mode}>
+  return <div className="rediscover-visual-host" data-active-engine={preparing ? 'preparing' : mode}>
     <SvgJarArtwork {...props} pick={useThree ? -1 : pick} preview={useThree ? undefined : props.preview}
-      onComplete={complete} improved hidden={useThree}/>
-    {ShaderJarArtwork && webglAllowed && <JarLoadBoundary onError={() => { setAvailable(false); setChosen('svg'); }}>
+      onComplete={complete} improved hidden={useThree || preparing}/>
+    {preparing && <div className="rediscover-jar-loading" role="status">유리병을 준비하고 있어요.</div>}
+    {ShaderJarArtwork && webglAllowed && !unavailable && <JarLoadBoundary onError={() => { setUnavailable(true); setAvailable(false); setChosen('svg'); }}>
       <Suspense fallback={null}>
         <ShaderJarArtwork entryCount={props.entryCount} pick={useThree ? pick : -1}
           onComplete={useThree ? complete : undefined} preview={useThree ? props.preview : undefined}

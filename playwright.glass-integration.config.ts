@@ -15,7 +15,7 @@ export default defineConfig({
     launchOptions: { args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
   },
   webServer: {
-    command: 'VITE_GLASS_3D=1 npx vite build --outDir dist-glass-integration --emptyOutDir && npx vite preview --outDir dist-glass-integration --port 4181 --strictPort',
+    command: 'VITE_GLASS_3D=1 VITE_SNOWFLAKE_ARTWORK=1 VITE_FULL_FLOW_DEMO=1 npx vite build --outDir dist-glass-integration --emptyOutDir && npx vite preview --outDir dist-glass-integration --port 4181 --strictPort',
     url: 'http://127.0.0.1:4181',
     reuseExistingServer: false,
     timeout: 180000,
