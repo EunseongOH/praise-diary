@@ -317,7 +317,6 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     forgetSearches(searchCache);
     setState(next); return true;
   };
-  const failed = () => setToast('저장하지 못했어요. 다시 시도해 주세요.');
   /** One server write at a time from the buttons below; a second tap is ignored instead of racing the first. */
   const busyRef = useRef(false);
   const serverWrite = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
