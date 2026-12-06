@@ -172,10 +172,45 @@ test('complete local scenario is isolated from the real session, shows ten sampl
   await expect(reader(page)).toContainText('검수용 칭찬');
 });
 
+
+/** Detect a genuinely painted 2D artwork, not just a mounted React component. */
+async function snowflakeInk(page: Page) {
+  const canvas = page.locator('.home-artwork-stage canvas[data-testid="flake-canvas"]');
+  if (!await canvas.count()) return { pixels: 0, width: 0, height: 0, visible: false };
+  return canvas.evaluate((element: HTMLCanvasElement) => {
+    const ctx = element.getContext('2d');
+    if (!ctx) return { pixels: 0, width: element.width, height: element.height, visible: false };
+    const data = ctx.getImageData(0, 0, element.width, element.height).data;
+    let pixels = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i]! > 20) pixels++;
+      if (pixels >= 100) break;
+    }
+    const bounds = element.getBoundingClientRect(), style = getComputedStyle(element);
+    return { pixels, width: bounds.width, height: bounds.height,
+      visible: bounds.width > 50 && bounds.height > 50 && style.visibility !== 'hidden' && Number(style.opacity) > 0 };
+  });
+}
+
+test('a NEW saved diary paints nontransparent snowflake pixels on home (not merely a placeholder DOM)', async ({ page }, info) => {
+  test.setTimeout(70_000);
+  await open(page, { ...fixture, entries: [], letterDrawUnlockedAt: null });
+  await expect(page.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
+  await page.getByRole('button', { name: '칭찬 남기기', exact: true }).click();
+  await page.getByRole('textbox', { name: '나에게 남길 칭찬' }).fill('오늘 해낸 나를 칭찬해.');
+  await page.getByRole('button', { name: '칭찬 남기기', exact: true }).click();
+  await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
+  await expect(page.getByText('작품을 준비하고 있어요.')).toHaveCount(0);
+  await expect.poll(async () => (await snowflakeInk(page)).pixels, { timeout: 30000 }).toBeGreaterThan(30);
+  expect((await snowflakeInk(page)).visible).toBe(true);
+  await page.locator('.home-artwork-stage').screenshot({ path: info.outputPath('snowflake-real-day-01.png') });
+});
+
 test('one real local diary shows a real first-day December snowflake, not the unavailable placeholder', async ({ page }) => {
   await open(page, { ...fixture, entries: entries.slice(0, 1), letterDrawUnlockedAt: null });
   await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
   await expect(page.locator('.artwork-slot--snowflake')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('[data-snowflake="static"]')).toBeVisible({ timeout: 25000 });
+  await expect.poll(async () => (await snowflakeInk(page)).pixels, { timeout: 30000 }).toBeGreaterThan(30);
   await expect(page.getByText('작품을 준비하고 있어요.')).toHaveCount(0);
 });
