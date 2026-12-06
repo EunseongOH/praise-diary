@@ -561,9 +561,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // The month's other diaries decide the growth. On the server they may not have been read yet: read them now (the new
     // diary is already among them). If that fails, the diary is still saved and the screen shows it without growth.
     let others = state.entries.filter(entry => monthOf(entry.entryDate) === month);
+    let monthReady = true;
     if (backend && !loaded(`month:${month}`)) {
       setSaving(true);
-      others = await fetchKey(`month:${month}`) ?? others;
+      const fetched = await fetchKey(`month:${month}`);
+      monthReady = fetched !== null;
+      others = fetched ?? others;
       setSaving(false);
     }
     others = others.filter(entry => entry.id !== next.id);
@@ -574,7 +577,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // The 15-day target is NOT confirmed for December. Only a deliberate review query may preview that policy.
     const previewGoal = SNOWFLAKE_REVIEW && new URLSearchParams(window.location.search).get('goalPreview') === '15' && theme?.kind === 'snowflake' ? 15 : undefined;
     const target = previewGoal ?? theme?.targetDays ?? null;
-    const mode = closed ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
+    // An incomplete server month cannot establish how many distinct days existed before save.
+    // Keep the confirmed record but do not invent a growth step from partial history.
+    const mode = closed || !monthReady ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
     const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (backend) {
       setState(current => ({ ...current, entries: [...current.entries.filter(entry => entry.id !== next.id), next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter }));
