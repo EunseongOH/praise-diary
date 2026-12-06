@@ -77,6 +77,17 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
 export function JarArtwork(props: JarProps) {
   const [available, setAvailable] = useState(false);
   const [osReduced, setOsReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // A failed capability probe should not fetch the heavy WebGL chunk at all.
+  // Release the disposable probe context immediately to respect mobile GPU limits.
+  const [webgl2] = useState(() => {
+    if (!GLASS_3D) return false;
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const supported = Boolean(gl);
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      return supported;
+    } catch { return false; }
+  });
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const changed = () => setOsReduced(media.matches);
@@ -88,7 +99,7 @@ export function JarArtwork(props: JarProps) {
   done.current = props.onComplete;
   const count = stackCount(props.entryCount), pick = props.pick ?? -1, drawing = pick >= 0 && pick < count;
   const reduced = props.reducedMotion;
-  const webglAllowed = GLASS_3D && !reduced && !osReduced;
+  const webglAllowed = GLASS_3D && webgl2 && !reduced && !osReduced;
   const mode = !webglAllowed || !available ? 'svg' : drawing ? (chosen ?? '3d') : '3d';
   useEffect(() => {
     if (drawing && (!webglAllowed || !available)) setChosen('svg');

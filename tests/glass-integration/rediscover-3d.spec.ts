@@ -47,6 +47,7 @@ test('three.js stays out of home, then loads only on the rediscovery screen', as
   await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
   await expect(page.locator('.rediscover-jar__canvas')).toHaveCount(0); // no ghost jar over the real reading card
   await expect(reader(page).locator('.diary-original')).toContainText('오늘도 차근차근 해냈어.');
+  await expect(page.getByRole('button', { name: '닫기', exact: true })).toBeFocused();
   await page.screenshot({ path: info.outputPath('glass-integrated-reader.png'), fullPage: true });
 
   await page.getByRole('button', { name: '닫기', exact: true }).click();
@@ -142,4 +143,16 @@ test('nine diaries stay locked, the first sentence stays above the bottle', asyn
   await expect(readButton(page)).toHaveCount(0);
   await expect(page.locator('.rediscover-top-copy')).toHaveText('하루하루 나에게 다정한 말을 모아두어요.');
   await expect(page.locator('.rediscover-copy')).toContainText('10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.');
+});
+
+test('failed lazy WebGL chunk leaves the chosen SVG functional', async ({ page }) => {
+  let blocked = 0;
+  await page.route('**/*ShaderJarArtwork*.js', route => { blocked++; return route.abort(); });
+  await open(page);
+  await rediscover(page);
+  await expect.poll(() => blocked, { timeout: 12000 }).toBeGreaterThan(0);
+  await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', 'svg');
+  await expect(page.locator('.rediscover-jar[data-engine="svg-chosen"]')).toBeVisible();
+  await readButton(page).click();
+  await expect(reader(page)).toBeVisible({ timeout: 7000 });
 });

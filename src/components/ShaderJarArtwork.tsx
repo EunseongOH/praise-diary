@@ -50,12 +50,8 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, active, on
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
-    // This 3D pipeline uses textureLod and derivatives; a WebGL1 context is not enough.
-    const supported = (() => {
-      try { return Boolean(document.createElement('canvas').getContext('webgl2')); }
-      catch { return false; }
-    })();
-    if (!supported) { setReady(false); report.current(false); return; }
+    // The parent has already checked WebGL2 and released its probe context.
+    // Any failure to create the real context is handled below as an SVG fallback.
     const canvas = document.createElement('canvas');
     canvas.className = 'rediscover-jar__canvas';
     canvas.setAttribute('aria-hidden', 'true');
