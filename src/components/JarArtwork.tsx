@@ -65,12 +65,19 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
  */
 export function JarArtwork(props: JarProps) {
   const [available, setAvailable] = useState(false);
+  const [osReduced, setOsReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const changed = () => setOsReduced(media.matches);
+    media.addEventListener('change', changed);
+    return () => media.removeEventListener('change', changed);
+  }, []);
   const [chosen, setChosen] = useState<'svg' | '3d' | null>(null);
   const done = useRef(props.onComplete), finished = useRef(false);
   done.current = props.onComplete;
   const count = stackCount(props.entryCount), pick = props.pick ?? -1, drawing = pick >= 0 && pick < count;
   const reduced = props.reducedMotion;
-  const webglAllowed = GLASS_3D && !reduced;
+  const webglAllowed = GLASS_3D && !reduced && !osReduced;
   const mode = drawing ? chosen ?? (webglAllowed && available ? '3d' : 'svg') : (webglAllowed && available ? '3d' : 'svg');
   useEffect(() => {
     if (drawing && chosen === null) setChosen(webglAllowed && available ? '3d' : 'svg');
@@ -88,7 +95,7 @@ export function JarArtwork(props: JarProps) {
   if (!GLASS_3D) return <SvgJarArtwork {...props} onComplete={complete}/>;
 
   const useThree = mode === '3d';
-  return <>
+  return <div className="rediscover-visual-host" data-active-engine={mode}>
     <SvgJarArtwork {...props} pick={useThree ? -1 : pick} preview={useThree ? undefined : props.preview}
       onComplete={complete} improved hidden={useThree}/>
     {ShaderJarArtwork && webglAllowed && <Suspense fallback={null}>
@@ -96,5 +103,5 @@ export function JarArtwork(props: JarProps) {
         onComplete={useThree ? complete : undefined} preview={useThree ? props.preview : undefined}
         onReady={onReady} active={useThree}/>
     </Suspense>}
-  </>;
+  </div>;
 }
