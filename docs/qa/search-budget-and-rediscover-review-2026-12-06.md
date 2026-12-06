@@ -48,7 +48,7 @@
 1. `src/screens/App.tsx` `startDraw()`: 실제 서버에서는 `loads.all==='done'`이 아닌 한 `readIndex()`를 호출한다.
 2. `readIndex()`는 `backend.listIndex()`를 사용한다. 연결부 `src/data/connectBackend.ts`는 `FirestoreDiaryRepository.listIndexBetween(FIRST,LAST)`를 호출한다.
 3. `users/{uid}/entryIndex`를 조회하며 문서당 **ID, 날짜, revision, 마음 수, 작품 상태 등 메타데이터만** 읽는다. 일기 본문은 조회하지 않는다. `getDocsFromServer`로 첫 목록을 전체 읽는다.
-4. `readIndex()`의 Promise는 `indexCache`에 보관돼 동일 앱 세션에서 상태가 바뀌지 않았다면 재사용된다. 로컬 일기/마음 변경 시 `changes.current`로 무효화된다.
+4. `readIndex()`의 Promise는 `indexCache`에 보관돼 동일 앱 세션에서 색인 변경이 없다면 재사용된다. 일기 저장·삭제·복원 등 ID 집합에 영향을 주는 변경에서는 `changes.current`로 무효화한다. **마음 본문만 바뀌는 경우에는 ID 후보가 바뀌지 않으므로 색인 캐시는 그대로 유지**한다(검색 결과 캐시는 별도로 무효화).
 5. `chooseDifferentEntry(index, drawnId)`는 매번 **전체 후보 ID에 동일한 확률**로 임의 추첨하며 ID가 2개 이상이면 직전에 뽑은 ID를 제외한다. `Math.random()` 기반(보안 추첨이 아닌 UX 추첨).
 6. `state.entries`에 본문이 이미 있으면 재사용하고, 없으면 `backend.getEntry(selected.id)`로 **선택된 일기 본문 한 건만** 읽는다.
 7. `pendingDraw` / `readerId` 연동으로 **선택된 일기의 마음**만 `backend.listReflections(id)`를 통해 따로 불러온다(읽은 기록은 `notesLoaded`로 관리).
