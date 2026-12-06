@@ -164,7 +164,8 @@ test('complete local scenario is isolated from the real session, shows ten sampl
   await expect(page.locator('.artwork-slot--snowflake')).toBeVisible({ timeout: 12000 });
   await page.getByRole('button', { name: '꺼내보기', exact: true }).click();
   await expect(page.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true })).toBeVisible();
-  await expect(page.locator('[data-note-count="5"]').first()).toBeVisible();
+  await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', '3d', { timeout: 20000 });
+  await expect(page.locator('.rediscover-jar--three[data-note-count="5"]')).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('praise-diary:prototype:v1'))).toBeNull();
   await page.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
   await expect(reader(page)).toBeVisible({ timeout: 12000 });
