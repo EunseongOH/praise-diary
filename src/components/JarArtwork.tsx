@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { DRAW_DURATION, applyJarFrame, jarMarkup, stackCount } from '../graphics/rediscover-motion.mjs';
 import { CORKS, RIMS, improvedJarMarkup, seg } from '../dev/glassLab/neck';
 
@@ -23,11 +23,12 @@ class JarLoadBoundary extends Component<{ children: ReactNode; onError: () => vo
 
 export type JarProps = {
   entryCount: number; pick?: number; onComplete?: () => void; reducedMotion: boolean; preview?: ReactNode;
+  handoffRoot?: RefObject<HTMLDivElement | null>;
 };
 type SvgProps = JarProps & { improved?: boolean; hidden?: boolean };
 
 /** Existing V10 draw/reader handoff remains the fallback and reduced-motion path. */
-function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, preview, improved = false, hidden = false }: SvgProps) {
+function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, preview, handoffRoot, improved = false, hidden = false }: SvgProps) {
   const id = useId(), root = useRef<HTMLDivElement>(null), overlay = useRef<HTMLDivElement | null>(null), done = useRef(onComplete);
   done.current = onComplete;
   const count = stackCount(entryCount), drawing = pick >= 0 && pick < count;
@@ -48,7 +49,7 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
       if (!active || !root.current) return;
       start ??= now;
       const elapsed = Math.min(DRAW_DURATION, now - start);
-      applyJarFrame(root.current, overlay.current, count, pick, elapsed);
+      applyJarFrame(root.current, handoffRoot?.current ?? overlay.current, count, pick, elapsed);
       if (improved) root.current.querySelectorAll<SVGElement>('.contact-shadow')
         .forEach(shadow => { shadow.style.opacity = String(1 - seg(elapsed, 50, 220)); });
       if (elapsed >= DRAW_DURATION) finish();
@@ -137,7 +138,7 @@ export function JarArtwork(props: JarProps) {
       <Suspense fallback={null}>
         <ShaderJarArtwork entryCount={props.entryCount} pick={useThree ? pick : -1}
           onComplete={useThree ? complete : undefined} preview={useThree ? props.preview : undefined}
-          onReady={onReady} active={useThree}/>
+          handoffRoot={props.handoffRoot} onReady={onReady} active={useThree}/>
       </Suspense>
     </JarLoadBoundary>}
   </div>;
