@@ -888,11 +888,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       </div>}
 
       {page.screen === 'rediscover' && <section className="rediscover-screen" data-locked={!isUnlocked} aria-busy={isDrawing}>
+        {!isUnlocked && <p className="rediscover-top-copy">{COPY.rediscover.locked.split('\n')[0]}</p>}
         <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={state.reducedMotion}
           onComplete={()=>{if(pendingEntry)completeDraw(pendingEntry.id)}}
           preview={pendingEntry?renderReader(pendingEntry,'random'):undefined}/>
         <div className="rediscover-copy">
-          {!isUnlocked?<><p className="rediscover-lead">{COPY.rediscover.locked}</p><p className="description">10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.</p>{total>0&&<p className="small-caption">지금까지 {total}개의 칭찬이 쌓였어요.</p>}</>:total===0?<><h1 className="section-title">{COPY.rediscover.empty}</h1><p className="description">다시 일기를 남기면 언제든 꺼내볼 수 있어요.</p></>:<p className="rediscover-lead">{COPY.rediscover.prompt}</p>}
+          {!isUnlocked?<><p className="rediscover-lead">{COPY.rediscover.locked.split('\n').slice(1).join('\n')}</p><p className="description">10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.</p>{total>0&&<p className="small-caption">지금까지 {total}개의 칭찬이 쌓였어요.</p>}</>:total===0?<><h1 className="section-title">{COPY.rediscover.empty}</h1><p className="description">다시 일기를 남기면 언제든 꺼내볼 수 있어요.</p></>:<p className="rediscover-lead">{COPY.rediscover.prompt}</p>}
         </div>
         <div className="rediscover-actions">
           {!isUnlocked||!total?<Button className="ui-button--full" onClick={()=>startWrite()}>{COPY.rediscover.lockedCta}</Button>:<>
