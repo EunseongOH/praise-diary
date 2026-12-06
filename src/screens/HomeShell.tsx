@@ -2,11 +2,16 @@ import { CalendarGrid } from '../components/Calendar';
 import { Button, CompactSelect, IconButton, TextAction } from '../components/ui';
 import { Icon } from '../components/icons';
 import { ArtworkSlot } from '../graphics/ArtworkSlot';
+import type { SnowflakePlayback } from '../graphics/snowflake/SnowflakeArtwork';
 import type { DiaryEntry, MonthId, MonthTheme } from '../data/types';
 import { COPY } from '../content/copy';
 import { formatMonth, monthOf, shortDay, type EntryWindow } from '../lib/date';
 
 export type HomeMode = 'art' | 'calendar';
+export type HomeSaveFeedback = {
+  eventId: string; month: MonthId; message: string;
+  playback?: SnowflakePlayback; closed: boolean; faded?: boolean; unlock?: boolean;
+};
 type HomeProps = {
   month: MonthId; months: MonthId[]; mode: HomeMode; today: string; window: EntryWindow;
   /** Only in the calendar, and only a date of the month on screen. Both write buttons use it. Without it, they use today. */
@@ -21,6 +26,7 @@ type HomeProps = {
   onIdea?: () => void;
   /** The brief, dismissible hint is a first-run sandbox preview, never a repeated overlay. */
   firstVisitHint?: boolean; onDismissFirstVisitHint?: () => void;
+  saveFeedback?: HomeSaveFeedback | null; onSavePlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void;
 };
 
 export function HomeShell(p: HomeProps) {
@@ -61,8 +67,13 @@ export function HomeShell(p: HomeProps) {
       {p.theme && <h1 className="home-artwork-title">{p.theme.title}</h1>}
       <div className="home-artwork-stage">
         {p.theme ? <button className="illustration-stage__view" type="button" onClick={p.onArt} aria-label="월간 작품 보기">
-          <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}/>
+          <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}
+            variant={p.saveFeedback?.playback ? 'saved' : 'home'} playback={p.saveFeedback?.playback} onPlaybackState={p.onSavePlaybackState}/>
         </button> : <ArtworkSlot writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork}/>}
+      </div>
+      <div className="home-save-feedback" data-active={Boolean(p.saveFeedback)} data-faded={Boolean(p.saveFeedback?.faded)}>
+        {p.saveFeedback && <p className="home-save-feedback__message" role="status">{p.saveFeedback.message}</p>}
+        {p.saveFeedback?.closed && <p className="home-save-feedback__detail">${COPY.write.notInArtwork}</p>}
       </div>
       <p className="home-artwork-count">{artworkDays}일의 칭찬</p>
       {current && days.size === 0 && !p.firstVisitHint && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
