@@ -80,6 +80,9 @@ jobs:
             test-results/**/collection-*.png
             test-results/**/diary-row-*.png
             test-results/**/archive-*.png
+            test-results/**/settings-*.png
+            test-results/**/home-save-*.png
+            test-results/**/rediscover-*.png
             test-results/**/entry-*.png
             test-results/**/draft-popup-*.png
             test-results/entry-*.png
