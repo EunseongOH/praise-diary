@@ -125,3 +125,21 @@ test('small screen/200% text keeps the interactive flow operable', async ({ page
   await expect(reader(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('turning on OS reduced motion mid-extraction completes via SVG instead of hanging', async ({ page }) => {
+  await open(page);
+  await rediscover(page);
+  await expect(page.locator('.rediscover-jar--three[data-ready=true]')).toBeVisible({ timeout: 20000 });
+  await readButton(page).click();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(reader(page)).toBeVisible({ timeout: 7000 });
+  await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+});
+
+test('nine diaries stay locked, the first sentence stays above the bottle', async ({ page }) => {
+  await open(page, { ...fixture, entries: entries.slice(0, 9), letterDrawUnlockedAt: null });
+  await rediscover(page);
+  await expect(readButton(page)).toHaveCount(0);
+  await expect(page.locator('.rediscover-top-copy')).toHaveText('하루하루 나에게 다정한 말을 모아두어요.');
+  await expect(page.locator('.rediscover-copy')).toContainText('10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.');
+});
