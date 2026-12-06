@@ -1228,6 +1228,66 @@ test('SRCH-01/03/07/09/10/14: the server searches; a diary opened from it return
   expect(phone.url()).not.toContain('%');
 });
 
+test('SRCH-04/20/21/22: a month list searches only its month on the server; a diary deleted from the results is gone on return; an account switch during a search never shows the first account\'s answer', async ({ browser }) => {
+  await joined('2026-12-01T00:00:00+09:00');
+  for (let i = 0; i < 5; i++) await seed(`dec${i}`, `2026-12-${10 + i}`, `12월 눈 가상 칭찬 ${i}`);
+  await seed('jan0', '2027-01-05', '1월 눈 가상 칭찬');
+  await lifecycle('B').set({ ownerEpoch: 1, contentEpoch: 1, status: 'active', joinedAt: new Date('2026-12-01T00:00:00+09:00') });
+  await seed('b0', '2026-12-11', 'B의 눈 가상 칭찬', 'B');
+  const phone = await openDevice(browser, { time: '2027-01-10T12:00:00+09:00' });
+  const searches = () => log.filter(l => l.call === 'POST /archive/search').length;
+  // SRCH-04 on screen: December's list searches December only, on the server.
+  await calendar(phone);
+  await showMonth(phone, '2026년 12월');
+  await phone.getByRole('button', { name: '이달의 칭찬 보기' }).click();
+  await phone.getByRole('button', { name: '칭찬 검색하기' }).click();
+  const overlay = phone.getByRole('dialog', { name: '칭찬 검색', exact: true }), field = overlay.getByRole('searchbox', { name: '칭찬 검색' });
+  const results = overlay.locator('.diary-row');
+  await field.fill('눈');
+  await expect(results).toHaveCount(5);
+  expect(await results.evaluateAll(rows => rows.map(row => row.getAttribute('data-entry-id')))).toEqual(['dec4', 'dec3', 'dec2', 'dec1', 'dec0']);
+  expect(searches()).toBe(1);
+  // SRCH-20: delete a diary opened from the results; back in the same search, asked again, without it.
+  await results.nth(2).click();
+  await expect(phone.getByText('12월 눈 가상 칭찬 2', { exact: true }).first()).toBeVisible();
+  await phone.getByRole('button', { name: '일기 삭제하기' }).click();
+  await choose(phone, '삭제하기');
+  await expect(phone.getByText('일기를 삭제했어요. 7일 안에 되살릴 수 있어요.')).toBeVisible();
+  await expect(overlay).toBeVisible();
+  await expect(results).toHaveCount(4);
+  await expect(overlay.locator('.diary-row[data-entry-id="dec2"]')).toHaveCount(0);
+  expect(searches()).toBe(2);
+  expect((await collection('trash').doc('dec2').get()).exists).toBe(true);
+  // SRCH-21: a search still on its way when the account changes. B's screen, from its first frame, never shows A's text.
+  await overlay.getByRole('button', { name: '검색 닫기' }).click();
+  server.slowSearch = 1_500;
+  await field.waitFor({ state: 'detached' });
+  await phone.getByRole('button', { name: '칭찬 검색하기' }).click();
+  await field.fill('가상 칭찬');
+  await field.press('Enter');
+  await expect.poll(() => running).toBeGreaterThan(0);
+  await phone.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => { seen.push(document.documentElement.textContent ?? ''); }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await phone.evaluate(async () => {
+    history.replaceState(null, '', '/?emulatorUser=B');
+    await (window as unknown as { emulatorSignIn: (uid: string) => Promise<unknown> }).emulatorSignIn('B');
+  }).catch(() => 'reloaded');
+  await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => running, { timeout: 10_000 }).toBe(0); // A's slow answer has come back
+  await phone.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
+  await phone.getByRole('button', { name: '칭찬 검색하기' }).click();
+  await field.fill('눈');
+  await expect(results).toHaveCount(1);
+  await expect(results.first()).toHaveAttribute('data-entry-id', 'b0');
+  const seen = await phone.evaluate(() => (window as unknown as { seen?: string[] }).seen ?? []);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.some(text => text.includes('12월 눈') || text.includes('1월 눈'))).toBe(false);
+  expect(await storage(phone)).not.toContain('눈 가상');
+});
+
 test('INTRO-07: the first visit belongs to the account on the server, never to the device', async ({ browser }) => {
   const open = async (user: string) => {
     const context = await browser.newContext();

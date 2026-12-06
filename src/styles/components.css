@@ -337,8 +337,8 @@
 .ui-search-field[data-variant=plain] .ui-field{height:var(--search-plain-height);min-height:var(--search-plain-height);padding-block:var(--space-2);border-radius:0;box-shadow:none}
 .ui-search-field[data-variant=plain] .ui-field-shell:focus-within{box-shadow:none}
 .ui-search-field[data-variant=plain]{flex:1;min-width:0}
-.archive-search-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);column-gap:var(--search-filter-column-gap);align-items:stretch;min-width:0;min-height:var(--touch)}
-.archive-search-filters[data-scoped=true]{grid-template-columns:minmax(0,1fr)}
+/* One filter since v0.16 (no period): the whole row, so a large text size wraps between words, not inside one. */
+.archive-search-filters{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;min-width:0;min-height:var(--touch)}
 .ui-filter-text{display:flex;align-items:center;justify-content:flex-start;gap:var(--gap-text);width:100%;min-width:0;min-height:var(--touch);height:100%;padding:var(--space-1) 0;border:0;border-radius:0;background:transparent;color:var(--muted);font:500 var(--type-supporting)/1.45 var(--font-body);text-align:start}
 .ui-filter-text>span{min-width:0;overflow-wrap:anywhere}.ui-filter-text>.dj-icon{flex:none}
 .ui-filter-text[aria-pressed=true],.ui-filter-text[data-active=true],.ui-filter-text[aria-expanded=true]{color:var(--accent)}
@@ -358,7 +358,6 @@
 @media(hover:hover){.ui-filter-text:hover:not(:disabled){background:transparent;color:var(--ink)}.ui-filter-text[aria-pressed=true]:hover,.ui-filter-text[data-active=true]:hover,.ui-filter-text[aria-expanded=true]:hover{color:var(--accent)}.ui-period-heading:hover,.ui-period-cell:hover:not(:disabled):not([aria-pressed=true]){background:var(--surface-green)}}
 .ui-period-trigger[aria-expanded=true]>.dj-icon:last-child{transform:rotate(180deg)}
 .ui-filter-text:focus:not(:focus-visible){outline:none}
-@media(max-width:350px){.archive-search-filters{column-gap:var(--search-filter-narrow-gap)}}
 @media(forced-colors:active){.ui-search-field[data-variant=plain] .ui-field-shell::after{background:CanvasText}.ui-search-field[data-variant=plain] .ui-field-shell:focus-within::after{background:Highlight}}
 
 

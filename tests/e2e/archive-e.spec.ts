@@ -126,3 +126,46 @@ test('SRCH-02: search waits 400 ms after typing, never while a letter is compose
  await expect(results).toHaveCount(1);
  await expect(results.first()).toContainText('기록 64');
 });
+
+test('SRCH-23: search with text at 200 % on 390 and 320 px phones, and with a keyboard or screen reader',async({page})=>{
+ await seed(page);
+ // Text at 200 % (the phone's or WebView's text size): every size here is in rem. The app's narrowest layout is 320 px
+ // (html min-width); page zoom below that scrolls sideways everywhere in the app, not only here.
+ for(const width of [390,320]){
+  await page.setViewportSize({width,height:844});
+  await page.goto('/');
+  await page.addStyleTag({content:'html{font-size:200% !important}'});
+  await page.getByRole('button',{name:'내가 남긴 칭찬 보기'}).click();
+  const open=page.getByRole('button',{name:'칭찬 검색하기'});
+  await open.click();
+  const overlay=page.getByRole('dialog',{name:'칭찬 검색',exact:true}),search=overlay.getByRole('searchbox',{name:'칭찬 검색'});
+  const close=overlay.getByRole('button',{name:'검색 닫기'}),filter=overlay.getByRole('button',{name:'마음이 담긴 칭찬'});
+  await expect(search).toBeFocused();
+  expect(await page.evaluate(()=>getComputedStyle(document.documentElement).fontSize)).toBe('32px');
+  const noSideScroll=()=>page.evaluate(()=>[document.documentElement.scrollWidth-innerWidth,...[...document.querySelectorAll('.archive-search-overlay, .archive-search-results')].map(el=>el.scrollWidth-el.clientWidth)].every(d=>d<=1));
+  const inside=async(target:typeof search)=>{const box=(await target.boundingBox())!;return box.x>=0&&box.x+box.width<=width+0.5};
+  expect(await noSideScroll(),`${width}px`).toBe(true);
+  for(const target of [search,close,filter]) expect(await inside(target),`${width}px`).toBe(true);
+  for(const target of [close,filter]) expect((await target.boundingBox())!.height,`${width}px touch`).toBeGreaterThanOrEqual(44);
+  expect((await search.boundingBox())!.width,`${width}px field`).toBeGreaterThanOrEqual(120); // room for a few large letters
+  // One line: the only filter has the whole row (it had a third of it, and broke into two lines, before v0.16.1).
+  const lines=await filter.locator('span').evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);return [...r.getClientRects()].map(x=>Math.round(x.width))});
+  expect(lines.length,`${width}px label lines`).toBe(1);
+  await expect(filter).toHaveAttribute('aria-pressed','false');
+  await search.fill('용기');
+  await expect(overlay.locator('.diary-row').first()).toBeVisible();
+  await expect(overlay.getByRole('status')).toHaveText('찾은 칭찬을 보여 드려요.'); // announced, never a count
+  expect(await noSideScroll(),`${width}px results`).toBe(true);
+  const more=overlay.getByRole('button',{name:'더 보기',exact:true});
+  await more.scrollIntoViewIfNeeded();
+  expect(await inside(more)).toBe(true);
+  await search.fill('없는 가상 말');
+  await expect(overlay.getByRole('status')).toContainText('찾는 칭찬이 없어요.');
+  expect(await noSideScroll(),`${width}px empty`).toBe(true);
+  // The keyboard stays in the dialog, and Escape returns to the button that opened it.
+  for(let i=0;i<8;i++){await page.keyboard.press('Tab');expect(await page.evaluate(()=>Boolean(document.activeElement?.closest('[role="dialog"]')))).toBe(true)}
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
+  await expect(open).toBeFocused();
+ }
+});

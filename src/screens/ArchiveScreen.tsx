@@ -157,7 +157,7 @@ export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initi
      <SearchField variant="plain" value={query} placeholder="칭찬 검색하기" onChange={setQuery} onCommit={settle} onEnter={commit} onFocusInput={el=>{input.current=el}}/>
      <IconButton icon="close" label="검색 닫기" onClick={closeSearch}/>
     </div>
-    <div className="archive-search-filters" data-scoped={Boolean(scopeMonth)}>
+    <div className="archive-search-filters">
      <FilterToggle variant="text" label="마음이 담긴 칭찬" pressed={withReflection} onChange={v=>{commit(query);setWithReflection(v);if(results.current)results.current.scrollTop=0}}/>
     </div>
    </header>
@@ -167,6 +167,7 @@ export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initi
     :!shown?statusView(COPY.search.busy)
     :failed?statusView(COPY.search.failed,shown.status==='limited'?COPY.search.limitHelp:COPY.search.failedHelp,retry(false),true)
     :!shown.items.length?statusView(COPY.search.empty,COPY.search.emptyHelp,<Button variant="secondary" onClick={resetSearch}>검색 조건 초기화</Button>):<>
+     <p className="sr-only" role="status">{COPY.search.found}</p>
      <div className="archive-results"><TextAction onClick={resetSearch} density="toolbar">초기화</TextAction></div>
      <div className="diary-list" data-variant="A">{shown.items.map((item,i)=><DiaryRow key={item.entry.id} entry={item.entry} reflectionCount={item.reflectionCount} query={committed}
       reflectionMatch={item.match?.field==='reflection'?item.match.snippet:undefined} divider={i<shown.items.length-1} onOpen={e=>open(e,true,item.reflectionCount)}/>)}</div>

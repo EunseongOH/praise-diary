@@ -48,19 +48,26 @@ const RETENTION_DAYS = 183;
 const BATCH = 400;
 /** Archive search (POST /archive/search). Firestore has no substring search, so the server reads the diaries in the
  * archive's order and checks each one with its reflections (fetched with "in" queries of 30 IDs, Firestore's limit, in
- * parallel). Chunks start at SEARCH_CHUNK diaries, so a common word costs little, and double up to SEARCH_CHUNK_MAX, so a
- * rare one needs fewer round trips. One call stops at its page, or after about SEARCH_MAX_READS documents (one chunk
- * more at most), SEARCH_DEADLINE_MS or SEARCH_MAX_BYTES: then it returns what it found with a cursor, and the app asks
- * again from there. A diary is never skipped and "nothing found" is only said after the last diary was checked. */
+ * parallel, SEARCH_NOTE_PAGE at a time). Chunks start at SEARCH_CHUNK diaries, so a common word costs little, and double
+ * up to SEARCH_CHUNK_MAX, so a rare one needs fewer round trips. No new chunk starts after SEARCH_MAX_READS documents,
+ * SEARCH_DEADLINE_MS or SEARCH_MAX_BYTES, and nothing at all is read beyond SEARCH_CALL_READS: then the call returns what
+ * it found with a cursor before the first diary it could not finish, and the app asks again from there. A diary is never
+ * skipped and "nothing found" is only said after the last diary was checked. */
 const SEARCH_PAGE = 30;
 const SEARCH_CHUNK = 30;
 const SEARCH_CHUNK_MAX = 240;
 const SEARCH_MAX_READS = 2_000;
+/** Never more in one call, reflections included. Reserved from the user's budget before the first read. */
+const SEARCH_CALL_READS = 3_000;
+/** Reflections per query: at most 8 x 50 of them (12,000 letters each at most) are held at once. */
+const SEARCH_NOTE_PAGE = 50;
 const SEARCH_DEADLINE_MS = 8_000;
 const SEARCH_MAX_BYTES = 2 * 1024 * 1024;
 const SEARCH_CURSOR_MS = 30 * 60_000;
 /** Documents one user's searches may read in a minute, per server instance (see makeRateLimit). */
 const SEARCH_READS_PER_MINUTE = 20_000;
+/** Searches running at once in one server instance (256 MiB, up to 80 requests at once): the rest get search_limit. */
+const SEARCH_PARALLEL = 4;
 /** Stored with each withdrawal reason, so the meaning of a code can change later without guessing. */
 export const WITHDRAW_REASON_VERSION = 'withdraw-reasons-v1';
 const REASONS = ['rarely_used', 'hard_to_keep', 'inconvenient', 'missing_features', 'privacy', 'other', 'no_answer', 'skipped'];
@@ -183,7 +190,8 @@ function assertSession(session, request, account, at) {
 /** An entry in the trash cannot be edited. (The trash itself is a later stage.) */
 const isEditable = entry => entry.exists && !entry.data().deletedAt && (entry.data().status ?? 'active') === 'active';
 
-/** At most `perMinute` calls (or `weight`s) per key in each minute. Returns how long to wait, or 0.
+/** At most `perMinute` calls (or `weight`s) per key in each minute. Returns how long to wait, or 0. A negative weight
+ * gives back part of a reservation; a refused call keeps its weight until the minute ends.
  * ponytail: in memory, per server instance, so the real limit is perMinute x instances (maxInstances caps it). Move it
  * to a shared store if that is ever too loose. */
 export function makeRateLimit(perMinute, now = Date.now) {
@@ -196,7 +204,8 @@ export function makeRateLimit(perMinute, now = Date.now) {
       window = { start: at, count: 0 };
       windows.set(key, window);
     }
-    return (window.count += weight) > perMinute ? window.start + 60_000 - at : 0;
+    // Never below 0: what is given back after the minute changed only lowers the new minute to nothing.
+    return (window.count = Math.max(0, window.count + weight)) > perMinute ? window.start + 60_000 - at : 0;
   };
 }
 
@@ -234,7 +243,7 @@ async function finishWithdrawal(db, deleteAuthUser, uid) {
  * about it). `retentionDays`: how long a withdrawal record is kept. */
 export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins, noticeVersion = null, retentionDays = RETENTION_DAYS,
   now = Date.now, minPutIntervalMs = 5_000, requestsPerMinute = 120, searchReadsPerMinute = SEARCH_READS_PER_MINUTE,
-  onSearchStats = () => {} }) {
+  searchParallel = SEARCH_PARALLEL, searchCallReads = SEARCH_CALL_READS, onSearchStats = () => {} }) {
   if (!(retentionDays > 0)) throw Error('retentionDays');
   if (!db || typeof verifyIdToken !== 'function' || typeof deleteAuthUser !== 'function' || !Array.isArray(allowedOrigins) || !allowedOrigins.length ||
       allowedOrigins.some(origin => !/^https:\/\/[^*]+$|^http:\/\/127\.0\.0\.1:\d+$/.test(origin))) {
@@ -635,48 +644,95 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
    * have a reflection, newest first, one result per diary. Never trash, drafts or other users: only users/{token uid}.
    * The query travels in the body only and is never logged or stored. The cursor is the last diary checked, not the
    * last one found, bound to this user, query, filter, month and epochs, and to 30 minutes. It holds a hash, never the
-   * query. ponytail: not signed (no secret here). A changed cursor can only move within the user's own diaries. */
+   * query. ponytail: not signed (no secret here), so the app could make one: it can still only move within the user's
+   * own diaries, and the call's limits hold (SRCH-18). Signing needs a server secret; add one if a cursor ever carries
+   * more than a position. */
+  let searching = 0;
   async function searchArchive(ref, input) {
     const request = parse(input, SCHEMAS.search), query = searchKey(request.query), started = now();
     if (Array.from(query).length > MAX_QUERY || (!query && !request.withReflection)) throw invalid();
-    const wait = searchLimit(ref.uid, 0);
+    if (searching >= searchParallel) throw new ApiError(429, 'search_limit', { retryAfterMs: 1_000 });
+    // The most this call can read is taken first, so calls at the same time can never spend more than the budget.
+    const wait = searchLimit(ref.uid, searchCallReads);
     if (wait > 0) throw new ApiError(429, 'search_limit', { retryAfterMs: wait });
+    const stats = { entryReads: 0, noteReads: 0, queries: 0 };
+    searching++;
+    try { return await scanArchive(ref, request, query, started, stats); } finally {
+      searching--;
+      searchLimit(ref.uid, stats.entryReads + stats.noteReads - searchCallReads); // what was not read goes back
+    }
+  }
+  async function scanArchive(ref, request, query, started, stats) {
     const accountData = (await ref.account.get()).data();
     if (!accountData && generationOf(ref.uid).generation > 0) throw gone('withdrawn');
     const account = readAccount(accountData);
     assertEpochs(account, request);
     const bound = createHash('sha256').update(JSON.stringify([ref.uid, query, request.withReflection, request.scopeMonth ?? null,
       account.ownerEpoch, account.contentEpoch])).digest('base64url');
-    let last = request.cursor === null ? null : readCursor(request.cursor, bound, started);
+    let { last, size } = request.cursor === null ? { last: null, size: SEARCH_CHUNK } : readCursor(request.cursor, bound, started);
     let diaries = ref.all('entries');
     if (request.scopeMonth) diaries = diaries.where('entryDate', '>=', request.scopeMonth + '-01').where('entryDate', '<=', request.scopeMonth + '-31');
     diaries = diaries.orderBy('entryDate', 'desc').orderBy('createdAt', 'desc').orderBy('__name__', 'desc');
-    const items = [], stats = { entryReads: 0, noteReads: 0, queries: 0 };
-    let bytes = 0, done = false, size = SEARCH_CHUNK;
-    scan: while (stats.entryReads + stats.noteReads < SEARCH_MAX_READS && now() - started < SEARCH_DEADLINE_MS) {
+    const items = [], reads = () => stats.entryReads + stats.noteReads;
+    let bytes = 0, done = false, checked = 0, pending = 0, retrySize;
+    /** One page of the reflections of up to 30 diaries, counted into `tally` (count, and the newest one containing the
+     * query, in matchEntry's order): never all their text at once. null when it could pass searchCallReads, or the
+     * call's time is up. */
+    async function notePage(ids, tally, after) {
+      if (reads() + pending + SEARCH_NOTE_PAGE > searchCallReads || now() - started >= SEARCH_DEADLINE_MS) return null;
+      pending += SEARCH_NOTE_PAGE;
+      try {
+        const notes = ref.all('reflections').where('entryId', 'in', ids);
+        const page = await (after ? notes.startAfter(after) : notes).limit(SEARCH_NOTE_PAGE).get();
+        stats.queries++; stats.noteReads += Math.max(1, page.size);
+        for (const doc of page.docs) {
+          const note = { id: doc.id, ...doc.data() }, t = tally.get(note.entryId);
+          if (!t) continue;
+          t.count++;
+          if (query && searchKey(note.body).includes(query) && (!t.best || note.createdAt > t.best.createdAt ||
+            (note.createdAt === t.best.createdAt && note.id > t.best.id))) t.best = note;
+        }
+        return page;
+      } finally { pending -= SEARCH_NOTE_PAGE; }
+    }
+    // A new chunk of diaries also always fits under searchCallReads.
+    scan: while (reads() < Math.min(SEARCH_MAX_READS, searchCallReads - SEARCH_CHUNK_MAX) && now() - started < SEARCH_DEADLINE_MS) {
       const docs = (await (last ? diaries.startAfter(last.d, last.c, last.i) : diaries).limit(size).get()).docs;
       stats.queries++; stats.entryReads += Math.max(1, docs.length);
       if (!docs.length) { done = true; break; }
       // Every reflection of these diaries: its text is searched, and its count is shown (also for the filter alone).
-      const ids = docs.map(doc => doc.id), notes = new Map(ids.map(id => [id, []]));
-      const found = await Promise.all(Array.from({ length: Math.ceil(ids.length / 30) }, (_, i) =>
-        ref.all('reflections').where('entryId', 'in', ids.slice(i * 30, i * 30 + 30)).get()));
-      for (const part of found) {
-        stats.queries++; stats.noteReads += Math.max(1, part.size);
-        for (const doc of part.docs) notes.get(doc.data().entryId)?.push({ id: doc.id, ...doc.data() });
+      // First pages at once; a group with more is finished in order, so earlier diaries never wait for later ones.
+      const tally = new Map(docs.map(doc => [doc.id, { count: 0, best: null }]));
+      const groups = Array.from({ length: Math.ceil(docs.length / 30) }, (_, i) => docs.slice(i * 30, i * 30 + 30).map(doc => doc.id));
+      const pages = await Promise.all(groups.map(ids => notePage(ids, tally)));
+      let complete = 0;
+      for (let g = 0; g < groups.length; g++) {
+        let page = pages[g];
+        while (page?.size === SEARCH_NOTE_PAGE) page = await notePage(groups[g], tally, page.docs.at(-1));
+        if (!page) break;
+        complete += groups[g].length;
       }
-      for (const doc of docs) {
-        const entry = doc.data(), reflectionCount = notes.get(doc.id).length;
-        const match = request.withReflection && !reflectionCount ? undefined : matchEntry(entry, notes.get(doc.id), query);
+      for (const doc of docs.slice(0, complete)) {
+        const entry = doc.data(), { count, best } = tally.get(doc.id);
+        const match = request.withReflection && !count ? undefined : matchEntry(entry, best ? [best] : [], query);
         if (match !== undefined) {
           // A further result: the page is full and there is more. The next call starts with this diary.
           if (items.length === request.limit) break scan;
-          const item = { entry: { id: doc.id, ...entry }, reflectionCount, match };
+          const item = { entry: { id: doc.id, ...entry }, reflectionCount: count, match };
           const itemBytes = Buffer.byteLength(JSON.stringify(item));
           if (items.length && bytes + itemBytes > SEARCH_MAX_BYTES) break scan;
           bytes += itemBytes; items.push(item);
         }
         last = { d: entry.entryDate, c: entry.createdAt, i: doc.id };
+        checked++;
+      }
+      if (complete < docs.length) {
+        // Reflections ran past this call's reads or time: the first diary not finished is the next call's first. If not
+        // even one was finished, the next call reads one diary at a time; one diary alone with that many (only possible
+        // by writing to Firestore directly) is refused, never shown as checked.
+        if (!checked && size === 1) throw new ApiError(429, 'search_limit');
+        if (!checked) retrySize = 1;
+        break;
       }
       if (docs.length < size) { done = true; break; }
       if (items.length === request.limit) break;
@@ -684,17 +740,20 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       const hits = items.length;
       size = Math.min(size * 2, SEARCH_CHUNK_MAX, hits ? Math.max(SEARCH_CHUNK, Math.ceil((request.limit - hits) * stats.entryReads / hits * 1.5)) : Infinity);
     }
-    searchLimit(ref.uid, stats.entryReads + stats.noteReads);
     onSearchStats({ ...stats, items: items.length, done, ms: now() - started });
-    return { items, nextCursor: done ? null : writeCursor(last, bound, started), serverNow: now() };
+    return { items, nextCursor: done ? null : writeCursor(last, retrySize, bound, started), serverNow: now() };
   }
-  const writeCursor = (last, bound, at) => Buffer.from(JSON.stringify({ ...last, f: bound, x: at + SEARCH_CURSOR_MS })).toString('base64url');
+  const writeCursor = (last, size, bound, at) =>
+    Buffer.from(JSON.stringify({ ...last, ...(size ? { s: size } : {}), f: bound, x: at + SEARCH_CURSOR_MS })).toString('base64url');
   function readCursor(cursor, bound, at) {
     let value;
     try { value = JSON.parse(Buffer.from(cursor, 'base64url').toString()); } catch { throw gone('search_expired'); }
-    const { d, c, i, f, x, ...rest } = value ?? {};
-    if (Object.keys(rest).length || f !== bound || !(x > at) || !isDate(d) || !isText(40)(c) || !isId(i)) throw gone('search_expired');
-    return { d, c, i };
+    const { d, c, i, s, f, x, ...rest } = value ?? {};
+    const fromStart = d === undefined && c === undefined && i === undefined;
+    if (Object.keys(rest).length || f !== bound || !(x > at && x <= at + SEARCH_CURSOR_MS) ||
+      !(fromStart || (isDate(d) && isText(40)(c) && isId(i))) ||
+      !(s === undefined || (Number.isInteger(s) && s >= 1 && s <= SEARCH_CHUNK_MAX))) throw gone('search_expired');
+    return { last: fromStart ? null : { d, c, i }, size: s ?? SEARCH_CHUNK };
   }
 
   async function getCommitStatus(ref, mutationId) {

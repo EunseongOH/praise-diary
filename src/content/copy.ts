@@ -156,6 +156,8 @@ export const COPY = {
   search: {
     busy: '검색 중이에요.',
     empty: '찾는 칭찬이 없어요.',
+    /** Read by screen readers when results appear (never a count). */
+    found: '찾은 칭찬을 보여 드려요.',
     emptyHelp: '검색어나 선택한 조건을 바꿔 보세요.',
     failed: '검색할 수 없어요.',
     failedHelp: '인터넷 연결을 확인한 뒤 다시 시도해 주세요.',

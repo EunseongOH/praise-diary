@@ -119,4 +119,4 @@
 :root{--date-sheet-inset:clamp(0px,calc((100vw - var(--calendar-min-width)) / 2),var(--gutter));--calendar-entry-dot:4px;--date-months-height:calc(6 * var(--touch) + 2.25rem);}
 
 /* v0.15 approved A search header. Focus stroke does not change geometry. */
-:root{--search-line-width:1px;--search-line-focus-width:var(--focus-width);--search-filter-column-gap:var(--space-4);--search-filter-narrow-gap:var(--space-3);--search-header-bottom:var(--space-3);--search-filter-underline-offset:var(--space-1);--search-clear-icon:18px;}
+:root{--search-line-width:1px;--search-line-focus-width:var(--focus-width);--search-header-bottom:var(--space-3);--search-filter-underline-offset:var(--space-1);--search-clear-icon:18px;}

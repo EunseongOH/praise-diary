@@ -20,7 +20,9 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
   if (!/^https:\/\/|^http:\/\/127\.0\.0\.1:\d+$/.test(baseUrl)) throw Error('The draft server must use HTTPS.');
   // Checked before and after every wait: a late answer must never reach the next user's screen.
   const assertUser = () => { if (!isCurrentUser()) throw new DraftSyncError('unauthorized'); };
-  async function send<T>(method: string, path: string, body?: object): Promise<T> {
+  /** `keepalive` lets a save continue while the page is closing (never guaranteed). Only draft and diary saves use it:
+   * a search or a delete has no use once the page is gone, and all keepalive requests share the browser's 64 KB. */
+  async function send<T>(method: string, path: string, body?: object, keepalive = false): Promise<T> {
     assertUser();
     let response: Response, data: unknown;
     try {
@@ -31,8 +33,7 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
         method,
         headers: { Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/vnd.dajeongrok+json' } : {}) },
         body: json,
-        // Lets a last save continue while the page is closing. It is never guaranteed.
-        keepalive: json !== undefined && new TextEncoder().encode(json).length < KEEPALIVE_LIMIT_BYTES,
+        keepalive: keepalive && json !== undefined && new TextEncoder().encode(json).length < KEEPALIVE_LIMIT_BYTES,
         credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
       });
       data = await response.json();
@@ -52,11 +53,11 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
   const path = (...parts: string[]) => '/' + parts.map(encodeURIComponent).join('/');
   return {
     getAccount: () => send('GET', path('account')),
-    beginDraft: body => send('POST', path('draft-sessions'), body),
+    beginDraft: body => send('POST', path('draft-sessions'), body, true),
     getDraft: (slot, draftId) => send('GET', path('drafts', slot) + (draftId ? `?draftId=${encodeURIComponent(draftId)}` : '')),
-    putDraft: (slot, body) => send('PUT', path('drafts', slot), body),
-    closeDraft: async (slot, body) => { await send('POST', path('drafts', slot, 'close'), body); },
-    commitEntry: body => send('POST', path('entries', 'commit'), body),
+    putDraft: (slot, body) => send('PUT', path('drafts', slot), body, true),
+    closeDraft: async (slot, body) => { await send('POST', path('drafts', slot, 'close'), body, true); },
+    commitEntry: body => send('POST', path('entries', 'commit'), body, true),
     getCommitStatus: async id => (await send<{ commit: CommitReceipt | null }>('GET', path('entries', 'operations', id))).commit,
     saveBoundaryHour: async body => { await send('PUT', path('preferences', 'boundary-hour'), body); },
     deleteEntry: async (id, body) => (await send<{ deleted: boolean }>('POST', path('entries', id, 'delete'), body)).deleted,

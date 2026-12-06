@@ -4,7 +4,9 @@
  * not a bill. SRCH numbers are those of docs/spec/50 section 7.
  */
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { connectBackend } from '../../src/data/connectBackend';
+import { createDraftGateway } from '../../src/data/access/draftGateway';
 import { makeDraftApi } from '../../backend/drafts/draft-api.mjs';
 import { searchEntries } from '../../src/data/archive.mjs';
 import type { ArchiveSearchRequest } from '../../src/data/access/contract';
@@ -216,7 +218,7 @@ test('SRCH-12: one call reads at most its budget and says where to go on; a user
   const first = await gateway.searchArchive(ask('단 하나'));
   expect(first.items).toEqual([]);
   expect(first.nextCursor).not.toBeNull(); // not "nothing": the rest was not checked yet
-  expect(stats[0]!.entryReads + stats[0]!.noteReads).toBeLessThanOrEqual(2_000 + 240 + 8); // the budget, plus one chunk at most
+  expect(stats[0]!.entryReads + stats[0]!.noteReads).toBeLessThanOrEqual(3_000); // never more in one call
   const { ids } = await all(gateway, ask('단 하나'));
   expect(ids).toEqual([list[2999]!.id]);
   // Time: a slow call stops after its deadline (8 s) and continues from its cursor.
@@ -227,8 +229,9 @@ test('SRCH-12: one call reads at most its budget and says where to go on; a user
   expect(step.items).toEqual([]);
   expect(stats.at(-1)!.entryReads).toBeLessThan(500); // stopped by time, long before its read budget
   expect(step.nextCursor).not.toBeNull();
-  // The user's budget: 2,500 reads a minute here. Two calls of about 2,000 reads each, then a clear refusal.
-  const tight = searchApi({ searchReadsPerMinute: 2_500 });
+  // The user's budget: 6,000 reads a minute here. Each call first reserves 3,000 and gives back what it did not read:
+  // two calls of about 2,240 each, then a clear refusal.
+  const tight = searchApi({ searchReadsPerMinute: 6_000 });
   const limited = await device('A', undefined, { handler: tight });
   await limited.gateway.searchArchive(ask('단 하나'));
   await limited.gateway.searchArchive(ask('단 하나'));
@@ -276,6 +279,94 @@ test('SRCH-13: the query is never in a URL, a log line or the stats', async () =
   expect(urls.every(url => !decodeURIComponent(url).includes('비밀') && !url.includes('?'))).toBe(true);
   expect(lines.join('\n')).not.toContain('비밀');
   expect(JSON.stringify(stats)).not.toContain('비밀');
+});
+
+const readsOf = (list: Stats[]) => list.reduce((s, x) => s + x.entryReads + x.noteReads, 0);
+
+test('SRCH-16: simultaneous searches never read more than the user\'s budget a minute', async () => {
+  await seed(diaries(3000, i => `평범한 가상 기록 ${i}`));
+  const { gateway } = await device('A', undefined, { handler: searchApi({ searchReadsPerMinute: 6_000 }) });
+  // Six at once, as fast typing on a slow line could send them. Each one alone would read about 2,000.
+  const results = await Promise.all(Array.from({ length: 6 }, () => code(gateway.searchArchive(ask('없는말')))));
+  expect(readsOf(stats)).toBeLessThanOrEqual(6_000);
+  expect(results.filter(r => r === 'search_limit').length).toBeGreaterThan(0);
+  expect(results.every(r => r === 'resolved' || r === 'search_limit')).toBe(true);
+  // What a call did not read goes back: after the burst ends, a search in the same minute still runs.
+  const fresh = await device('A', undefined, { handler: searchApi({ searchReadsPerMinute: 6_000, searchParallel: 1 }) });
+  expect(await code(fresh.gateway.searchArchive(ask('없는말')))).toBe('resolved');
+  expect(await code(fresh.gateway.searchArchive(ask('없는말')))).toBe('resolved');
+  // One server instance runs a few searches at once (memory); the others are told to try again, not given nothing.
+  clock.now += 60_000;
+  const both = await Promise.all([0, 1].map(() => code(fresh.gateway.searchArchive(ask('없는말')))));
+  expect(both.sort()).toEqual(['resolved', 'search_limit']);
+});
+
+test('SRCH-17: many reflections are read in pages, one call never reads more than its limit, and the results stay exact', async () => {
+  // The limit is 3,000 (SRCH-12). 600 here keeps the same cases small: the emulator answers each page slowly.
+  const capped = searchApi({ searchCallReads: 600 });
+  const list = diaries(90, i => `가상 기록 ${i}`);
+  const note = (entryId: string, k: number, body = `평범한 마음 ${k}`): Note =>
+    ({ id: `${entryId}n${String(k).padStart(4, '0')}`, entryId, body, createdAt: `2026-12-${String(10 + (k % 20)).padStart(2, '0')}T01:00:00.000Z` });
+  const notes: Note[] = [
+    // 120 on one diary (three pages); two match, and the newer one is the snippet (k 109 is on the 19th, k 5 on the 15th).
+    ...Array.from({ length: 120 }, (_, k) => note('e00001', k, k === 5 ? '예전 깊은말 하나' : k === 109 ? '나중 깊은말 둘' : undefined)),
+    // 30 diaries in a row with 25 each: more than one call may read, so the first call to reach them finishes none.
+    ...list.slice(30, 60).flatMap(d => Array.from({ length: 25 }, (_, k) => note(d.id, k, d.id === 'e00045' && k === 17 ? '여기도 깊은말' : undefined))),
+    note('e00080', 0, '마지막 깊은말'),
+  ];
+  await seed(list, notes);
+  const { gateway } = await device('A', undefined, { handler: capped });
+  const within = () => stats.every(s => s.entryReads + s.noteReads <= 600);
+  const { ids, calls } = await all(gateway, ask('깊은말'));
+  expect(ids).toEqual(expected(list, notes, '깊은말'));
+  expect(ids).toEqual(['e00001', 'e00045', 'e00080']);
+  expect(within(), JSON.stringify(stats)).toBe(true);
+  expect(calls).toBeGreaterThan(2);
+  expect(stats.some(s => s.entryReads + s.noteReads > 0 && s.items === 0 && !s.done)).toBe(true); // a call that finished none
+  const first = (await gateway.searchArchive(ask('깊은말'))).items[0]!;
+  expect([first.reflectionCount, first.match]).toEqual([120, { field: 'reflection', snippet: '나중 깊은말 둘' }]);
+  // The filter alone counts every reflection, however many pages they take.
+  const { ids: withNotes } = await all(gateway, ask('', { withReflection: true }));
+  expect(withNotes).toEqual(expected(list, notes, '', true));
+  expect(within()).toBe(true);
+  // One diary with more reflections than a call may read (only possible by writing to Firestore directly): a clear
+  // refusal, never a page that looks complete.
+  await seed([], Array.from({ length: 600 }, (_, k) => note('e00000', k)));
+  stats = [];
+  expect(await code(all(gateway, ask('깊은말')))).toBe('search_limit');
+  expect(within()).toBe(true);
+});
+
+test('SRCH-18: a cursor is not a secret: a hand-made one only moves within the user\'s own diaries, and its limits hold', async () => {
+  await seed(diaries(40, i => `A의 가상 칭찬 ${i}`));
+  await seed(diaries(40, i => `B의 가상 칭찬 ${i}`), [], 'B');
+  const { gateway } = await device('A', undefined, { handler: api });
+  const { nextCursor } = await gateway.searchArchive(ask('가상'));
+  const real = JSON.parse(Buffer.from(nextCursor!, 'base64url').toString());
+  const make = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  // Everything bound into it is known to the app, so it can be made by hand: it still reads only users/A.
+  const bound = createHash('sha256').update(JSON.stringify(['A', '가상', false, null, 1, 1])).digest('base64url');
+  const made = await gateway.searchArchive(ask('가상', { cursor: make({ d: '2026-12-31', c: '2026-12-31T01:00:00.000Z', i: 'e00002', f: bound, x: real.x }) }));
+  expect(made.items.length).toBeGreaterThan(0);
+  expect(made.items.every(item => item.entry.ownerId === 'A')).toBe(true);
+  // An expiry beyond 30 minutes, a chunk size out of range, or wrong types: refused.
+  expect(await code(gateway.searchArchive(ask('가상', { cursor: make({ ...real, x: real.x + 24 * 3600_000 }) })))).toBe('search_expired');
+  for (const s of [0, 241, 1.5, '30']) expect(await code(gateway.searchArchive(ask('가상', { cursor: make({ ...real, s }) })))).toBe('search_expired');
+  expect(await code(gateway.searchArchive(ask('가상', { cursor: make({ ...real, c: 5 }) })))).toBe('search_expired');
+  expect(await code(gateway.searchArchive(ask('가상', { cursor: make({ ...real, i: '../B' }) })))).toBe('search_expired');
+});
+
+test('SRCH-19: only draft and diary saves use keepalive; a search never outlives the page', async () => {
+  const seen: { path: string; keepalive?: boolean }[] = [];
+  const gateway = createDraftGateway({ baseUrl: 'https://api.example.test', getIdToken: async () => 't', isCurrentUser: () => true,
+    request: async (url, init = {}) => { seen.push({ path: new URL(String(url)).pathname, keepalive: init.keepalive }); return new Response('{}'); } });
+  const body = { ...EPOCHS } as never;
+  await gateway.searchArchive(ask('가상') as never);
+  await gateway.beginDraft(body); await gateway.putDraft('new-current', body); await gateway.closeDraft('new-current', body);
+  await gateway.commitEntry(body); await gateway.deleteEntry('e1', body); await gateway.getAccount();
+  expect(seen.map(s => [s.path, s.keepalive])).toEqual([
+    ['/archive/search', false], ['/draft-sessions', true], ['/drafts/new-current', true], ['/drafts/new-current/close', true],
+    ['/entries/commit', true], ['/entries/e1/delete', false], ['/account', false]]);
 });
 
 test('SRCH-14/15 @perf: reads and time per search for 100, 1,000 and 5,000 diaries (emulator, not a bill)', async () => {
