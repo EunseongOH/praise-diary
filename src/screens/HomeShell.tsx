@@ -73,7 +73,7 @@ export function HomeShell(p: HomeProps) {
       </div>
       <div className="home-save-feedback" data-active={Boolean(p.saveFeedback)} data-faded={Boolean(p.saveFeedback?.faded)}>
         {p.saveFeedback && <p className="home-save-feedback__message" role="status">{p.saveFeedback.message}</p>}
-        {p.saveFeedback?.closed && <p className="home-save-feedback__detail">${COPY.write.notInArtwork}</p>}
+        {p.saveFeedback?.closed && <p className="home-save-feedback__detail">{COPY.write.notInArtwork}</p>}
       </div>
       <p className="home-artwork-count">{artworkDays}일의 칭찬</p>
       {current && days.size === 0 && !p.firstVisitHint && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
