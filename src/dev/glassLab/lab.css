@@ -37,3 +37,19 @@ html,body{margin:0;background:var(--background);color:var(--ink);font-family:var
 .lab-time{flex:1 1 220px}
 .lab-perf{margin:0;max-height:260px;overflow:auto;font-size:11px;color:var(--muted);white-space:pre-wrap}
 @media(max-width:600px){.lab-panels{grid-template-columns:1fr}.lab-strip{grid-template-columns:1fr 1fr}}
+/* Pinned comparison: toolbar + three jars stay on screen while the sliders scroll underneath. */
+.lab-stage{position:sticky;top:0;z-index:5;display:flex;flex-direction:column;gap:var(--gap-component);margin-inline:calc(-1 * var(--gutter));padding:var(--space-2) var(--gutter);background:var(--background);border-bottom:1px solid var(--divider)}
+.lab-stage .lab-panels{gap:var(--gap-component)}
+.lab-stage .lab-panel{gap:var(--space-1)}
+.lab-stage .lab-jar{width:auto;max-width:100%;height:min(310px,28vh)}
+.lab-stage .lab-jar[data-zoom=true]{height:min(225px,26vh)}
+.lab-stage .lab-gl{gap:var(--space-1)}
+.lab-stage .lab-gl .lab-row button{min-height:32px;padding:0 var(--space-2);font-size:12px}
+@media(max-width:600px){
+ .lab-stage .lab-toolbar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:var(--space-1)}
+ .lab-stage .lab-toolbar>*{flex:none}
+ .lab-stage .lab-time{flex:0 0 180px}
+ .lab-stage .lab-panels{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .lab-stage .lab-panel figcaption{font-size:11px}
+ .lab-stage .lab-jar,.lab-stage .lab-jar[data-zoom=true]{width:100%;height:auto}
+}

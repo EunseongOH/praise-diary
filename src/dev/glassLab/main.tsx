@@ -127,6 +127,8 @@ function Lab() {
   ] as const;
   return <main className="lab">
     <header><h1>꺼내보기 유리병 연구실</h1><p className="lab-note">개발·검수 전용 화면입니다. 운영 꺼내보기 화면은 바뀌지 않아요. 쪽지와 기록은 모두 가상 예시입니다.</p></header>
+    {/* Pinned while scrolling so the jars stay visible next to the sliders below. */}
+    <div className={only ? undefined : 'lab-stage'}>
     <section className="lab-toolbar" aria-label="보기와 재생">
       <div className="lab-row" role="radiogroup" aria-label="보기"><button type="button" role="radio" aria-checked={!zoom} onClick={() => setZoom(false)}>전체 병</button><button type="button" role="radio" aria-checked={zoom} onClick={() => setZoom(true)}>상단 확대</button></div>
       <div className="lab-row" role="radiogroup" aria-label="쪽지 수">{[1, 3, 5].map(n => <button key={n} type="button" role="radio" aria-checked={n === count} onClick={() => { setCount(n); setPick(0); }}>쪽지 {n}</button>)}</div>
@@ -139,6 +141,7 @@ function Lab() {
     <section className={`lab-panels${only ? ' lab-panels--only' : ''}`} aria-label="비교">
       {panels.filter(([k]) => !only || only === k).map(([k, label, node]) => <figure key={k} className="lab-panel" data-panel={k}><figcaption>{label}</figcaption>{node}</figure>)}
     </section>
+    </div>
     {!only && <>
       <section aria-label="코르크 4종 비교"><h2>코르크 4종 · 상단 확대 (현재 림: {RIMS[rimKey]!.label})</h2><div className="lab-strip">
         {Object.entries(CORKS).map(([k, c]) => <button key={k} type="button" className="lab-card" aria-pressed={k === corkKey} onClick={() => { setCorkKey(k); setCork({ ...c.p }); }}><SvgJar kind="improved" count={count} pick={-1} cork={k === corkKey ? cork : c.p} rim={rim} zoom clock={clock} id={`k${k}`}/><span>{c.label}</span><small>{c.note}</small></button>)}
