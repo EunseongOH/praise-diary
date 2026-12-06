@@ -84,7 +84,7 @@ test('failed local preference saves retain original values and display persisten
   await expect(page.locator('.settings-feedback--error')).toContainText('변경하지 못했어요');
 
   await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
-  await page.getByRole('radio', { name: '오전 1:00' }).check();
+  await page.getByRole('radio', { name: '오전 1:00' }).locator('..').click(); // On rejection, a controlled radio rightly reverts; .check() assumes success.
   await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
   await expect(page.getByRole('alert')).toContainText('변경하지 못했어요');
 });
