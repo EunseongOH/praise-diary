@@ -77,6 +77,16 @@
 .rediscover-copy{display:flex;flex-direction:column;align-items:center;gap:var(--gap-component);width:100%;min-width:0}
 .rediscover-copy p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
 .rediscover-lead{font:400 var(--type-body)/var(--leading-reading) var(--font-body);color:var(--ink)}
+.rediscover-top-copy{margin:0;max-width:100%;color:var(--ink);font:400 var(--type-body)/var(--leading-reading) var(--font-body);text-align:center;overflow-wrap:anywhere}
+.rediscover-screen[data-locked=true] .rediscover-copy{gap:var(--gap-controls)}
+.writer-save-feedback{display:flex;flex-direction:column;gap:var(--gap-controls);min-width:0}
+.writer-save-error,.writer-save-status{margin:0;padding-inline:var(--space-3);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);overflow-wrap:anywhere}
+.writer-save-error{color:var(--danger)}
+.writer-save-status{color:var(--muted)}
+.reflection-load-feedback{color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
+.reflection-load-feedback p{margin:0}
+.reflection-load-feedback .ui-button{align-self:flex-start}
+
 .rediscover-actions{display:flex;flex-direction:column;gap:var(--gap-component);width:100%}
 .rediscover-handoff{position:absolute;inset:0 var(--gutter) auto;z-index:11;padding-block:var(--gutter);pointer-events:none;opacity:0;text-align:start}
 .rediscover-handoff .diary-paper{will-change:transform,opacity}
