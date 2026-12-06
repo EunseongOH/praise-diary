@@ -61,6 +61,10 @@ export function HomeShell(p: HomeProps) {
       <p className="description">{p.theme ? '이달이 찾아오면 작품을 만나볼 수 있어요.' : '이달의 그래픽은 아직 준비 중이에요.'}</p>
       {!p.theme && p.onIdea && <TextAction onClick={p.onIdea}>이런 그래픽은 어때요? 의견 남기기</TextAction>}
     </div> : p.status ? <div className="home-loading" role={p.status === 'failed' ? 'alert' : 'status'}>
+      {p.saveFeedback && <div className="home-save-feedback home-save-feedback--pending">
+        <p className="home-save-feedback__message">{p.saveFeedback.message}</p>
+        {p.saveFeedback.closed && <p className="home-save-feedback__detail">{COPY.write.notInArtwork}</p>}
+      </div>}
       <p className="description">{p.status === 'failed' ? COPY.loading.failed : COPY.loading.busy}</p>
       {p.status === 'failed' && <TextAction onClick={() => p.onRetry?.()}>{COPY.loading.retry}</TextAction>}
     </div> : p.mode === 'art' ? <>
