@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { applyJarFrame, jarMarkup, stackCount, DRAW_DURATION } from '../../graphics/rediscover-motion.mjs';
-import { CORKS, RIMS, ZOOM, improvedJarMarkup, seg, type Cork, type Rim } from './neck';
+import { CORKS, RIMS, CROPS, improvedJarMarkup, seg, type Cork, type Crop, type Rim } from './neck';
 import { GLASSES, PAPERS, createJarScene, liveScenes, defaultOptions, v10Pose, type Glass, type JarScene, type Options, type Paper } from './scene';
 import '../../styles/tokens.css';
 import './lab.css';
@@ -17,13 +17,13 @@ function useClockDraw(clock: Clock, draw: Draw | null) {
   useEffect(() => { if (!draw) return; clock.drawers.add(draw); draw(clock.t); return () => { clock.drawers.delete(draw); }; }, [clock, draw]);
 }
 
-function SvgJar({ kind, count, pick, cork, rim, zoom, clock, id }: { kind: 'v10' | 'improved'; count: number; pick: number; cork: Cork; rim: Rim; zoom: boolean; clock: Clock; id: string }) {
+function SvgJar({ kind, count, pick, cork, rim, zoom, clock, id }: { kind: 'v10' | 'improved'; count: number; pick: number; cork: Cork; rim: Rim; zoom: Crop; clock: Clock; id: string }) {
   const root = useRef<HTMLDivElement>(null);
   const html = useMemo(() => (kind === 'v10' ? jarMarkup(count, pick, id) : improvedJarMarkup(count, pick, id, cork, rim)), [kind, count, pick, cork, rim, id]);
   const [draw, setDraw] = useState<Draw | null>(null);
   useLayoutEffect(() => {
     const el = root.current!; el.innerHTML = html;
-    el.querySelector('svg')!.setAttribute('viewBox', zoom ? `${ZOOM.x} ${ZOOM.y} ${ZOOM.w} ${ZOOM.h}` : '0 0 320 330');
+    const c = zoom ? CROPS[zoom] : null; el.querySelector('svg')!.setAttribute('viewBox', c ? `${c.x} ${c.y} ${c.w} ${c.h}` : '0 0 320 330');
     // V10's own frame function drives both SVG panels; the study only fades its contact shadow as the cork leaves.
     setDraw(() => (t: number) => {
       if (pick >= 0 && pick < count) applyJarFrame(el, null, count, pick, t);
@@ -31,7 +31,7 @@ function SvgJar({ kind, count, pick, cork, rim, zoom, clock, id }: { kind: 'v10'
     });
   }, [html, zoom, count, pick]);
   useClockDraw(clock, draw);
-  return <div ref={root} className="lab-jar" data-zoom={zoom} data-kind={kind} aria-hidden="true"/>;
+  return <div ref={root} className="lab-jar" data-zoom={!!zoom} data-kind={kind} aria-hidden="true"/>;
 }
 
 const webglAvailable = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
@@ -43,7 +43,7 @@ function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clo
   useEffect(() => {
     if (!enabled || !webglAvailable()) { setState('none'); return; }
     // A fresh canvas per scene: dispose() forces the old context lost, so it can never be reused.
-    const cv = document.createElement('canvas'); cv.className = 'lab-jar'; cv.setAttribute('aria-hidden', 'true'); cv.dataset.zoom = String(optsRef.current.zoom);
+    const cv = document.createElement('canvas'); cv.className = 'lab-jar'; cv.setAttribute('aria-hidden', 'true'); cv.dataset.zoom = String(!!optsRef.current.zoom);
     box.current!.prepend(cv); cvRef.current = cv;
     let scene: JarScene;
     try { scene = createJarScene(cv, optsRef.current); } catch { cv.remove(); setState('none'); return; }
@@ -58,7 +58,7 @@ function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clo
       setDraw(null); scene.dispose(); cv.remove(); sceneRef.current = null; cvRef.current = null; onScene(null);
     };
   }, [enabled, generation, clock, onScene]);
-  useEffect(() => { if (cvRef.current) cvRef.current.dataset.zoom = String(opts.zoom); sceneRef.current?.update(opts); sceneRef.current?.frame(clock.t); }, [opts, clock]);
+  useEffect(() => { if (cvRef.current) cvRef.current.dataset.zoom = String(!!opts.zoom); sceneRef.current?.update(opts); sceneRef.current?.frame(clock.t); }, [opts, clock]);
   useClockDraw(clock, state === 'ok' ? draw : null);
   // A lost context returns null from getExtension, so keep the handle taken before the loss.
   const loser = useRef<WEBGL_lose_context | null>(null);
@@ -71,9 +71,9 @@ function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clo
 }
 
 type Spec<T> = [keyof T & string, string, number, number, number][];
-const GLASS_SPEC: Spec<Glass> = [['transmission', '투과율', 0, 1, 0.01], ['ior', '굴절률', 1, 2.2, 0.01], ['roughness', '표면 거칠기', 0, 1, 0.01], ['thickness', '두께', 0.5, 10, 0.1], ['tint', '라벤더 기운', 0, 1, 0.01], ['highlight', '하이라이트', 0, 1, 0.01], ['light', '조명 세기', 0, 2, 0.01], ['angle', '조명 각도', -90, 90, 1], ['dispersion', '분산(무지개)', 0, 1, 0.01]];
+const GLASS_SPEC: Spec<Glass> = [['transmission', '투과율', 0, 1, 0.01], ['ior', '굴절률', 1, 2.2, 0.01], ['roughness', '표면 거칠기', 0, 1, 0.01], ['thickness', '두께', 0.5, 10, 0.1], ['tint', '라벤더 기운', 0, 1, 0.01], ['highlight', '하이라이트', 0, 1, 0.01], ['light', '조명 세기', 0, 2, 0.01], ['angle', '조명 각도', -90, 90, 1], ['dispersion', '분산(무지개)', 0, 1, 0.01], ['clarity', '투과 선명도 (쪽지 또렷함)', 0, 1, 0.01]];
 const CORK_SPEC: Spec<Cork> = [['height', '높이', 16, 40, 0.5], ['dome', '상단 곡률', 0, 1, 0.01], ['taper', '측면 테이퍼', -2, 10, 0.1], ['insert', '삽입 깊이', 6, 28, 0.5], ['pores', '점조직 밀도', 0, 2.5, 0.05], ['rough', '표면 거칠기', 0, 1, 0.01], ['tone', '색상 톤 (차가움↔따뜻함)', -1, 1, 0.01], ['contrast', '윗면·측면 재질 차이', 0, 1, 0.01], ['bulge', '눌려 부푼 정도', 0, 1, 0.01], ['irregular', '수공예 불균일', 0, 1, 0.01]];
-const PAPER_SPEC: Spec<Paper> = [['grain', '고운 결', 0, 1, 0.01], ['fiber', '섬유·펄프', 0, 1, 0.01], ['edge', '가장자리 톤', 0, 1, 0.01], ['glow', '빛 머금음', 0, 1, 0.01]];
+const PAPER_SPEC: Spec<Paper> = [['grain', '고운 결', 0, 1, 0.01], ['fiber', '섬유·펄프', 0, 1, 0.01], ['edge', '가장자리 톤', 0, 1, 0.01], ['glow', '빛 머금음', 0, 1, 0.01], ['depth', '말림 안쪽 음영', 0, 1, 0.01], ['outline', '종이 가장자리 선', 0, 1, 0.01]];
 const RIM_SPEC: Spec<Rim> = [['height', '림 두께', 2, 9, 0.1], ['bead', '림 돌출', 0, 7, 0.1], ['wall', '유리 벽 두께', 1.5, 7, 0.1], ['round', '림 둥글기', 0, 1, 0.01], ['inner', '입구 안쪽 타원', 0, 1, 0.01], ['shadow', '내벽 그림자', 0, 1, 0.01], ['highlight', '유리 하이라이트', 0, 1, 0.01], ['contact', '코르크 접촉부 그림자', 0, 1, 0.01], ['depth', '삽입부 비침', 0, 1, 0.01], ['persp', '원근 타원 비율', 0.1, 0.35, 0.005]];
 
 function Group<T extends Record<string, number>>({ title, presets, keyName, value, spec, onPreset, onChange }: { title: string; presets: Record<string, { label: string; note: string }>; keyName: string; value: T; spec: Spec<T>; onPreset: (k: string) => void; onChange: (v: T) => void }) {
@@ -86,12 +86,12 @@ function Group<T extends Record<string, number>>({ title, presets, keyName, valu
 
 function Lab() {
   const clock = useMemo<Clock>(() => ({ t: num('t', 0), drawers: new Set() }), []);
-  const [glassKey, setGlassKey] = useState(pickKey(GLASSES, 'glass', 'chosen')), [glass, setGlass] = useState<Glass>({ ...GLASSES[glassKey]!.p });
+  const [glassKey, setGlassKey] = useState(pickKey(GLASSES, 'glass', 'crisp')), [glass, setGlass] = useState<Glass>({ ...GLASSES[glassKey]!.p });
   const [corkKey, setCorkKey] = useState(pickKey(CORKS, 'cork', 'artisan')), [cork, setCork] = useState<Cork>({ ...CORKS[corkKey]!.p });
   const [rimKey, setRimKey] = useState(pickKey(RIMS, 'rim', 'chosen')), [rim, setRim] = useState<Rim>({ ...RIMS[rimKey]!.p });
   const [paperKey, setPaperKey] = useState(pickKey(PAPERS, 'paper', 'fiber')), [paper, setPaper] = useState<Paper>({ ...PAPERS[paperKey]!.p });
   const [count, setCount] = useState(stackCount(num('entries', 10))), [pick, setPick] = useState(num('pick', 0));
-  const [zoom, setZoom] = useState(q.get('view') === 'zoom'), [t, setT] = useState(clock.t), [webgl, setWebgl] = useState(q.get('webgl') !== '0');
+  const [zoom, setZoom] = useState<Crop>(q.get('view') === 'zoom' ? 'neck' : q.get('view') === 'notes' ? 'notes' : false), [t, setT] = useState(clock.t), [webgl, setWebgl] = useState(q.get('webgl') !== '0');
   const systemReduce = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)'), []);
   const [reduce, setReduce] = useState(q.get('reduce') === '1' || systemReduce.matches), [dpr, setDpr] = useState(num('dpr', 2)), [tScale, setTScale] = useState(num('tscale', 1));
   const [perf, setPerf] = useState<Record<string, unknown> | null>(null), scene = useRef<JarScene | null>(null), raf = useRef(0);
@@ -121,7 +121,7 @@ function Lab() {
   useEffect(() => { const pause = () => { if (document.hidden) cancelAnimationFrame(raf.current); }; document.addEventListener('visibilitychange', pause); return () => document.removeEventListener('visibilitychange', pause); }, []);
   useEffect(() => { (window as unknown as Record<string, unknown>).__glassLab = { seek, play, liveScenes, info: () => scene.current ? { ...scene.current.info(), createMs: +scene.current.createMs.toFixed(1) } : null, pose: v10Pose, stats: () => scene.current?.stats ?? null, setWebgl, setGlass, setCork, setRim, setPaper, setReduce }; }, [seek, play]);
   const changed = (a: object, b: object) => JSON.stringify(a) !== JSON.stringify(b);
-  const svgImproved = (z: boolean) => <SvgJar kind="improved" count={count} pick={pick} cork={cork} rim={rim} zoom={z} clock={clock} id={`imp${z ? 'z' : ''}`}/>;
+  const svgImproved = (z: Crop) => <SvgJar kind="improved" count={count} pick={pick} cork={cork} rim={rim} zoom={z} clock={clock} id={`imp${z || ''}`}/>;
   const panels = [
     ['v10', 'V10 원본 (SVG, 운영 중)', <SvgJar kind="v10" count={count} pick={pick} cork={cork} rim={rim} zoom={zoom} clock={clock} id="v10"/>],
     ['svg', `SVG 개선안 · ${CORKS[corkKey]!.label} + ${RIMS[rimKey]!.label}`, svgImproved(zoom)],
@@ -132,7 +132,7 @@ function Lab() {
     {/* Pinned while scrolling so the jars stay visible next to the sliders below. */}
     <div className={only ? undefined : 'lab-stage'}>
     <section className="lab-toolbar" aria-label="보기와 재생">
-      <div className="lab-row" role="radiogroup" aria-label="보기"><button type="button" role="radio" aria-checked={!zoom} onClick={() => setZoom(false)}>전체 병</button><button type="button" role="radio" aria-checked={zoom} onClick={() => setZoom(true)}>상단 확대</button></div>
+      <div className="lab-row" role="radiogroup" aria-label="보기"><button type="button" role="radio" aria-checked={!zoom} onClick={() => setZoom(false)}>전체 병</button><button type="button" role="radio" aria-checked={zoom === 'neck'} onClick={() => setZoom('neck')}>상단 확대</button><button type="button" role="radio" aria-checked={zoom === 'notes'} onClick={() => setZoom('notes')}>쪽지 확대</button></div>
       <div className="lab-row" role="radiogroup" aria-label="쪽지 수">{[1, 3, 5].map(n => <button key={n} type="button" role="radio" aria-checked={n === count} onClick={() => { setCount(n); setPick(0); }}>쪽지 {n}</button>)}</div>
       <div className="lab-row" role="radiogroup" aria-label="꺼낼 쪽지">{Array.from({ length: count }, (_, i) => <button key={i} type="button" role="radio" aria-checked={i === pick} onClick={() => setPick(i)}>{i + 1}번</button>)}</div>
       <button type="button" className="lab-primary" onClick={() => { seek(0); void play(); }}>꺼내기 재생</button>
@@ -146,10 +146,10 @@ function Lab() {
     </div>
     {!only && <>
       <section aria-label="코르크 4종 비교"><h2>코르크 4종 · 상단 확대 (현재 림: {RIMS[rimKey]!.label})</h2><div className="lab-strip">
-        {Object.entries(CORKS).map(([k, c]) => <button key={k} type="button" className="lab-card" aria-pressed={k === corkKey} onClick={() => { setCorkKey(k); setCork({ ...c.p }); }}><SvgJar kind="improved" count={count} pick={-1} cork={k === corkKey ? cork : c.p} rim={rim} zoom clock={clock} id={`k${k}`}/><span>{c.label}</span><small>{c.note}</small></button>)}
+        {Object.entries(CORKS).map(([k, c]) => <button key={k} type="button" className="lab-card" aria-pressed={k === corkKey} onClick={() => { setCorkKey(k); setCork({ ...c.p }); }}><SvgJar kind="improved" count={count} pick={-1} cork={k === corkKey ? cork : c.p} rim={rim} zoom="neck" clock={clock} id={`k${k}`}/><span>{c.label}</span><small>{c.note}</small></button>)}
       </div></section>
       <section aria-label="림 3종 비교"><h2>입구·림 3종 · 상단 확대 (현재 코르크: {CORKS[corkKey]!.label})</h2><div className="lab-strip">
-        {Object.entries(RIMS).map(([k, r]) => <button key={k} type="button" className="lab-card" aria-pressed={k === rimKey} onClick={() => { setRimKey(k); setRim({ ...r.p }); }}><SvgJar kind="improved" count={count} pick={-1} cork={cork} rim={k === rimKey ? rim : r.p} zoom clock={clock} id={`r${k}`}/><span>{r.label}</span><small>{r.note}</small></button>)}
+        {Object.entries(RIMS).map(([k, r]) => <button key={k} type="button" className="lab-card" aria-pressed={k === rimKey} onClick={() => { setRimKey(k); setRim({ ...r.p }); }}><SvgJar kind="improved" count={count} pick={-1} cork={cork} rim={k === rimKey ? rim : r.p} zoom="neck" clock={clock} id={`r${k}`}/><span>{r.label}</span><small>{r.note}</small></button>)}
       </div></section>
       <section className="lab-controls" aria-label="재질과 조명">
         <Group title={`유리 재질·조명 (3D)${changed(glass, GLASSES[glassKey]!.p) ? ' · 수정됨' : ''}`} presets={GLASSES} keyName={glassKey} value={glass} spec={GLASS_SPEC} onPreset={k => { setGlassKey(k); setGlass({ ...GLASSES[k]!.p }); }} onChange={setGlass}/>

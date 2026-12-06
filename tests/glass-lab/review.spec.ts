@@ -14,7 +14,12 @@ test('@review stills and motion frames', async ({ browser }) => {
     await open(page, `only=${only}&view=zoom&cork=${c}&rim=${r}&glass=clear`);
     await page.locator(only === '3d' ? '.lab-gl canvas' : '[data-panel=svg] .lab-jar').screenshot({ path: `${OUT}/m-${only}-${c}-${r}.png` });
   }
-  for (const view of ['whole', 'zoom']) { await open(page, `view=${view}`); await page.locator('.lab-panels').screenshot({ path: `${OUT}/chosen-${view}.png` }); } // 12/06 user pick (defaults)
+  for (const view of ['whole', 'zoom', 'notes']) { await open(page, `view=${view}`); await page.locator('.lab-panels').screenshot({ path: `${OUT}/chosen-${view}.png` }); } // 12/06 user pick (defaults)
+  for (const [name, q] of [['gstar-plain', 'glass=chosen&paper=plain'], ['crisp-p1', 'glass=crisp&paper=fiber']]) { // note clarity: old G* (IOR 1) vs G4 Crisp + P1
+    await open(page, `only=3d&view=notes&${q}`); await page.locator('.lab-gl canvas').screenshot({ path: `${OUT}/notes-${name}.png` });
+  }
+  await open(page, 'view=notes&pick=2');
+  for (const t of [0, 500, 1000]) { await page.evaluate(t => window.__glassLab.seek(t), t); await page.locator('.lab-panels').screenshot({ path: `${OUT}/settle-${t}.png` }); }
   for (const paper of ['plain', 'fiber', 'washi']) for (const t of [0, 1800]) {
     await open(page, `only=3d&paper=${paper}`); await page.evaluate(t => window.__glassLab.seek(t), t);
     await page.locator('.lab-gl canvas').screenshot({ path: `${OUT}/paper-${paper}-${t}.png` });

@@ -42,7 +42,9 @@ export const RIMS: Record<string, { label: string; note: string; p: Rim }> = {
 
 export const CX = 160, RIM_Y = 91, NECK_R = 34;
 /** The top-of-bottle crop used by every "확대" view, in SVG px. */
-export const ZOOM = { x: 100, y: 46, w: 120, h: 75 };
+// Crops for the zoom views: the bottle top (neck) and the notes at the bottom (notes), all 120 × 75.
+export const CROPS = { neck: { x: 100, y: 46, w: 120, h: 75 }, notes: { x: 100, y: 236, w: 120, h: 75 } };
+export type Crop = false | keyof typeof CROPS;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 // Same easing helpers as V10 rediscover-motion.mjs (not in its type declarations).

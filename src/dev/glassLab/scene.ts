@@ -1,24 +1,26 @@
 // Glass-jar lab (dev only): three.js study of the V10 jar. Not imported by the app.
 // World units = V10 SVG px: world (x, y) = (svgX - 160, 165 - svgY); the camera frames the same 320×330 box.
 import * as THREE from 'three';
-import { notePositions, pileOrder, settlePose, paperCurve } from '../../graphics/rediscover-motion.mjs';
-import { CORKS, RIMS, ZOOM, neckGeometry, corkColor, rand, seg, mix, type Cork, type Rim } from './neck';
+import { notePositions, paperCurve } from '../../graphics/rediscover-motion.mjs';
+import { BODY, computePile, type Rest } from './pile';
+import { CORKS, RIMS, CROPS, neckGeometry, corkColor, rand, seg, mix, type Cork, type Crop, type Rim } from './neck';
 
-export type Glass = { transmission: number; ior: number; roughness: number; thickness: number; tint: number; highlight: number; light: number; angle: number; dispersion: number };
+export type Glass = { transmission: number; ior: number; roughness: number; thickness: number; tint: number; highlight: number; light: number; angle: number; dispersion: number; clarity: number };
 export const GLASSES: Record<string, { label: string; note: string; p: Glass }> = {
-  clear: { label: 'G1 Clear Glass', note: '투명, 또렷한 가장자리', p: { transmission: 1, ior: 1.5, roughness: 0.03, thickness: 2.5, tint: 0.05, highlight: 0.45, light: 1, angle: 0, dispersion: 0 } },
-  soft: { label: 'G2 Soft Glass', note: '라벤더 기운, 부드러운 확산', p: { transmission: 0.94, ior: 1.42, roughness: 0.3, thickness: 3, tint: 0.45, highlight: 0.3, light: 0.85, angle: 0, dispersion: 0 } },
-  refraction: { label: 'G3 Refraction Glass', note: '두꺼운 벽, 강한 굴절', p: { transmission: 1, ior: 1.6, roughness: 0.06, thickness: 6, tint: 0.25, highlight: 0.6, light: 1.2, angle: -15, dispersion: 0.4 } },
-  chosen: { label: 'G* 12/06 선택안', note: '사용자 조정값 (G1 기반, 굴절률 1.0 = 굴절 없이 반사만)', p: { transmission: 1, ior: 1, roughness: 0.04, thickness: 9.7, tint: 0.1, highlight: 0.48, light: 0.98, angle: -10, dispersion: 0.03 } },
+  clear: { label: 'G1 Clear Glass', note: '투명, 또렷한 가장자리', p: { transmission: 1, ior: 1.5, roughness: 0.03, thickness: 2.5, tint: 0.05, highlight: 0.45, light: 1, angle: 0, dispersion: 0, clarity: 0.85 } },
+  soft: { label: 'G2 Soft Glass', note: '라벤더 기운, 부드러운 확산', p: { transmission: 0.94, ior: 1.42, roughness: 0.3, thickness: 3, tint: 0.45, highlight: 0.3, light: 0.85, angle: 0, dispersion: 0, clarity: 0.2 } },
+  refraction: { label: 'G3 Refraction Glass', note: '두꺼운 벽, 강한 굴절', p: { transmission: 1, ior: 1.6, roughness: 0.06, thickness: 9, tint: 0.25, highlight: 0.6, light: 1.2, angle: -15, dispersion: 0.4, clarity: 0.7 } },
+  chosen: { label: 'G* 12/06 선택안', note: '사용자 조정값 (G1 기반, 굴절률 1.0 = 굴절 없이 반사만)', p: { transmission: 1, ior: 1, roughness: 0.04, thickness: 9.7, tint: 0.1, highlight: 0.48, light: 0.98, angle: -10, dispersion: 0.03, clarity: 0 } },
+  crisp: { label: 'G4 Crisp (선택안 기반)', note: '굴절률 1.45로 유리는 살리고, 투과 샘플은 또렷하게 (쪽지 선명)', p: { transmission: 1, ior: 1.45, roughness: 0.03, thickness: 3.5, tint: 0.1, highlight: 0.48, light: 0.98, angle: -10, dispersion: 0.03, clarity: 1 } },
 };
-export type Paper = { grain: number; fiber: number; edge: number; glow: number };
+export type Paper = { grain: number; fiber: number; edge: number; glow: number; depth: number; outline: number };
 export const PAPERS: Record<string, { label: string; note: string; p: Paper }> = {
-  plain: { label: 'P0 V10 단색', note: '셰이더 효과 없음 (비교용)', p: { grain: 0, fiber: 0, edge: 0, glow: 0 } },
-  fiber: { label: 'P1 결 있는 종이', note: '고운 결, 가장자리 톤, 빛을 머금은 면', p: { grain: 0.55, fiber: 0.45, edge: 0.55, glow: 0.45 } },
-  washi: { label: 'P2 한지풍', note: '긴 섬유와 고르지 않은 펄프, 부드럽게 비치는 빛', p: { grain: 0.35, fiber: 1, edge: 0.4, glow: 0.75 } },
+  plain: { label: 'P0 V10 단색', note: '셰이더 효과 없음 (비교용)', p: { grain: 0, fiber: 0, edge: 0, glow: 0, depth: 0, outline: 0 } },
+  fiber: { label: 'P1 결 있는 종이', note: '고운 결, 가장자리 톤, 빛을 머금은 면', p: { grain: 0.55, fiber: 0.45, edge: 0.55, glow: 0.45, depth: 0.75, outline: 0.7 } },
+  washi: { label: 'P2 한지풍', note: '긴 섬유와 고르지 않은 펄프, 부드럽게 비치는 빛', p: { grain: 0.35, fiber: 1, edge: 0.4, glow: 0.75, depth: 0.6, outline: 0.5 } },
 };
-export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; count: number; pick: number; zoom: boolean; dpr: number; transmissionScale: number };
-export const defaultOptions = (): Options => ({ glass: { ...GLASSES.chosen!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.fiber!.p }, count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
+export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; count: number; pick: number; zoom: Crop; dpr: number; transmissionScale: number };
+export const defaultOptions = (): Options => ({ glass: { ...GLASSES.crisp!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.fiber!.p }, count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
 
 const W = (x: number, y: number) => new THREE.Vector2(x - 160, 165 - y);
 const NOTE_BASE = 1.15 * 0.83; // V10 NOTE_SCALE × 0.83
@@ -37,15 +39,6 @@ export function v10Pose(n: number, pick: number, t: number) {
     lidX: mix(0, -91, seg(t, 300, 620)), lidY: -33 * c, lidRot: -22 * seg(t, 300, 620), fade: seg(t, 1120, 1530), noteOpacity: 1 - seg(t, 2070, 2480) };
 }
 
-function sampleBody() {
-  // Right half of the V10 "round" body below the neck, top → bottom centre (SVG px).
-  const cubic = (p: number[][], s: number) => { const u = 1 - s; return [0, 1].map(k => u * u * u * p[0]![k]! + 3 * u * u * s * p[1]![k]! + 3 * u * s * s * p[2]![k]! + s * s * s * p[3]![k]!); };
-  const segs = [[[194, 119], [194, 132], [209, 139], [224, 152]], [[224, 152], [250, 174], [256, 207], [252, 246]], [[252, 246], [249, 279], [229, 300], [201, 305]], [[201, 305], [187.3, 307.3], [173.7, 308.5], [160, 308.5]]];
-  const out: number[][] = [];
-  segs.forEach((p, i) => { for (let k = i ? 1 : 0; k <= 16; k++) out.push(cubic(p, k / 16)); });
-  return out.map(([x, y]) => [x! - 160, y!]);
-}
-const BODY = sampleBody();
 
 /** Closed glass profile (outer up, over the lip, inner down) for LatheGeometry. */
 function glassProfile(rim: Rim, thickness: number) {
@@ -58,7 +51,7 @@ function glassProfile(rim: Rim, thickness: number) {
   BODY.forEach(([r, y], i) => {
     const [r2, y2] = BODY[Math.min(i + 1, BODY.length - 1)]!, [r1, y1] = BODY[Math.max(i - 1, 0)]!;
     let nx = -(y2! - y1!), ny = r2! - r1!; const len = Math.hypot(nx, ny) || 1; nx /= len; ny /= len;
-    const tk = y! < 125 ? rim.wall : y! > 300 ? thickness * 2.2 : mix(rim.wall, thickness, Math.min(1, (y! - 125) / 30));
+    const tk = y! < 125 ? rim.wall : y! > 300 ? Math.min(thickness * 2.2, 6) : mix(rim.wall, thickness, Math.min(1, (y! - 125) / 30));
     innerDown.push(W(160 + Math.max(r! + nx * tk, 0.01), y! + ny * tk));
   });
   innerDown[0] = W(160 + inner, 119);
@@ -98,6 +91,7 @@ function corkTexture(c: Cork, rim: Rim, face: 'side' | 'top', rimV: number) {
 function noteGeometry() {
   const steps = 96, g = new THREE.BufferGeometry(), idx: number[] = [];
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((steps + 1) * 2 * 3), 3));
+  g.setAttribute('paperConcave', new THREE.BufferAttribute(new Float32Array((steps + 1) * 2), 1));
   g.setAttribute('paperUv', new THREE.BufferAttribute(new Float32Array(Array.from({ length: steps + 1 }, (_, k) => [0, k / steps, 1, k / steps]).flat()), 2)); // u across, v along the sheet
   for (let k = 0; k < steps; k++) { const a = k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
   g.setIndex(idx); return g;
@@ -110,6 +104,14 @@ function shapeNote(g: THREE.BufferGeometry, progress: number) {
     pos.setXYZ(k * 2, -32, -y + 3, z); pos.setXYZ(k * 2 + 1, 32, -y + 3, z);
   });
   pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+  // +1 where the normal side is the concave (inner) side of the curl, -1 convex, 0 flat.
+  const nrm = g.getAttribute('normal') as THREE.BufferAttribute, cc = g.getAttribute('paperConcave') as THREE.BufferAttribute, rows = pos.count / 2;
+  for (let k = 0; k < rows; k++) {
+    const a = Math.max(k - 1, 0) * 2, b = Math.min(k + 1, rows - 1) * 2, i = k * 2;
+    const dy = pos.getY(a) + pos.getY(b) - 2 * pos.getY(i), dz = pos.getZ(a) + pos.getZ(b) - 2 * pos.getZ(i), d = nrm.getY(i) * dy + nrm.getZ(i) * dz;
+    const v = Math.abs(d) < 1e-4 ? 0 : Math.sign(d); cc.setX(i, v); cc.setX(i + 1, v);
+  }
+  cc.needsUpdate = true;
 }
 
 const EDGE_VERT = `varying vec3 vN; varying vec3 vV;
@@ -118,7 +120,7 @@ const EDGE_FRAG = `uniform vec3 uColor; uniform float uStrength; uniform float u
 void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), uPower); gl_FragColor = vec4(uColor, f * uStrength * uOpacity); }`;
 
 // Paper: procedural tooth, long fibres, uneven pulp, darker soft edges and two faces, plus light held in the sheet near grazing angles.
-const PAPER_GLSL = `uniform float uGrain; uniform float uFiber; uniform float uEdge; uniform float uGlow; uniform float uSeed; uniform float uFade; uniform vec3 uBackdrop; varying vec2 vPaper;
+const PAPER_GLSL = `uniform float uGrain; uniform float uFiber; uniform float uEdge; uniform float uGlow; uniform float uSeed; uniform float uFade; uniform vec3 uBackdrop; uniform float uDepth; uniform float uOutline; uniform float uProgress; varying vec2 vPaper; varying float vConcave;
 float paperHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)) + uSeed) * 43758.5453); }
 float paperNoise(vec2 p){ vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
   return mix(mix(paperHash(i), paperHash(i + vec2(1., 0.)), u.x), mix(paperHash(i + vec2(0., 1.)), paperHash(i + vec2(1., 1.)), u.x), u.y); }
@@ -130,6 +132,12 @@ float paperFibres(vec2 q){ // short fibres in mixed directions, not brushed-meta
 }
 float paperHeight(vec2 uv){ vec2 q = uv * vec2(64., 48.);
   return (paperNoise(q * 2.2) * .5 + paperFibres(q) * .5 * uFiber) * paperAA(q, 2.2); }
+// v = 0 is the outer free edge, v = 1 the core: inner turns of the coil get less light.
+float paperRollShade(vec2 uv){ float q = clamp((uv.y - uProgress) / max(1. - uProgress, .001), 0., 1.); return 1. - uDepth * .55 * smoothstep(.08, 1., q) * (1. - uProgress); }
+// 1–2 px ink line on the cut edges, like V10's paper strokes: makes the spiral readable at 20 px.
+float paperOutline(vec2 uv){ float e = 1. - smoothstep(0., fwidth(uv.x) * 2., min(uv.x, 1. - uv.x)), f = 1. - smoothstep(0., fwidth(uv.y) * 2., min(uv.y, 1. - uv.y)); return max(e, f); }
+// Looking at the inner (concave) face = looking into the coil: it sits in its own shadow.
+float paperInside(){ return clamp(gl_FrontFacing ? vConcave : -vConcave, 0., 1.); }
 vec3 paperTone(vec2 uv){
   vec2 q = uv * vec2(64., 48.);
   float grain = (paperNoise(q * 2.2) - .5) * .10 * uGrain * paperAA(q, 2.2);
@@ -137,7 +145,7 @@ vec3 paperTone(vec2 uv){
   float pulp = (paperNoise(q * .09) - .5) * .10 * uFiber;
   float d = min(min(uv.x, 1. - uv.x) * 1.33, min(uv.y, 1. - uv.y)) + (paperNoise(q * 1.1) - .5) * .03 * uEdge;
   float edge = 1. - (1. - smoothstep(0., .07, d)) * .28 * uEdge;
-  return vec3(1. + grain + fibre + pulp) * edge * (gl_FrontFacing ? 1. : 1. - .08 * uEdge);
+  return vec3(1. + grain + fibre + pulp) * edge * (gl_FrontFacing ? 1. : 1. - .08 * uEdge) * paperRollShade(uv) * (1. - .38 * uDepth * paperInside() * (1. - uProgress)) * (1. - .6 * uOutline * paperOutline(uv));
 }
 // Tiny relief so light catches the tooth (same maths as three's perturbNormalArb).
 vec3 paperBump(vec3 n, vec3 viewPos, float amount){
@@ -178,7 +186,14 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
   const hemi = new THREE.HemisphereLight(0xf3ece6, 0x2a2433, 1), key = new THREE.DirectionalLight(0xfff0dc, 2); // warm key so cork stays cork-coloured
   key.position.set(-200, 300, 300); scene.add(hemi, key);
 
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff }), clarityU = { value: 0 };
+  glassMat.onBeforeCompile = sh => {
+    sh.uniforms.uClarity = clarityU;
+    const chunk = THREE.ShaderChunk.transmission_pars_fragment, line = 'return textureBicubic( transmissionSamplerMap, fragCoord.xy, lod );';
+    if (!chunk.includes(line)) throw new Error('three transmission chunk changed');
+    sh.fragmentShader = 'uniform float uClarity;\n' + sh.fragmentShader.replace('#include <transmission_pars_fragment>', chunk.replace(line,
+      'float l = lod * (1. - uClarity); return mix(textureBicubic( transmissionSamplerMap, fragCoord.xy, l ), textureLod( transmissionSamplerMap, fragCoord.xy, l ), uClarity);'));
+  };
   const edgeMat = new THREE.ShaderMaterial({ vertexShader: EDGE_VERT, fragmentShader: EDGE_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uColor: { value: new THREE.Color('#e6daef') }, uStrength: { value: 0.5 }, uPower: { value: 3 }, uOpacity: { value: 1 } } });
   const glass = new THREE.Mesh(new THREE.BufferGeometry(), glassMat), edge = new THREE.Mesh(glass.geometry, edgeMat);
@@ -191,17 +206,17 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
 
   const lid = new THREE.Group(), corkSide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), corkTop = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
   lid.add(corkSide, corkTop); scene.add(lid);
-  const paperU = { uGrain: { value: 0 }, uFiber: { value: 0 }, uEdge: { value: 0 }, uGlow: { value: 0 } }; // shared by every note
+  const paperU = { uGrain: { value: 0 }, uFiber: { value: 0 }, uEdge: { value: 0 }, uGlow: { value: 0 }, uDepth: { value: 0 }, uOutline: { value: 0 } }; // shared by every note
   const paperMaterial = (i: number) => {
     const m = new THREE.MeshStandardMaterial({ color: PAPER[i % 4], roughness: 0.85, side: THREE.DoubleSide });
-    m.userData.fade = { value: 0 }; // fade toward the backdrop inside the shader: stays opaque, so it still shows through the glass
+    m.userData.fade = { value: 0 }; m.userData.progress = { value: 0 }; // fade toward the backdrop inside the shader: stays opaque, so it still shows through the glass
     m.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, paperU, { uSeed: { value: i * 17.31 }, uFade: m.userData.fade, uBackdrop: { value: BACKDROP } });
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 paperUv; varying vec2 vPaper;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaper = paperUv;');
+      Object.assign(sh.uniforms, paperU, { uSeed: { value: i * 17.31 }, uFade: m.userData.fade, uProgress: m.userData.progress, uBackdrop: { value: BACKDROP } });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 paperUv; attribute float paperConcave; varying vec2 vPaper; varying float vConcave;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaper = paperUv; vConcave = paperConcave;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAPER_GLSL)
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= paperTone(vPaper);')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (paperHeight(vPaper) - .5) * .3 * uGrain, 0., 1.);')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = paperBump(normal, vViewPosition, (uGrain + uFiber) * .9);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = paperBump(normal, vViewPosition, (uGrain + uFiber) * .4);')
         .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * uGlow * .22 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 1.4);\noutgoingLight = mix(outgoingLight, uBackdrop, uFade);\n#include <opaque_fragment>');
     };
     return m;
@@ -214,12 +229,14 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     glass.geometry.dispose();
     glass.geometry = edge.geometry = new THREE.LatheGeometry(glassProfile(o.rim, o.glass.thickness), 96);
     const p = o.glass;
-    glassMat.setValues({ transmission: p.transmission, ior: p.ior, roughness: p.roughness, thickness: p.thickness * 3, dispersion: p.dispersion,
+    glassMat.setValues({ transmission: p.transmission, ior: p.ior, roughness: p.roughness, thickness: p.thickness, // hollow shell: the ray crosses one wall, not a solid jar dispersion: p.dispersion,
       color: new THREE.Color('#ffffff').lerp(new THREE.Color('#e9e0f5'), p.tint), attenuationColor: new THREE.Color('#c3b5d5'), attenuationDistance: p.tint > 0.01 ? mix(600, 50, p.tint) : Infinity,
-      specularIntensity: 0.6 + p.highlight * 0.6, clearcoat: p.highlight * 0.6, clearcoatRoughness: 0.08 });
+      specularIntensity: 0.6 + p.highlight * 0.6, // clarity: see onBeforeCompile
+      clearcoat: p.highlight * 0.6, clearcoatRoughness: 0.08 });
+    clarityU.value = p.clarity;
     edgeMat.uniforms.uStrength!.value = p.highlight * 0.8; edgeMat.uniforms.uPower!.value = mix(4.5, 2.2, o.rim.highlight);
     scene.environmentIntensity = p.light; scene.environmentRotation.y = (p.angle * Math.PI) / 180;
-    hemi.intensity = 0.9 * p.light; key.intensity = 1.8 * p.light; key.position.set(-300 * Math.cos((p.angle * Math.PI) / 180) , 300, 300);
+    hemi.intensity = 1.3 * p.light; key.intensity = 1.8 * p.light; key.position.set(-300 * Math.cos((p.angle * Math.PI) / 180) , 300, 300);
   }
   function buildCork() {
     const { side, cap, rimV } = corkProfiles(o.cork, o.rim), pivot = W(160, 91);
@@ -239,17 +256,28 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
   }
   function buildNotes() {
     notes.forEach(n => { scene.remove(n.root); n.mesh.geometry.dispose(); n.mesh.material.dispose(); });
-    const order = pileOrder(o.count) as number[];
     notes = (notePositions(o.count) as number[][]).map((_, i) => {
       const mesh = new THREE.Mesh(noteGeometry(), paperMaterial(i));
       const yaw = new THREE.Group(), root = new THREE.Group(); yaw.add(mesh); root.add(yaw); scene.add(root); shapeNote(mesh.geometry, 0);
-      return { root, yaw, mesh, i, z: (order.indexOf(i) - (o.count - 1) / 2) * 9, yawAt: (i % 2 ? 1 : -1) * 0.675 };
+      return { root, yaw, mesh, i, z: 0, yawAt: 0.675 };
     });
+    piles.key = '';
+  }
+  // Coil centre of a rolled note in its own (unscaled) coordinates: the point a resting roll turns around.
+  const coil = (() => { const g = noteGeometry(); shapeNote(g, 0); g.computeBoundingBox(); const c = new THREE.Vector3(); g.boundingBox!.getCenter(c); g.dispose(); c.x = 0; return c; })();
+  const piles: { key: string; all: (Rest | null)[]; left: (Rest | null)[] } = { key: '', all: [], left: [] };
+  const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), tmpM = new THREE.Matrix4();
+  /** Rest pose → root transform (position, quaternion) for a note whose coil centre must sit on rest.center. */
+  function restPose(r: Rest) {
+    const x = new THREE.Vector3(...r.axis), y = UP.clone().addScaledVector(x, -UP.dot(x)).normalize(), z = new THREE.Vector3().crossVectors(x, y);
+    const q = new THREE.Quaternion().setFromRotationMatrix(tmpM.makeBasis(x, y, z)).multiply(new THREE.Quaternion().setFromAxisAngle(X, r.spin));
+    const pos = new THREE.Vector3(...r.center).sub(coil.clone().multiplyScalar(NOTE_BASE).applyQuaternion(q));
+    return { pos, q };
   }
   function frameCamera() {
     const D = 1500, e = Math.asin(Math.min(0.5, Math.max(0.05, o.rim.persp)));
     camera.fov = (2 * Math.atan(165 / D) * 180) / Math.PI; camera.position.set(0, D * Math.sin(e), D * Math.cos(e)); camera.lookAt(0, 0, 0);
-    if (o.zoom) camera.setViewOffset(320, 330, ZOOM.x, ZOOM.y, ZOOM.w, ZOOM.h); else camera.clearViewOffset();
+    if (o.zoom) { const c = CROPS[o.zoom]; camera.setViewOffset(320, 330, c.x, c.y, c.w, c.h); } else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
   function pose(t: number) {
@@ -260,20 +288,27 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     lid.rotation.z = -((v?.lidRot ?? 0) * Math.PI) / 180;
     for (const m of [corkSide.material, corkTop.material, glassMat]) fadeTo(m, 1 - fade);
     edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
+    const key = [o.count, o.glass.thickness, o.pick].join(':');
+    if (piles.key !== key) { piles.key = key; piles.all = computePile(o.count, o.glass.thickness); piles.left = picked ? computePile(o.count, o.glass.thickness, o.pick) : piles.all; }
     for (const n of notes) {
       const isPicked = picked && n.i === o.pick;
       if (isPicked && v) {
-        n.root.position.set(v.px - 160, 165 - v.py, mix(n.z, 0, v.shift)); n.root.rotation.z = -(v.angle * Math.PI) / 180; n.root.scale.setScalar(v.scale);
-        n.yaw.rotation.y = n.yawAt * (1 - v.shift); n.mesh.visible = true;
-        shapeNote(n.mesh.geometry, v.progress);
+        // V10 path (SVG translate/rotate + a yaw that opens up as it rises), blended from the physical rest pose while V10 "shifts" it.
+        const path = { pos: new THREE.Vector3(v.px - 160, 165 - v.py, 0), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, n.yawAt * (1 - v.shift), -(v.angle * Math.PI) / 180, 'ZYX')) };
+        const rest = restPose(piles.all[n.i]!), w = t < 640 ? v.shift : 1;
+        n.root.position.lerpVectors(rest.pos, path.pos, w); n.root.quaternion.slerpQuaternions(rest.q, path.q, w); n.root.scale.setScalar(v.scale);
+        n.yaw.rotation.y = 0; n.mesh.visible = true;
+        shapeNote(n.mesh.geometry, v.progress); n.mesh.material.userData.progress.value = v.progress;
         n.mesh.material.color.set(PAPER[n.i % 4]!).lerp(new THREE.Color('#302a3a'), v.dark);
         fadeTo(n.mesh.material, v.noteOpacity); n.mesh.material.userData.fade.value = 0;
       } else {
-        const [x, y, r] = (picked ? settlePose(o.count, o.pick, n.i, t) : notePositions(o.count)[n.i]) as number[];
-        n.root.position.set(x! - 160, 165 - y!, n.z); n.root.rotation.z = -(r! * Math.PI) / 180; n.root.scale.setScalar(NOTE_BASE); n.yaw.rotation.y = n.yawAt;
+        // Others settle into the gap with V10's settle timing (330–800 ms): an accelerating fall, then a tiny bounce.
+        const a = restPose(piles.all[n.i]!), b = restPose((piles.left[n.i] ?? piles.all[n.i])!), u = picked ? Math.min(1, Math.max(0, (t - 330) / 470)) : 0;
+        const fall = u * u, bounce = t > 800 && t < 970 ? Math.sin(Math.PI * (t - 800) / 170) * 0.8 * Math.min(1, a.pos.distanceTo(b.pos) / 4) : 0;
+        n.root.position.lerpVectors(a.pos, b.pos, fall).y += bounce; n.root.quaternion.slerpQuaternions(a.q, b.q, fall); n.root.scale.setScalar(NOTE_BASE); n.yaw.rotation.y = 0;
         // Stay opaque (transparent meshes drop out of the transmission pass and would vanish behind the glass): fade to the backdrop.
         // Final colour blends to the backdrop in the shader (lighting included), the same as alpha over a flat backdrop.
-        n.mesh.material.color.set(PAPER[n.i % 4]!); n.mesh.material.userData.fade.value = fade; n.mesh.visible = fade < 1;
+        n.mesh.material.color.set(PAPER[n.i % 4]!); n.mesh.material.userData.fade.value = fade; n.mesh.material.userData.progress.value = 0; n.mesh.visible = fade < 1;
       }
     }
   }
@@ -293,7 +328,7 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     if (prev.glass !== o.glass || prev.rim.wall !== o.rim.wall || prev.rim.bead !== o.rim.bead || prev.rim.height !== o.rim.height || prev.rim.round !== o.rim.round || prev.rim.highlight !== o.rim.highlight || !glass.geometry.attributes.position) buildGlass();
     if (prev.cork !== o.cork || prev.rim !== o.rim || !corkSide.geometry.attributes.position) buildCork();
     if (prev.count !== o.count || !notes.length) buildNotes();
-    paperU.uGrain.value = o.paper.grain; paperU.uFiber.value = o.paper.fiber; paperU.uEdge.value = o.paper.edge; paperU.uGlow.value = o.paper.glow;
+    paperU.uGrain.value = o.paper.grain; paperU.uFiber.value = o.paper.fiber; paperU.uEdge.value = o.paper.edge; paperU.uGlow.value = o.paper.glow; paperU.uDepth.value = o.paper.depth; paperU.uOutline.value = o.paper.outline;
     frameCamera(); resize(); pose(time); render();
   }
   o = { ...initial, glass: { ...initial.glass } }; // force a full first build
