@@ -879,6 +879,18 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const archiveEntries = archiveComplete ? state.entries : state.entries.filter(entry => archiveCursor.floor && newestFirst(entry, archiveCursor.floor) <= 0);
   const pendingEntry = pendingDraw ? state.entries.find(e=>e.id===pendingDraw.id) : undefined;
   const isDrawing = page.screen==='rediscover'&&Boolean(pendingEntry);
+  // One physical reader card survives the last frame of the jar animation.
+  // It changes from inert preview to interactive memory without being unmounted.
+  const handoffRoot = useRef<HTMLDivElement>(null);
+  const bridgeEntry = isDrawing ? pendingEntry : page.screen==='memory' ? drawn : undefined;
+  useEffect(() => {
+    if (page.screen !== 'memory' || !drawnId) return;
+    const frame = requestAnimationFrame(() => {
+      handoffRoot.current?.querySelector<HTMLButtonElement>('.diary-reader-header button[aria-label="닫기"]')
+        ?.focus({preventScroll:true});
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [page.screen, drawnId]);
   const renderReader=(entry:DiaryEntry,mode:'random'|'direct')=><DiaryContent key={entry.id} entry={entry} reflections={reflectionsFor(state,entry.id)} mode={mode} date={koreanClock(nowForPreview).date}
     reflectionsStatus={!backend || notesLoaded.has(entry.id) ? 'done' : notesFailed.has(entry.id) ? 'failed' : 'loading'}
     onRetryReflections={() => retryReflections(entry.id)}
@@ -946,7 +958,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         {!isUnlocked && <p className="rediscover-top-copy">{COPY.rediscover.locked.split('\n')[0]}</p>}
         <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={state.reducedMotion}
           onComplete={()=>{if(pendingEntry)completeDraw(pendingEntry.id)}}
-          preview={pendingEntry?renderReader(pendingEntry,'random'):undefined}/>
+          handoffRoot={handoffRoot}/>
         <div className="rediscover-copy">
           {!isUnlocked?<><p className="rediscover-lead">{COPY.rediscover.locked.split('\n').slice(1).join('\n')}</p><p className="description">10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.</p>{total>0&&<p className="small-caption">지금까지 {total}개의 칭찬이 쌓였어요.</p>}</>:total===0?<><h1 className="section-title">{COPY.rediscover.empty}</h1><p className="description">다시 일기를 남기면 언제든 꺼내볼 수 있어요.</p></>:<p className="rediscover-lead">{COPY.rediscover.prompt}</p>}
         </div>
@@ -958,7 +970,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         </div>
       </section>}
 
-      {isReader && (readerEntry ? renderReader(readerEntry,page.screen==='memory'?'random':'direct') : <Stack><EmptyState title="기록이 없어요."/><Button onClick={back}>돌아가기</Button></Stack>)}
+      {page.screen === 'detail' && (readerEntry ? renderReader(readerEntry,'direct') : <Stack><EmptyState title="기록이 없어요."/><Button onClick={back}>돌아가기</Button></Stack>)}
+      {page.screen === 'memory' && !bridgeEntry && <Stack><EmptyState title="기록이 없어요."/><Button onClick={back}>돌아가기</Button></Stack>}
 
       {page.screen === 'list' && <Stack>
         {reviewMode&&<aside className="writer-review-panel" aria-label="검수용 기록 목록 비교"><Stack gap="controls"><p>검수용 · 기록 목록 비교</p><SegmentedChoice label="기록 목록 시안" value={listVariant} onChange={setListVariant} options={[{value:"A",label:"A 구분선"},{value:"B",label:"B 카드"},{value:"C",label:"C 날짜별"},{value:"F",label:"F 검색"}]}/></Stack></aside>}
@@ -992,6 +1005,11 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
           : <p className="description">{COPY.notice.notReady}</p>}</div>)(LEGAL_LINKS.find(item => item.id === page.legal) ?? LEGAL_LINKS[0])}
       {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><LegalLinks/></div>}
     </main>
+    {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
+      className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}
+      aria-hidden={isDrawing ? true : undefined} inert={isDrawing ? true : undefined}>
+      {renderReader(bridgeEntry,'random')}
+    </div>}
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
     {toast && <Toast message={toast} />}
     {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} ${backend ? COPY.trash.deleteNote : '덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.'}`} confirmLabel="삭제하기" danger onConfirm={() => void deleteOne()} onCancel={() => setConfirmDelete(null)} />}
