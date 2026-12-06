@@ -250,6 +250,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const draftWriter = useRef<DraftSession | null>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [writeSaveError,setWriteSaveError] = useState<string|null>(null);
   const openingDraftRef = useRef(false);
   const [draftToRestore, setDraftToRestore] = useState<DraftToRestore | null>(null);
   const nativeBackRef = useRef<() => void>(() => {});
@@ -418,6 +419,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setDateOpen(false);
     setWriterPrompts(pickPrompts());
     setDraftSaved(false);
+    setWriteSaveError(null);
     navigate({ screen: 'write', editId: edit?.id });
   };
   /** Only a draft for this exact write or edit button. Rejects if the drafts cannot be checked safely. */
@@ -490,6 +492,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const saveEntry = async () => {
     const writer = draftWriter.current;
     if (!writerBody.trim() || savingRef.current) return;
+    setWriteSaveError(null);
     const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
     // The privacy notice comes before the first save on the server. The text on screen stays as it is.
@@ -502,7 +505,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         receipt = await writer.commit({ entryDate: writerDate, title: writerTitle, body: writerBody, referencePrompt: selectedPromptText });
       } catch (error) {
         const code = error instanceof DraftSyncError ? error.code : 'unavailable';
-        setToast(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
+        setWriteSaveError(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
         return;
       } finally { savingRef.current = false; setSaving(false); }
     }
@@ -791,14 +794,27 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   useEffect(() => { neededKeys.forEach(need); }, [neededKeys.join(), loads]);
   useEffect(() => { if (backend && page.screen==='list' && !page.month && !page.day && !archiveCursor.floor) void loadArchivePage(); }, [page]);
   const [notesLoaded, setNotesLoaded] = useState<Set<string>>(() => new Set());
+  const [notesFailed, setNotesFailed] = useState<Set<string>>(() => new Set());
+  const [notesRetry, setNotesRetry] = useState(0);
   useEffect(() => {
     if (!backend || !readerId || notesLoaded.has(readerId)) return;
     const id = readerId;
-    backend.listReflections(id).then(notes => {
+    let active = true;
+    void backend.listReflections(id).then(notes => {
+      if (!active) return;
       setState(current => ({ ...current, reflections: [...current.reflections.filter(r => r.entryId !== id), ...notes] }));
       setNotesLoaded(current => new Set(current).add(id));
-    }, () => setToast(COPY.loading.failed));
-  }, [readerId]);
+      setNotesFailed(current => { const next = new Set(current); next.delete(id); return next; });
+    }, () => {
+      if (!active) return;
+      setNotesFailed(current => new Set(current).add(id));
+    });
+    return () => { active = false; };
+  }, [readerId, backend, notesRetry]);
+  const retryReflections = (id: string) => {
+    setNotesFailed(current => { const next = new Set(current); next.delete(id); return next; });
+    setNotesRetry(current => current + 1);
+  };
   /** A failed read is offered again, never shown as "no diaries". */
   const statusOf = (key: string) => loaded(key) ? undefined : loads[key] === 'failed' ? 'failed' as const : 'loading' as const;
   const collectionWait = backend ? collectionKeys.find(key => statusOf(key)) : undefined;
@@ -815,6 +831,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const pendingEntry = pendingDraw ? state.entries.find(e=>e.id===pendingDraw.id) : undefined;
   const isDrawing = page.screen==='rediscover'&&Boolean(pendingEntry);
   const renderReader=(entry:DiaryEntry,mode:'random'|'direct')=><DiaryContent key={entry.id} entry={entry} reflections={reflectionsFor(state,entry.id)} mode={mode} date={koreanClock(nowForPreview).date}
+    reflectionsStatus={!backend || notesLoaded.has(entry.id) ? 'done' : notesFailed.has(entry.id) ? 'failed' : 'loading'}
+    onRetryReflections={() => retryReflections(entry.id)}
     onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>deleteReflection(entry.id,id)}
     onEditEntry={()=>startWrite(entry)} onDeleteEntry={()=>void askDelete(entry.id)}/>;
   const isArchiveF=page.screen==='list'&&!page.day&&(!reviewMode||listVariant==='F');
@@ -857,8 +875,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onArt={() => navigate({screen:'graphic',month:viewMonth})}
         onIdea={() => navigate({screen:'idea',month:viewMonth})}/>}
 
-      {page.screen === 'write' && <WriterLayout saving={saving} editing={Boolean(page.editId)} date={writerDate} today={today} window={entryWindow} dateOpen={dateOpen} onDateOpen={setDateOpen} onDate={value=>{setWriterDate(value);setPromptDay(relativeDay(value,today));}}
-        title={writerTitle} titleOpen={writerTitleOpen} onTitle={setWriterTitle} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={setWriterBody}
+      {page.screen === 'write' && <WriterLayout saving={saving} saveError={writeSaveError} editing={Boolean(page.editId)} date={writerDate} today={today} window={entryWindow} dateOpen={dateOpen} onDateOpen={setDateOpen} onDate={value=>{setWriteSaveError(null);setWriterDate(value);setPromptDay(relativeDay(value,today));}}
+        title={writerTitle} titleOpen={writerTitleOpen} onTitle={value=>{setWriteSaveError(null);setWriterTitle(value);}} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={value=>{setWriteSaveError(null);setWriterBody(value);}}
         prompts={writerPrompts} promptOpen={promptVisible} onPromptOpen={setPromptVisible} selectedText={selectedPromptText} onSelect={value=>{setPromptSelected(value);setPromptDay(relativeDay(writerDate,today));}} onClearPrompt={()=>{setPromptSelected(null);setExistingPrompt(undefined);}} onRefreshPrompts={()=>setWriterPrompts(previous=>pickPrompts(previous))} onSave={()=>void saveEntry()}/>}
 
       {page.screen === 'saved' && <div className="space-stack immersive-detail">
