@@ -22,7 +22,7 @@ html,body{margin:0;background:var(--background);color:var(--ink);font-family:var
 .lab-jar .jar-lid{transform-origin:160px var(--lid-y)}
 .lab-jar .note-pos{transform-origin:0 0}
 .lab-gl{position:relative;display:flex;flex-direction:column;align-items:center;gap:var(--gap-component);width:100%}
-.lab-gl[data-state=lost]>canvas{display:none}
+.lab-gl[data-state=lost] canvas{display:none}
 .lab-fallback{display:flex;flex-direction:column;align-items:center;gap:var(--gap-controls);width:100%}
 .lab-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--gap-component)}
 .lab-card{display:flex!important;flex-direction:column;align-items:center;gap:var(--gap-text);padding:var(--space-2)!important;height:auto}
@@ -53,3 +53,12 @@ html,body{margin:0;background:var(--background);color:var(--ink);font-family:var
  .lab-stage .lab-panel figcaption{font-size:11px}
  .lab-stage .lab-jar,.lab-stage .lab-jar[data-zoom=true]{width:100%;height:auto}
 }
+/* Reading card stand-in: the unrolled note hands over to it (as .diary-paper does in the app). */
+.lab-jar-wrap{position:relative;display:flex;justify-content:center;max-width:100%}
+.lab-read{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none}
+.lab-read .diary-paper{display:flex;flex-direction:column;gap:var(--space-3);box-sizing:border-box;width:88%;aspect-ratio:4/3;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--space-1);background:var(--paper);color:var(--ink);opacity:0;text-align:left}
+.lab-read section{display:flex;flex-direction:column;gap:var(--space-1);opacity:0}
+.lab-read time{color:var(--quiet);font-size:11px}
+.lab-read p{margin:0;font-size:13px;line-height:1.6}
+.lab-swatches{display:inline-flex;gap:2px;margin-right:6px;vertical-align:middle}
+.lab-swatches i{display:block;width:10px;height:10px;border-radius:50%}

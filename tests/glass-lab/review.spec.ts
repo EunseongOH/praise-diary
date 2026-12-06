@@ -18,6 +18,9 @@ test('@review stills and motion frames', async ({ browser }) => {
   for (const [name, q] of [['gstar-plain', 'glass=chosen&paper=plain'], ['crisp-p1', 'glass=crisp&paper=fiber']]) { // note clarity: old G* (IOR 1) vs G4 Crisp + P1
     await open(page, `only=3d&view=notes&${q}`); await page.locator('.lab-gl canvas').screenshot({ path: `${OUT}/notes-${name}.png` });
   }
+  for (const pal of ['v10', 'bright']) { await open(page, `only=3d&view=notes&palette=${pal}`); await page.locator('.lab-gl canvas').screenshot({ path: `${OUT}/palette-${pal}.png` }); } // 12/07 note colours
+  await open(page, '');
+  for (const t of [1900, 2070, 2160, 2300, 2700]) { await page.evaluate(t => window.__glassLab.seek(t), t); await page.locator('.lab-panels').screenshot({ path: `${OUT}/handoff-${t}.png` }); } // unrolled note → reading card
   await open(page, 'view=notes&pick=2');
   for (const t of [0, 500, 1000]) { await page.evaluate(t => window.__glassLab.seek(t), t); await page.locator('.lab-panels').screenshot({ path: `${OUT}/settle-${t}.png` }); }
   for (const paper of ['plain', 'fiber', 'washi']) for (const t of [0, 1800]) {

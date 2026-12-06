@@ -18,14 +18,20 @@ export const PAPERS: Record<string, { label: string; note: string; p: Paper }> =
   plain: { label: 'P0 V10 단색', note: '셰이더 효과 없음 (비교용)', p: { grain: 0, fiber: 0, edge: 0, glow: 0, depth: 0, outline: 0 } },
   fiber: { label: 'P1 결 있는 종이', note: '고운 결, 가장자리 톤, 빛을 머금은 면', p: { grain: 0.55, fiber: 0.45, edge: 0.55, glow: 0.45, depth: 0.75, outline: 0.7 } },
   washi: { label: 'P2 한지풍', note: '긴 섬유와 고르지 않은 펄프, 부드럽게 비치는 빛', p: { grain: 0.35, fiber: 1, edge: 0.4, glow: 0.75, depth: 0.6, outline: 0.5 } },
+  chosen: { label: 'P2* 12/07 선택안', note: '사용자 조정값 (P2 한지풍 기반: 가장자리 톤·말림 음영·가장자리 선 강화)', p: { grain: 0.35, fiber: 1, edge: 0.62, glow: 0.75, depth: 0.69, outline: 0.77 } },
 };
-export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; count: number; pick: number; zoom: Crop; dpr: number; transmissionScale: number };
-export const defaultOptions = (): Options => ({ glass: { ...GLASSES.crisp!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.fiber!.p }, count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
+// Note colours. V10: lilac ×3 + greige. Bright: brand-derived pastels (accent lavender, cream, apricot, sky), lifted for the dark backdrop.
+// lift = self-light (emissive × base colour): inside the glass the lit paper lands at ~60 %, which turns pale apricot into kraft brown.
+export const PALETTES: Record<string, { label: string; note: string; colors: string[]; lift: number }> = {
+  v10: { label: 'V10 색', note: '운영 중인 라일락·그레이지 4색', colors: ['#c9bad5', '#d0c2b8', '#c1b2cc', '#c6b5d1'], lift: 0 },
+  bright: { label: '밝은 4색', note: '라벤더·크림에 브랜드 살구·하늘 2색 추가, 한 톤 밝게', colors: ['#e4d8f5', '#f4ecdc', '#f8e1c6', '#d2e4ef'], lift: 0.28 },
+};
+export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; palette: string; count: number; pick: number; zoom: Crop; dpr: number; transmissionScale: number };
+export const defaultOptions = (): Options => ({ glass: { ...GLASSES.crisp!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.chosen!.p }, palette: 'bright', count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
 
 const W = (x: number, y: number) => new THREE.Vector2(x - 160, 165 - y);
 const NOTE_BASE = 1.15 * 0.83; // V10 NOTE_SCALE × 0.83
-const PAPER = ['#c9bad5', '#d0c2b8', '#c1b2cc', '#c6b5d1'];
-const BACKDROP = new THREE.Color('#1E1C27');
+const BACKDROP = new THREE.Color('#1E1C27'), DARK = new THREE.Color('#302a3a'); // DARK = --paper, the reading card
 
 /** V10 applyJarFrame timeline as numbers (the lab's e2e test checks it against the real SVG transforms). */
 export function v10Pose(n: number, pick: number, t: number) {
@@ -207,8 +213,10 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
   const lid = new THREE.Group(), corkSide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), corkTop = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
   lid.add(corkSide, corkTop); scene.add(lid);
   const paperU = { uGrain: { value: 0 }, uFiber: { value: 0 }, uEdge: { value: 0 }, uGlow: { value: 0 }, uDepth: { value: 0 }, uOutline: { value: 0 } }; // shared by every note
+  const pal = () => PALETTES[o.palette] ?? PALETTES.v10!, tone = (i: number) => { const c = pal().colors; return c[i % c.length]!; };
+  const paint = (m: THREE.MeshStandardMaterial, i: number, dark = 0) => { m.color.set(tone(i)); m.emissive.copy(m.color).multiplyScalar(pal().lift * (1 - dark)).lerp(DARK, dark); m.color.multiplyScalar(1 - dark); }; // dark: unlit --paper, so it meets the card exactly
   const paperMaterial = (i: number) => {
-    const m = new THREE.MeshStandardMaterial({ color: PAPER[i % 4], roughness: 0.85, side: THREE.DoubleSide });
+    const m = new THREE.MeshStandardMaterial({ color: tone(i), roughness: 0.85, side: THREE.DoubleSide });
     m.userData.fade = { value: 0 }; m.userData.progress = { value: 0 }; // fade toward the backdrop inside the shader: stays opaque, so it still shows through the glass
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, paperU, { uSeed: { value: i * 17.31 }, uFade: m.userData.fade, uProgress: m.userData.progress, uBackdrop: { value: BACKDROP } });
@@ -288,6 +296,8 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     lid.rotation.z = -((v?.lidRot ?? 0) * Math.PI) / 180;
     for (const m of [corkSide.material, corkTop.material, glassMat]) fadeTo(m, 1 - fade);
     edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
+    // Fully faded glass still writes depth: once the note turns transparent (2070 ms+) it would cut a jar-shaped hole in it.
+    for (const m of [glass, edge, lid, shadow]) m.visible = fade < 1;
     const key = [o.count, o.glass.thickness, o.pick].join(':');
     if (piles.key !== key) { piles.key = key; piles.all = computePile(o.count, o.glass.thickness); piles.left = picked ? computePile(o.count, o.glass.thickness, o.pick) : piles.all; }
     for (const n of notes) {
@@ -299,7 +309,7 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
         n.root.position.lerpVectors(rest.pos, path.pos, w); n.root.quaternion.slerpQuaternions(rest.q, path.q, w); n.root.scale.setScalar(v.scale);
         n.yaw.rotation.y = 0; n.mesh.visible = true;
         shapeNote(n.mesh.geometry, v.progress); n.mesh.material.userData.progress.value = v.progress;
-        n.mesh.material.color.set(PAPER[n.i % 4]!).lerp(new THREE.Color('#302a3a'), v.dark);
+        paint(n.mesh.material, n.i, v.dark);
         fadeTo(n.mesh.material, v.noteOpacity); n.mesh.material.userData.fade.value = 0;
       } else {
         // Others settle into the gap with V10's settle timing (330–800 ms): an accelerating fall, then a tiny bounce.
@@ -308,7 +318,7 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
         n.root.position.lerpVectors(a.pos, b.pos, fall).y += bounce; n.root.quaternion.slerpQuaternions(a.q, b.q, fall); n.root.scale.setScalar(NOTE_BASE); n.yaw.rotation.y = 0;
         // Stay opaque (transparent meshes drop out of the transmission pass and would vanish behind the glass): fade to the backdrop.
         // Final colour blends to the backdrop in the shader (lighting included), the same as alpha over a flat backdrop.
-        n.mesh.material.color.set(PAPER[n.i % 4]!); n.mesh.material.userData.fade.value = fade; n.mesh.material.userData.progress.value = 0; n.mesh.visible = fade < 1;
+        paint(n.mesh.material, n.i); n.mesh.material.userData.fade.value = fade; n.mesh.material.userData.progress.value = 0; n.mesh.visible = fade < 1;
       }
     }
   }
@@ -340,6 +350,13 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     createMs,
     update, resize,
     frame(t: number) { pose(t); render(); },
+    /** Screen rect (CSS px) of the picked note, for the hand-off to the reading card. */
+    noteRect() {
+      const n = notes.find(m => m.i === o.pick); if (!n || o.zoom) return null;
+      const b = new THREE.Box3().setFromObject(n.mesh, true), r = canvas.getBoundingClientRect(), xs: number[] = [], ys: number[] = [];
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const v = new THREE.Vector3(x, y, z).project(camera); xs.push(r.left + ((v.x + 1) / 2) * r.width); ys.push(r.top + ((1 - v.y) / 2) * r.height); }
+      return new DOMRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    },
     stats,
     info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
       programs: renderer.info.programs?.length ?? 0, drawingBuffer: [renderer.domElement.width, renderer.domElement.height],

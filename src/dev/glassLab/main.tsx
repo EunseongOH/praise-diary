@@ -2,8 +2,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { applyJarFrame, jarMarkup, stackCount, DRAW_DURATION } from '../../graphics/rediscover-motion.mjs';
-import { CORKS, RIMS, CROPS, improvedJarMarkup, seg, type Cork, type Crop, type Rim } from './neck';
-import { GLASSES, PAPERS, createJarScene, liveScenes, defaultOptions, v10Pose, type Glass, type JarScene, type Options, type Paper } from './scene';
+import { CORKS, RIMS, CROPS, improvedJarMarkup, seg, mix, type Cork, type Crop, type Rim } from './neck';
+import { GLASSES, PAPERS, PALETTES, createJarScene, liveScenes, defaultOptions, v10Pose, type Glass, type JarScene, type Options, type Paper } from './scene';
 import '../../styles/tokens.css';
 import './lab.css';
 
@@ -17,8 +17,27 @@ function useClockDraw(clock: Clock, draw: Draw | null) {
   useEffect(() => { if (!draw) return; clock.drawers.add(draw); draw(clock.t); return () => { clock.drawers.delete(draw); }; }, [clock, draw]);
 }
 
+/** Stand-in for the app's reading card (fake fixture text). V10 darkens the unrolled note to --paper and hands it over to this card. */
+function ReadCard({ cardRef }: { cardRef: React.Ref<HTMLDivElement> }) {
+  return <div ref={cardRef} className="lab-read" aria-hidden="true"><article className="diary-paper">
+    <section className="diary-original"><time>12월 6일 · 가상 기록</time><p>미뤄 둔 일을 끝까지 해낸 나, 오늘 정말 잘했어.</p></section>
+    <section className="reflection-section"><time>12월 7일에 덧붙인 마음</time><p>다시 읽으니 조금 더 뿌듯해.</p></section>
+  </article></div>;
+}
+/** V10's hand-off (applyJarFrame overlay branch) for a source rect that is not an SVG element (the 3D note). */
+function handoff(overlay: HTMLElement | null, src: DOMRect | null, t: number) {
+  const read = overlay?.querySelector<HTMLElement>('.diary-paper'); if (!overlay || !read) return;
+  if (t < 2070 || !src) { overlay.style.opacity = '0'; read.style.opacity = '0'; return; }
+  overlay.style.opacity = '1'; read.style.transform = 'none';
+  const p = seg(t, 2070, 2480), r = read.getBoundingClientRect();
+  read.style.transformOrigin = 'top left';
+  read.style.transform = `translate(${(src.left - r.left) * (1 - p)}px,${(src.top - r.top) * (1 - p)}px) scale(${mix(src.width / r.width, 1, p)},${mix(src.height / r.height, 1, p)})`;
+  read.style.opacity = String(seg(t, 2070, 2160));
+  read.querySelectorAll<HTMLElement>('.diary-original,.reflection-section').forEach(e => (e.style.opacity = String(seg(t, 2470, 2680))));
+}
+
 function SvgJar({ kind, count, pick, cork, rim, zoom, clock, id }: { kind: 'v10' | 'improved'; count: number; pick: number; cork: Cork; rim: Rim; zoom: Crop; clock: Clock; id: string }) {
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), card = useRef<HTMLDivElement>(null);
   const html = useMemo(() => (kind === 'v10' ? jarMarkup(count, pick, id) : improvedJarMarkup(count, pick, id, cork, rim)), [kind, count, pick, cork, rim, id]);
   const [draw, setDraw] = useState<Draw | null>(null);
   useLayoutEffect(() => {
@@ -26,25 +45,25 @@ function SvgJar({ kind, count, pick, cork, rim, zoom, clock, id }: { kind: 'v10'
     const c = zoom ? CROPS[zoom] : null; el.querySelector('svg')!.setAttribute('viewBox', c ? `${c.x} ${c.y} ${c.w} ${c.h}` : '0 0 320 330');
     // V10's own frame function drives both SVG panels; the study only fades its contact shadow as the cork leaves.
     setDraw(() => (t: number) => {
-      if (pick >= 0 && pick < count) applyJarFrame(el, null, count, pick, t);
+      if (pick >= 0 && pick < count) applyJarFrame(el, zoom ? null : card.current, count, pick, t);
       el.querySelectorAll<SVGElement>('.contact-shadow').forEach(s => (s.style.opacity = String(1 - seg(t, 50, 220))));
     });
   }, [html, zoom, count, pick]);
   useClockDraw(clock, draw);
-  return <div ref={root} className="lab-jar" data-zoom={!!zoom} data-kind={kind} aria-hidden="true"/>;
+  return <div className="lab-jar-wrap"><div ref={root} className="lab-jar" data-zoom={!!zoom} data-kind={kind} aria-hidden="true"/>{!zoom && <ReadCard cardRef={card}/>}</div>;
 }
 
 const webglAvailable = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
 
 function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clock: Clock; enabled: boolean; fallback: React.ReactNode; onScene: (s: JarScene | null) => void }) {
-  const box = useRef<HTMLDivElement>(null), cvRef = useRef<HTMLCanvasElement | null>(null), sceneRef = useRef<JarScene | null>(null), optsRef = useRef(opts);
+  const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), card = useRef<HTMLDivElement>(null), cvRef = useRef<HTMLCanvasElement | null>(null), sceneRef = useRef<JarScene | null>(null), optsRef = useRef(opts);
   const [state, setState] = useState<'ok' | 'none' | 'lost'>('ok'), [generation, setGeneration] = useState(0), [draw, setDraw] = useState<Draw | null>(null);
   optsRef.current = opts;
   useEffect(() => {
     if (!enabled || !webglAvailable()) { setState('none'); return; }
     // A fresh canvas per scene: dispose() forces the old context lost, so it can never be reused.
     const cv = document.createElement('canvas'); cv.className = 'lab-jar'; cv.setAttribute('aria-hidden', 'true'); cv.dataset.zoom = String(!!optsRef.current.zoom);
-    box.current!.prepend(cv); cvRef.current = cv;
+    wrap.current!.prepend(cv); cvRef.current = cv;
     let scene: JarScene;
     try { scene = createJarScene(cv, optsRef.current); } catch { cv.remove(); setState('none'); return; }
     sceneRef.current = scene; onScene(scene); setState('ok');
@@ -52,7 +71,7 @@ function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clo
     const restored = () => setGeneration(g => g + 1); // rebuild everything on a fresh context
     cv.addEventListener('webglcontextlost', lost); cv.addEventListener('webglcontextrestored', restored);
     const ro = new ResizeObserver(() => { scene.resize(); scene.frame(clock.t); }); ro.observe(cv);
-    setDraw(() => (t: number) => scene.frame(t));
+    setDraw(() => (t: number) => { scene.frame(t); handoff(card.current, scene.noteRect(), t); });
     return () => {
       ro.disconnect(); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', restored);
       setDraw(null); scene.dispose(); cv.remove(); sceneRef.current = null; cvRef.current = null; onScene(null);
@@ -65,6 +84,7 @@ function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clo
   const lose = (restore: boolean) => { if (!restore) loser.current = cvRef.current?.getContext('webgl2')?.getExtension('WEBGL_lose_context') ?? null; if (restore) loser.current?.restoreContext(); else loser.current?.loseContext(); };
   // While lost the canvas stays mounted so its own "restored" event can arrive; the SVG covers it.
   return <div ref={box} className="lab-gl" data-state={state}>
+    <div ref={wrap} className="lab-jar-wrap">{state === 'ok' && !opts.zoom && <ReadCard cardRef={card}/>}</div>
     {state !== 'ok' && <div className="lab-fallback"><p className="lab-note">{state === 'lost' ? 'WebGL 컨텍스트를 잃었어요 — SVG 대체 화면' : 'WebGL을 쓸 수 없어요 — SVG 대체 화면'}</p>{fallback}</div>}
     {enabled && state !== 'none' && <div className="lab-row"><button type="button" onClick={() => lose(false)} disabled={state === 'lost'}>컨텍스트 잃기</button><button type="button" onClick={() => lose(true)} disabled={state !== 'lost'}>복구</button></div>}
   </div>;
@@ -89,7 +109,8 @@ function Lab() {
   const [glassKey, setGlassKey] = useState(pickKey(GLASSES, 'glass', 'crisp')), [glass, setGlass] = useState<Glass>({ ...GLASSES[glassKey]!.p });
   const [corkKey, setCorkKey] = useState(pickKey(CORKS, 'cork', 'artisan')), [cork, setCork] = useState<Cork>({ ...CORKS[corkKey]!.p });
   const [rimKey, setRimKey] = useState(pickKey(RIMS, 'rim', 'chosen')), [rim, setRim] = useState<Rim>({ ...RIMS[rimKey]!.p });
-  const [paperKey, setPaperKey] = useState(pickKey(PAPERS, 'paper', 'fiber')), [paper, setPaper] = useState<Paper>({ ...PAPERS[paperKey]!.p });
+  const [paletteKey, setPaletteKey] = useState(pickKey(PALETTES, 'palette', 'bright'));
+  const [paperKey, setPaperKey] = useState(pickKey(PAPERS, 'paper', 'chosen')), [paper, setPaper] = useState<Paper>({ ...PAPERS[paperKey]!.p });
   const [count, setCount] = useState(stackCount(num('entries', 10))), [pick, setPick] = useState(num('pick', 0));
   const [zoom, setZoom] = useState<Crop>(q.get('view') === 'zoom' ? 'neck' : q.get('view') === 'notes' ? 'notes' : false), [t, setT] = useState(clock.t), [webgl, setWebgl] = useState(q.get('webgl') !== '0');
   const systemReduce = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)'), []);
@@ -98,7 +119,7 @@ function Lab() {
   const only = q.get('only'); // captures: show one panel
   useEffect(() => { const f = () => setReduce(systemReduce.matches); systemReduce.addEventListener('change', f); return () => systemReduce.removeEventListener('change', f); }, [systemReduce]);
   const seek = useCallback((v: number) => { clock.t = v; setT(v); clock.drawers.forEach(d => d(v)); }, [clock]);
-  const opts = useMemo<Options>(() => ({ ...defaultOptions(), glass, cork, rim, paper, count, pick, zoom, dpr, transmissionScale: tScale }), [glass, cork, rim, paper, count, pick, zoom, dpr, tScale]);
+  const opts = useMemo<Options>(() => ({ ...defaultOptions(), glass, cork, rim, paper, palette: paletteKey, count, pick, zoom, dpr, transmissionScale: tScale }), [glass, cork, rim, paper, paletteKey, count, pick, zoom, dpr, tScale]);
   const onScene = useCallback((s: JarScene | null) => { scene.current = s; }, []);
   const play = useCallback(() => new Promise<Record<string, unknown>>(resolve => {
     cancelAnimationFrame(raf.current);
@@ -133,6 +154,7 @@ function Lab() {
     <div className={only ? undefined : 'lab-stage'}>
     <section className="lab-toolbar" aria-label="보기와 재생">
       <div className="lab-row" role="radiogroup" aria-label="보기"><button type="button" role="radio" aria-checked={!zoom} onClick={() => setZoom(false)}>전체 병</button><button type="button" role="radio" aria-checked={zoom === 'neck'} onClick={() => setZoom('neck')}>상단 확대</button><button type="button" role="radio" aria-checked={zoom === 'notes'} onClick={() => setZoom('notes')}>쪽지 확대</button></div>
+      <div className="lab-row" role="radiogroup" aria-label="쪽지 색 (3D)">{Object.entries(PALETTES).map(([k, p]) => <button key={k} type="button" role="radio" aria-checked={k === paletteKey} onClick={() => setPaletteKey(k)}><span className="lab-swatches">{p.colors.map(c => <i key={c} style={{ background: c }}/>)}</span>{p.label}</button>)}</div>
       <div className="lab-row" role="radiogroup" aria-label="쪽지 수">{[1, 3, 5].map(n => <button key={n} type="button" role="radio" aria-checked={n === count} onClick={() => { setCount(n); setPick(0); }}>쪽지 {n}</button>)}</div>
       <div className="lab-row" role="radiogroup" aria-label="꺼낼 쪽지">{Array.from({ length: count }, (_, i) => <button key={i} type="button" role="radio" aria-checked={i === pick} onClick={() => setPick(i)}>{i + 1}번</button>)}</div>
       <button type="button" className="lab-primary" onClick={() => { seek(0); void play(); }}>꺼내기 재생</button>

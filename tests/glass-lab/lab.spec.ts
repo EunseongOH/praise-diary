@@ -7,13 +7,13 @@ declare global { interface Window { __glassLab: Lab } }
 const NUM = /-?\d+(?:\.\d+)?(?:e-?\d+)?/g;
 const open = async (page: Page, query = '') => { await page.goto('/glass-lab.html?' + query); await page.waitForFunction(() => !!window.__glassLab); };
 /** Pixels of the 3-D canvas that differ from the page backdrop, read in the same task as the render. */
-const painted = (page: Page, t = 0) => page.evaluate(t => {
+const painted = (page: Page, t = 0, tol = 24) => page.evaluate(([t, tol]) => {
   const c = document.querySelector<HTMLCanvasElement>('.lab-gl canvas'); if (!c) return -1;
   window.__glassLab.seek(t); const x = document.createElement('canvas'); x.width = c.width; x.height = c.height;
   const g = x.getContext('2d')!; g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, x.width, x.height).data; let n = 0;
-  for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - 30) + Math.abs(d[i + 1]! - 28) + Math.abs(d[i + 2]! - 39) > 24) n++;
+  for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - 30) + Math.abs(d[i + 1]! - 28) + Math.abs(d[i + 2]! - 39) > tol) n++;
   return n;
-}, t);
+}, [t, tol] as const);
 
 test('3D and SVG study panels follow the V10 timeline exactly', async ({ page }) => {
   await open(page, 'entries=10&pick=1');
@@ -39,6 +39,11 @@ test('3D jar, cork and the opened note fade out like V10', async ({ page }) => {
   expect(await painted(page, 0)).toBeGreaterThan(total * 0.05);
   // V10: jar and cork gone by 1530 ms, the opened note gone by 2480 ms. Only anti-aliasing noise may remain.
   expect(await painted(page, 2700)).toBeLessThan(total * 0.002);
+  // Once the note turns transparent (2070 ms+), the faded glass must not cut a jar-shaped hole in it (12/07 user report).
+  const opaque = await painted(page, 2060, 4); // near-exact backdrop: the darkened note is only ~25 levels above it
+  expect(await painted(page, 2100, 4)).toBeGreaterThan(opaque * 0.9);
+  // …and the note hands over to the reading card, as in the app.
+  expect(await page.evaluate(() => { window.__glassLab.seek(2700); return getComputedStyle(document.querySelector('.lab-gl .diary-paper')!).opacity; })).toBe('1');
   expect(errors).toEqual([]);
 });
 
