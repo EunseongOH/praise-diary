@@ -18,7 +18,7 @@ type HomeProps = {
   onMonth: (month: MonthId) => void; onMode: (mode: HomeMode) => void;
   onWrite: () => void; onSettings: () => void; onDay: (day: string) => void;
   onMonthEntries: () => void; onAllEntries: () => void; onArt: () => void;
-  onIdea: () => void;
+  onIdea?: () => void;
   /** The brief, dismissible hint is a first-run sandbox preview, never a repeated overlay. */
   firstVisitHint?: boolean; onDismissFirstVisitHint?: () => void;
 };
@@ -53,7 +53,7 @@ export function HomeShell(p: HomeProps) {
       <Icon name="lock" size="navigation"/>
       <h1 className="section-title">{p.theme ? '아직 열리지 않은 작품이에요' : '아직 정해지지 않은 작품이에요'}</h1>
       <p className="description">{p.theme ? '이달이 찾아오면 작품을 만나볼 수 있어요.' : '이달의 그래픽은 아직 준비 중이에요.'}</p>
-      {!p.theme && <TextAction onClick={p.onIdea}>이런 그래픽은 어때요? 의견 남기기</TextAction>}
+      {!p.theme && p.onIdea && <TextAction onClick={p.onIdea}>이런 그래픽은 어때요? 의견 남기기</TextAction>}
     </div> : p.status ? <div className="home-loading" role={p.status === 'failed' ? 'alert' : 'status'}>
       <p className="description">{p.status === 'failed' ? COPY.loading.failed : COPY.loading.busy}</p>
       {p.status === 'failed' && <TextAction onClick={() => p.onRetry?.()}>{COPY.loading.retry}</TextAction>}
