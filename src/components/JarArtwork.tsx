@@ -78,9 +78,10 @@ export function JarArtwork(props: JarProps) {
   const count = stackCount(props.entryCount), pick = props.pick ?? -1, drawing = pick >= 0 && pick < count;
   const reduced = props.reducedMotion;
   const webglAllowed = GLASS_3D && !reduced && !osReduced;
-  const mode = drawing ? chosen ?? (webglAllowed && available ? '3d' : 'svg') : (webglAllowed && available ? '3d' : 'svg');
+  const mode = !webglAllowed || !available ? 'svg' : drawing ? (chosen ?? '3d') : '3d';
   useEffect(() => {
-    if (drawing && chosen === null) setChosen(webglAllowed && available ? '3d' : 'svg');
+    if (drawing && (!webglAllowed || !available)) setChosen('svg');
+    else if (drawing && chosen === null) setChosen('3d');
     if (!drawing) { setChosen(null); finished.current = false; }
   }, [drawing, chosen, available, webglAllowed]);
   const complete = () => {
