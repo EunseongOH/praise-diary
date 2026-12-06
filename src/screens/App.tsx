@@ -6,7 +6,7 @@ import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } fro
 import { createDrafts, type DraftSession, type FoundDraft } from '../data/draftSync';
 import { createDeviceStorage } from '../data/draftStorage';
 import { windowText } from '../components/Calendar';
-import { AppBar, BottomNavigation, Button, Dialog, EmptyState, SegmentedChoice, SettingRow, Stack, TextAction, TextInput, Toast, Toggle } from '../components/ui';
+import { AppBar, BottomNavigation, Button, Dialog, EmptyState, SegmentedChoice, Stack, TextAction, TextInput, Toast } from '../components/ui';
 import type { MainTab } from '../components/ui';
 import { DiaryList, type DiaryListVariant } from '../components/content';
 import { DiaryContent } from '../components/DiaryContent';
@@ -21,6 +21,7 @@ import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHin
 import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot } from './ArchiveScreen';
 import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
+import { SettingsScreen, BoundarySettingsScreen, RecordsSettingsScreen } from './SettingsScreen';
 import { TrashScreen } from './TrashScreen';
 import { WithdrawScreen } from './WithdrawScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
@@ -265,6 +266,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [draftSaved, setDraftSaved] = useState(false);
   const [artworkPhase, setArtworkPhase] = useState<'preparing'|'replaying'|'settled'>('settled');
   const [showArtworkWait, setShowArtworkWait] = useState(false);
+  const [motionSaving, setMotionSaving] = useState(false);
+  const motionSavingRef = useRef(false);
+  const [motionError, setMotionError] = useState(false);
+  const [boundarySaving, setBoundarySaving] = useState(false);
+  const boundarySavingRef = useRef(false);
+  const [boundaryError, setBoundaryError] = useState(false);
 
   useEffect(() => {
     if (page.screen !== 'saved' || artworkPhase !== 'preparing') { setShowArtworkWait(false); return; }
@@ -673,16 +680,51 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   for (let m = monthOf(entryWindow.earliest ?? entryWindow.latest); m <= newestMonth; m = shiftMonth(m, 1)) writableMonths.push(m);
   const homeMonths = [...new Set([...allMonths, ...writableMonths, viewMonth])].sort();
   const noteCounts=backend?counts:reflectionCounts(state.reflections);
-  const saveBoundary = async (hour: number) => {
-    // Saved on the server first, so success is never shown for a setting that was not saved.
-    try { await backend?.saveBoundaryHour(hour); } catch { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return; }
-    if (backend) setState(current => ({ ...current, boundaryHour: hour }));
-    else {
-      // The demo's copy of the server rule: months the old boundary had already closed stay closed.
-      const closedBefore = monthOf(serviceDate(readClock(), state.boundaryHour));
-      if (!persist({ ...state, boundaryHour: hour, artworkClosedBefore: closedBefore > (state.artworkClosedBefore ?? '') ? closedBefore : state.artworkClosedBefore })) return;
+  /** Do not allow overlapping writes whose responses could put a stale value back on screen. */
+  const saveReducedMotion = async (checked: boolean) => {
+    if (motionSavingRef.current || checked === state.reducedMotion) return;
+    motionSavingRef.current = true;
+    setMotionSaving(true);
+    setMotionError(false);
+    try {
+      if (backend) {
+        await backend.savePreferences({ reducedMotion: checked });
+        setState(current => ({ ...current, reducedMotion: checked }));
+      } else if (!persist({ ...state, reducedMotion: checked })) {
+        setMotionError(true);
+      }
+    } catch {
+      setMotionError(true);
+    } finally {
+      motionSavingRef.current = false;
+      setMotionSaving(false);
     }
-    setToast('하루가 바뀌는 시간을 변경했어요.');
+  };
+  const saveBoundary = async (hour: number) => {
+    if (boundarySavingRef.current || hour === state.boundaryHour) return;
+    boundarySavingRef.current = true;
+    setBoundarySaving(true);
+    setBoundaryError(false);
+    try {
+      // Saved on the server first, so a failed setting is never shown as selected.
+      if (backend) {
+        await backend.saveBoundaryHour(hour);
+        setState(current => ({ ...current, boundaryHour: hour }));
+      } else {
+        // The demo's copy of the server rule: previously closed months stay closed.
+        const closedBefore = monthOf(serviceDate(readClock(), state.boundaryHour));
+        if (!persist({ ...state, boundaryHour: hour, artworkClosedBefore: closedBefore > (state.artworkClosedBefore ?? '') ? closedBefore : state.artworkClosedBefore })) {
+          setBoundaryError(true);
+          return;
+        }
+      }
+      setToast('하루가 바뀌는 시간을 변경했어요.');
+    } catch {
+      setBoundaryError(true);
+    } finally {
+      boundarySavingRef.current = false;
+      setBoundarySaving(false);
+    }
   };
   const saveIdeas = () => {
     if (!monthIdea.trim() || !page.month) return;
@@ -857,28 +899,17 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'locked-month' && <LockedMonthDetail onIdea={()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
 
-      {page.screen === 'settings' && <Stack gap="section">
-        <div className="setting-section"><h2>기록 설정</h2><SettingRow title={COPY.settings.boundary} detail={`${state.boundaryHour === 0 ? '자정' : `오전 ${state.boundaryHour}시`}`} onClick={() => navigate({screen:'boundary'})} /></div>
-        <div className="setting-section"><h2>그래픽</h2><Toggle label={COPY.settings.reduceMotion} checked={state.reducedMotion} onChange={checked => {
-          if (!backend) { persist({...state,reducedMotion:checked}); return; }
-          void backend.savePreferences({ reducedMotion: checked }).then(() => setState(current => ({ ...current, reducedMotion: checked })), failed);
-        }} /></div>
-        <div className="setting-section"><h2>알림</h2><div className="setting-row" data-static="true"><span>{COPY.settings.notification}</span><span className="setting-row__value">{COPY.settings.notificationNotReady}</span></div><p className="small-caption">알림 기능은 앱인토스 정책 확인과 승인 이후 제공할 예정이에요.</p></div>
-        <div className="setting-section"><h2>내 기록</h2><SettingRow title="기록 관리" onClick={() => navigate({screen:'records'})} /></div>
-        <div className="setting-section"><h2>서비스 정보</h2><SettingRow title="이용 안내 및 문의" onClick={() => navigate({screen:'information'})} />
-          {LEGAL_LINKS.map(link => <SettingRow key={link.id} title={link.title} onClick={() => navigate({ screen: 'legal', legal: link.id })} />)}</div>
-      </Stack>}
-      {page.screen === 'boundary' && <div className="space-stack"><div className="page-intro"><h1 className="page-title">하루를 언제 마무리할까요?</h1><p className="description">{COPY.settings.boundaryHelp}</p></div>
-        <div className="radio-list" role="radiogroup" aria-label="하루가 바뀌는 시간">{[0,1,2,3,4].map(hour => <label className="radio-row" key={hour}><input type="radio" name="boundary" checked={state.boundaryHour===hour} onChange={() => void saveBoundary(hour)} />{hour===0?'오전 12:00 (기본)':`오전 ${hour}:00`}</label>)}</div>
-        <p className="small-caption">{COPY.settings.boundarySaved}</p>
-      </div>}
-      {page.screen === 'records' && <div className="space-stack"><p className="description">{backend ? '모든 칭찬일기 삭제와 탈퇴는 되돌릴 수 없으니 신중하게 선택해 주세요.' : '기록 삭제는 되돌릴 수 없으니 신중하게 선택해 주세요.'}</p>
-        <div className="info-sheet"><p>저장된 칭찬일기 {total}개 · 꺼내보기 {isUnlocked ? '열림' : '잠김'}</p></div>
-        {backend && <SettingRow title={COPY.trash.title} onClick={() => navigate({screen:'trash'})} />}
-        <Button className="ui-button--full" variant="secondary" disabled={total===0} onClick={() => {setDeleteAllStage(1);setDeletePhrase('');}}>모든 칭찬일기 삭제</Button>
-        <p className="small-caption">모든 일기를 삭제해도 이미 열린 꺼내보기 기능은 계속 이용할 수 있어요.{backend ? ' 최근 삭제한 기록도 함께 지워져요.' : ''}</p>
-        {backend && <Button className="ui-button--full" variant="secondary" onClick={() => navigate({screen:'withdraw'})}>{COPY.withdraw.action}</Button>}
-      </div>}
+      {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
+        motionSaving={motionSaving} motionError={motionError} onBoundary={() => navigate({screen:'boundary'})}
+        onReducedMotion={checked => void saveReducedMotion(checked)}
+        onRecords={() => navigate({screen:'records'})} onInformation={() => navigate({screen:'information'})}
+        onLegal={legal => navigate({screen:'legal',legal})}/>}
+      {page.screen === 'boundary' && <BoundarySettingsScreen hour={state.boundaryHour}
+        saving={boundarySaving} error={boundaryError} onSelect={hour => void saveBoundary(hour)}/>}
+      {page.screen === 'records' && <RecordsSettingsScreen count={total} unlocked={isUnlocked} hasBackend={Boolean(backend)}
+        onTrash={() => navigate({screen:'trash'})}
+        onDeleteAll={() => {setDeleteAllStage(1);setDeletePhrase('');}}
+        onWithdraw={() => navigate({screen:'withdraw'})}/>}
       {page.screen === 'withdraw' && backend && <WithdrawScreen onWithdraw={withdraw} onKeep={back} />}
       {page.screen === 'trash' && backend && <TrashScreen load={backend.listTrash} now={backend.now}
         onRestore={item => restoreOne(item.entryId)} onPurge={item => backend.purgeTrashed(item.entryId)} />}
@@ -886,7 +917,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         {/* Only the published document. Until it exists, nothing here can be taken for terms the user agreed to. */}
         {link.url?.startsWith('https://') ? <a className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
           : <p className="description">{COPY.notice.notReady}</p>}</div>)(LEGAL_LINKS.find(item => item.id === page.legal) ?? LEGAL_LINKS[0])}
-      {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><LegalLinks/><p className="small-caption">운영자 문의 경로는 실제 출시 전에 별도 제공해야 합니다. 임의 링크를 만들지 않았습니다.</p></div>}
+      {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><LegalLinks/></div>}
     </main>
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
     {toast && <Toast message={toast} />}
