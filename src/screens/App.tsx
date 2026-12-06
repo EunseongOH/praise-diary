@@ -883,6 +883,13 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   // It changes from inert preview to interactive memory without being unmounted.
   const handoffRoot = useRef<HTMLDivElement>(null);
   const bridgeEntry = isDrawing ? pendingEntry : page.screen==='memory' ? drawn : undefined;
+  // The project's React types predate the HTML inert attribute. Set it before
+  // paint so the animated preview cannot be focused or clicked.
+  useLayoutEffect(() => {
+    if (!handoffRoot.current) return;
+    if (isDrawing) handoffRoot.current.setAttribute('inert', '');
+    else handoffRoot.current.removeAttribute('inert');
+  }, [isDrawing, bridgeEntry?.id]);
   useEffect(() => {
     if (page.screen !== 'memory' || !drawnId) return;
     const frame = requestAnimationFrame(() => {
@@ -1007,7 +1014,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
       className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}
-      aria-hidden={isDrawing ? true : undefined} inert={isDrawing ? true : undefined}>
+      aria-hidden={isDrawing ? true : undefined}>
       {renderReader(bridgeEntry,'random')}
     </div>}
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
