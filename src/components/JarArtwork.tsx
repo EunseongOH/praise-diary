@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DRAW_DURATION, applyJarFrame, jarMarkup, stackCount } from '../graphics/rediscover-motion.mjs';
 import { CORKS, RIMS, improvedJarMarkup, seg } from '../dev/glassLab/neck';
@@ -11,6 +11,15 @@ import { CORKS, RIMS, improvedJarMarkup, seg } from '../dev/glassLab/neck';
  */
 const GLASS_3D = import.meta.env.VITE_GLASS_3D === '1';
 const ShaderJarArtwork = GLASS_3D ? lazy(() => import('./ShaderJarArtwork')) : null;
+
+/** Suspense handles the loading state, this boundary handles a rejected lazy import.
+ * A missing 3D chunk must never prevent the user's diary being rediscovered. */
+class JarLoadBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onError(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 export type JarProps = {
   entryCount: number; pick?: number; onComplete?: () => void; reducedMotion: boolean; preview?: ReactNode;
@@ -101,10 +110,12 @@ export function JarArtwork(props: JarProps) {
   return <div className="rediscover-visual-host" data-active-engine={mode}>
     <SvgJarArtwork {...props} pick={useThree ? -1 : pick} preview={useThree ? undefined : props.preview}
       onComplete={complete} improved hidden={useThree}/>
-    {ShaderJarArtwork && webglAllowed && <Suspense fallback={null}>
-      <ShaderJarArtwork entryCount={props.entryCount} pick={useThree ? pick : -1}
-        onComplete={useThree ? complete : undefined} preview={useThree ? props.preview : undefined}
-        onReady={onReady} active={useThree}/>
-    </Suspense>}
+    {ShaderJarArtwork && webglAllowed && <JarLoadBoundary onError={() => { setAvailable(false); setChosen('svg'); }}>
+      <Suspense fallback={null}>
+        <ShaderJarArtwork entryCount={props.entryCount} pick={useThree ? pick : -1}
+          onComplete={useThree ? complete : undefined} preview={useThree ? props.preview : undefined}
+          onReady={onReady} active={useThree}/>
+      </Suspense>
+    </JarLoadBoundary>}
   </div>;
 }
