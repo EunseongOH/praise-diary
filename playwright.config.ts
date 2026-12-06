@@ -1,7 +1,9 @@
 import { defineConfig } from '@playwright/test';
 // app       = the existing screens on the default build (snowflake flag OFF, production default)
 // snowflake = December snowflake review build (VITE_SNOWFLAKE_ARTWORK=1, VITE_SNOWFLAKE_COMPLETION_REPLAY=1, demo date 2026-12-20)
+// @shots = review captures (tests/e2e/archive-search-shots.spec.ts), only when asked for with --grep @shots
 export default defineConfig({testDir:'./tests/e2e',workers:1,reporter:'line',use:{browserName:'chromium',reducedMotion:'reduce'},
+ ...(process.argv.includes('@shots')?{}:{grepInvert:/@shots/}),
  projects:[
   {name:'app',testIgnore:/(^|[\\/])snowflake-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4173'}},
   {name:'snowflake',testMatch:/(^|[\\/])snowflake-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4175',reducedMotion:'no-preference'}},
