@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
-import { DraftSyncError, type CommitReceipt, type EntryIndex, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
+import { DraftSyncError, type ArchiveSearchRequest, type CommitReceipt, type EntryIndex, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
 import type { DiaryBackend, LoadedEntries } from '../data/backend';
 import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } from '../data/draftRecovery';
 import { createDrafts, type DraftSession, type FoundDraft } from '../data/draftSync';
@@ -18,7 +18,8 @@ import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
 import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
-import { ArchiveScreen, type ArchiveSnapshot } from './ArchiveScreen';
+import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot } from './ArchiveScreen';
+import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
 import { TrashScreen } from './TrashScreen';
 import { WithdrawScreen } from './WithdrawScreen';
@@ -157,7 +158,23 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (backend && !loaded(key) && !inflight.current.has(key) && loadsRef.current[key] !== 'failed') void fetchKey(key);
   };
   /** After a change made here: the calendar's text-free days are read again when shown. */
-  const changed = () => { changes.current++; setCalendarDays({}); forget('days:'); forget('index'); };
+  const changed = () => { changes.current++; forgetSearches(searchCache); setCalendarDays({}); forget('days:'); forget('index'); };
+  /** Archive search results, in memory only. Every change made here empties it (see changed, saveReflection). */
+  const searchCache = useRef(createSearchCache()).current;
+  /** The server searches every diary and reflection (backend.searchArchive). The demo searches what is in memory. */
+  const searchArchive = backend ? backend.searchArchive : async ({ query, withReflection, scopeMonth, cursor, limit }: ArchiveSearchRequest) => {
+    const found = searchEntries(state.entries, state.reflections, { query, withReflection, scopeMonth }), start = Number(cursor ?? 0);
+    return { items: found.slice(start, start + limit), nextCursor: start + limit < found.length ? String(start + limit) : null };
+  };
+  /** A diary opened from search may not have been read yet, or may be newer than what was read. */
+  const openFromArchive = (entry: DiaryEntry, snapshot: ArchiveSnapshot, reflectionCount: number) => {
+    archiveReturn.current = snapshot;
+    if (backend) {
+      setState(current => ({ ...current, entries: [...current.entries.filter(e => e.id !== entry.id), entry] }));
+      setCounts(current => new Map(current).set(entry.id, reflectionCount));
+    }
+    navigate({ screen: 'detail', entryId: entry.id });
+  };
   const loadArchivePage = async () => {
     if (!backend || archiveCursor.done || loads.all === 'done' || inflight.current.has('page')) return;
     const started = changes.current;
@@ -290,6 +307,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
   const persist = (next: PrototypeState) => {
     if (!backend && !saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
+    forgetSearches(searchCache);
     setState(next); return true;
   };
   const failed = () => setToast('저장하지 못했어요. 다시 시도해 주세요.');
@@ -697,6 +715,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if(!saved)return false;
     setState(current=>({...current,reflections:current.reflections.some(r=>r.id===saved.id)?current.reflections.map(r=>r.id===saved.id?saved:r):[...current.reflections,saved]}));
     if(!old)setCounts(current=>new Map(current).set(entryId,(current.get(entryId)??0)+1));
+    forgetSearches(searchCache);
     return true;
   };
   const deleteReflection = async (entryId:string, id:string) => {
@@ -705,6 +724,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if(!done){setToast('삭제하지 못했어요. 다시 시도해 주세요.');return false;}
     setState(current=>removeReflection(current,entryId,id));
     setCounts(current=>new Map(current).set(entryId,Math.max(0,(current.get(entryId)??1)-1)));
+    forgetSearches(searchCache);
     return true;
   };
 
@@ -827,9 +847,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
       {page.screen === 'list' && <Stack>
         {reviewMode&&<aside className="writer-review-panel" aria-label="검수용 기록 목록 비교"><Stack gap="controls"><p>검수용 · 기록 목록 비교</p><SegmentedChoice label="기록 목록 시안" value={listVariant} onChange={setListVariant} options={[{value:"A",label:"A 구분선"},{value:"B",label:"B 카드"},{value:"C",label:"C 날짜별"},{value:"F",label:"F 검색"}]}/></Stack></aside>}
-        {isArchiveF?(page.month&&statusOf(`month:${page.month}`)?<><AppBar title={pageTitle.list} onBack={back}/>{loadingView(`month:${page.month}`)}</>:<ArchiveScreen key={page.month??'all'} entries={page.month?state.entries:archiveEntries} reflectionCounts={noteCounts} scopeMonth={page.month} heading={pageTitle.list} onBack={back} initial={archiveReturn.current} onOpen={(entry,snapshot)=>{archiveReturn.current=snapshot;navigate({screen:'detail',entryId:entry.id})}} onWrite={()=>startWrite()}
+        {isArchiveF?(page.month&&statusOf(`month:${page.month}`)?<><AppBar title={pageTitle.list} onBack={back}/>{loadingView(`month:${page.month}`)}</>:<ArchiveScreen key={page.month??'all'} entries={page.month?state.entries:archiveEntries} reflectionCounts={noteCounts} scopeMonth={page.month} heading={pageTitle.list} onBack={back} initial={archiveReturn.current} search={searchArchive} searchCache={searchCache} onOpen={openFromArchive} onWrite={()=>startWrite()}
           {...(backend&&!page.month?{total,complete:archiveComplete,status:loads.all==='failed'||loads.page==='failed'?'failed' as const:archiveComplete?undefined:'loading' as const,
-            onMore:()=>void loadArchivePage(),onSearch:()=>need('all'),onRetry:()=>{retry('all');retry('page');if(!archiveCursor.floor||loads.page==='failed')void loadArchivePage();}}:{})}/>)
+            onMore:()=>void loadArchivePage(),onRetry:()=>{retry('all');retry('page');if(!archiveCursor.floor||loads.page==='failed')void loadArchivePage();}}:{})}/>)
           :page.day&&statusOf(`day:${page.day}`)?loadingView(`day:${page.day}`):<DiaryList variant={listVariant==='F'?'A':listVariant} reflectionCounts={noteCounts} entries={page.day ? state.entries.filter(e => e.entryDate === page.day) : page.month ? monthEntries(state.entries,page.month) : state.entries} onOpen={entry => navigate({ screen:'detail', entryId:entry.id })} emptyContent={<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={() => startWrite()}>칭찬일기 남기러 가기</Button>} />} />}
       </Stack>}
       {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}

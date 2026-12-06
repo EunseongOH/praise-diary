@@ -75,6 +75,7 @@
 - 모든 서비스 제공 팝업/검수 화면은 공통 커스텀 UI를 사용. `foundation/v13-native-popup-rules.md`와 `npm run check:popups` 준수. OS 키보드/권한창 및 보조기술은 예외.
 - 검색 전용 plain 입력의 포커스는 직선 하단선 1→2px; 범용 outline field와 동일하게 강제하지 않는다. 텍스트 필터는 위치 고정, 선택 강조색+밑줄, 불필요한 달력/체크 아이콘 제거. 기간은 연·월 그리드. 44px 터치 영역 및 키보드 초점 유지.
 - 사용자 검수용 독립 HTML은 비교 시안일 뿐 실제 React 통합 검증을 대체하지 않는다. 최신 커밋의 CI/build/E2E 성공 전 main 병합 금지. 검색어 및 일기/마음 원문은 로그·분석·URL에 포함하지 않는다.
+- **[2026-12-06 v0.16 우선]** 검색 모달의 기간 필터와 결과 개수 표시는 없앴다. 검색은 서버(`POST /archive/search`)에서 제목·본문·덧붙인 마음을 찾고, 400ms 자동 검색, 30개씩 커서로 더 보기. `archive-f.md` v0.16과 `docs/spec/50`이 위 v0.15 문구보다 우선한다.
 
 ## 2026-12-01 Claude Code 통합 인수인계 (기존의 오래된 연구 지침보다 최신)
 - **우선 참고:** `CLAUDE.md`, `docs/prompts/46_Claude_Code_Full_Product_Graphics_Backend_Audit.md`, `docs/handoff/43_Product_Decisions_2026-12-01.md`, `docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md`, `docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md`.

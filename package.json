@@ -31,6 +31,7 @@
     "bundle:ait:release": "npm run audit:ait:strict && npm run build && ait build",
     "test:ait": "node --test tests/ait-integration.test.mjs",
     "test:draft-sync": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.draft-sync.config.ts\"",
+    "test:search:perf": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts --grep @perf\"",
     "test:firebase": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts\""
   },
   "dependencies": {

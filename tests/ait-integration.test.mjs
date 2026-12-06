@@ -25,7 +25,7 @@ test('release is fail-closed until every account, privacy and Toss QA gate is co
 test('review bundle is clearly marked, does not ship personal sample diaries or production signing secrets',()=>{
  const builder=read('scripts/build-ait-review.mjs');
  const app=read('src/screens/App.tsx');
- assert.match(builder,/VITE_AIT_REVIEW_BUILD: '1'/);
+ assert.match(builder,/VITE_AIT_REVIEW_BUILD: live \? '' : '1'/); // the QR sandbox is the review build; live-test is not
  assert.match(builder,/VITE_DEMO_DATE: ''/);
  assert.match(builder,/VITE_SNOWFLAKE_COMPLETION_REPLAY: ''/);
  assert.match(app,/실제 일기나 개인정보를 입력하지 마세요/);

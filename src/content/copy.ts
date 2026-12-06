@@ -151,7 +151,19 @@ export const COPY = {
     busy: '기록을 불러오고 있어요.',
     failed: '기록을 불러오지 못했어요.',
     retry: '다시 불러오기',
-    search: '전체 기록에서 찾을 수 있게 불러오고 있어요.',
+  },
+  /** Archive search. Never a number of results: a page is not all of them. */
+  search: {
+    busy: '검색 중이에요.',
+    empty: '찾는 칭찬이 없어요.',
+    /** Read by screen readers when results appear (never a count). */
+    found: '찾은 칭찬을 보여 드려요.',
+    emptyHelp: '검색어나 선택한 조건을 바꿔 보세요.',
+    failed: '검색할 수 없어요.',
+    failedHelp: '인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
+    limitHelp: '잠시 후 다시 검색해 주세요.',
+    tooLong: '검색어는 200자까지 입력할 수 있어요.',
+    retry: '다시 검색하기',
   },
 } as const;
 

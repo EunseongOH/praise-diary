@@ -1,4 +1,4 @@
-import type { AccountEpochs, DraftSyncGateway, EntryIndex, EntryRecord, NoticeState, ReflectionRecord, TrashedEntry, UserPreferences, WithdrawReason } from './access/contract.ts';
+import type { AccountEpochs, ArchiveSearchPage, ArchiveSearchRequest, DraftSyncGateway, EntryIndex, EntryRecord, NoticeState, ReflectionRecord, TrashedEntry, UserPreferences, WithdrawReason } from './access/contract.ts';
 import type { FirestoreDiaryRepository } from './access/firestoreRepository.ts';
 import type { MonthId } from './types.ts';
 
@@ -45,6 +45,8 @@ export type DiaryBackend = {
   /** `known`: diaries whose reflection count the app already has, so their index is not read again. */
   loadArchivePage: (cursor: string | null, limit: number, known: ReadonlySet<string>) => Promise<LoadedEntries & { nextCursor: string | null }>;
   loadAll: () => Promise<LoadedEntries>;
+  /** Archive search on the server: title, text and reflections. Fills up to request.limit, or to the last diary. */
+  searchArchive: (request: ArchiveSearchRequest, wanted?: () => boolean) => Promise<ArchiveSearchPage>;
   /** Every diary's id and date, without text: rediscovery draws from it. */
   listIndex: () => Promise<EntryIndex[]>;
   listReflections: (entryId: string) => Promise<ReflectionRecord[]>;

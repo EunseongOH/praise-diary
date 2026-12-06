@@ -8,7 +8,8 @@ import { onAuthStateChanged, type Auth } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 import { createDraftGateway } from './access/draftGateway';
 import { FirestoreDiaryRepository } from './access/firestoreRepository';
-import { DraftSyncError, type EntryIndex, type EntryRecord } from './access/contract';
+import { DraftSyncError, type ArchiveSearchItem, type EntryIndex, type EntryRecord } from './access/contract';
+import { fromFirestoreDocument } from './access/providerCodecs';
 import type { DiaryBackend, LoadedEntries } from './backend';
 import { WithdrawnAccount } from './withdrawnAccount';
 import { SERVICE_START, monthOf, serviceDate } from '../lib/date';
@@ -76,6 +77,21 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
         cursor = page.nextCursor;
       }
       return { entries, counts: countsOf(await repository.listIndexBetween(FIRST, LAST)) };
+    },
+    /** The server may stop a step early (time, reads): asked again from its cursor until the page is full or the last
+     * diary was checked, so fewer results never look like all of them. Stops asking once `wanted` says no (a newer
+     * search replaced it): a request already sent may still be paid for. */
+    async searchArchive(request, wanted = () => true) {
+      const items: ArchiveSearchItem[] = [];
+      let cursor = request.cursor;
+      do {
+        if (!wanted()) throw Error('search_replaced');
+        const page = await gateway.searchArchive({ ...request, cursor, limit: request.limit - items.length, ...epochs });
+        // As stored, checked like any other read: another owner's or a broken diary is refused.
+        items.push(...page.items.map(item => ({ ...item, entry: fromFirestoreDocument(item.entry.id, item.entry, uid) })));
+        cursor = page.nextCursor;
+      } while (cursor && items.length < request.limit);
+      return { items, nextCursor: cursor };
     },
     listIndex: () => repository.listIndexBetween(FIRST, LAST),
     listReflections: id => repository.listReflections(id),
