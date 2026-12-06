@@ -37,6 +37,7 @@ export const RIMS: Record<string, { label: string; note: string; p: Rim }> = {
   fine: { label: 'R1 얇은 림', note: '가는 입술, 얇은 벽', p: { bead: 2.5, height: 3.5, wall: 2.5, round: 0.5, inner: 0.45, shadow: 0.4, highlight: 0.6, contact: 0.5, depth: 0.35, persp: 0.21 } },
   rolled: { label: 'R2 말린 림', note: '둥글게 말린 두툼한 입술', p: { bead: 5, height: 6.5, wall: 3.5, round: 1, inner: 0.55, shadow: 0.55, highlight: 0.85, contact: 0.65, depth: 0.45, persp: 0.21 } },
   ground: { label: 'R3 두꺼운 연마 림', note: '평평한 윗면, 두꺼운 벽', p: { bead: 2.5, height: 5, wall: 5.5, round: 0, inner: 0.7, shadow: 0.7, highlight: 0.5, contact: 0.7, depth: 0.55, persp: 0.21 } },
+  chosen: { label: 'R2* 12/06 선택안', note: '사용자 조정값 (R2 기반, 원근 0.16)', p: { bead: 6.2, height: 6.1, wall: 3.1, round: 1, inner: 0.49, shadow: 0.5, highlight: 0.75, contact: 0.76, depth: 0.51, persp: 0.16 } },
 };
 
 export const CX = 160, RIM_Y = 91, NECK_R = 34;

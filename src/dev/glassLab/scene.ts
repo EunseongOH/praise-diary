@@ -9,9 +9,16 @@ export const GLASSES: Record<string, { label: string; note: string; p: Glass }> 
   clear: { label: 'G1 Clear Glass', note: '투명, 또렷한 가장자리', p: { transmission: 1, ior: 1.5, roughness: 0.03, thickness: 2.5, tint: 0.05, highlight: 0.45, light: 1, angle: 0, dispersion: 0 } },
   soft: { label: 'G2 Soft Glass', note: '라벤더 기운, 부드러운 확산', p: { transmission: 0.94, ior: 1.42, roughness: 0.3, thickness: 3, tint: 0.45, highlight: 0.3, light: 0.85, angle: 0, dispersion: 0 } },
   refraction: { label: 'G3 Refraction Glass', note: '두꺼운 벽, 강한 굴절', p: { transmission: 1, ior: 1.6, roughness: 0.06, thickness: 6, tint: 0.25, highlight: 0.6, light: 1.2, angle: -15, dispersion: 0.4 } },
+  chosen: { label: 'G* 12/06 선택안', note: '사용자 조정값 (G1 기반, 굴절률 1.0 = 굴절 없이 반사만)', p: { transmission: 1, ior: 1, roughness: 0.04, thickness: 9.7, tint: 0.1, highlight: 0.48, light: 0.98, angle: -10, dispersion: 0.03 } },
 };
-export type Options = { glass: Glass; cork: Cork; rim: Rim; count: number; pick: number; zoom: boolean; dpr: number; transmissionScale: number };
-export const defaultOptions = (): Options => ({ glass: { ...GLASSES.clear!.p }, cork: { ...CORKS.compressed!.p }, rim: { ...RIMS.rolled!.p }, count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
+export type Paper = { grain: number; fiber: number; edge: number; glow: number };
+export const PAPERS: Record<string, { label: string; note: string; p: Paper }> = {
+  plain: { label: 'P0 V10 단색', note: '셰이더 효과 없음 (비교용)', p: { grain: 0, fiber: 0, edge: 0, glow: 0 } },
+  fiber: { label: 'P1 결 있는 종이', note: '고운 결, 가장자리 톤, 빛을 머금은 면', p: { grain: 0.55, fiber: 0.45, edge: 0.55, glow: 0.45 } },
+  washi: { label: 'P2 한지풍', note: '긴 섬유와 고르지 않은 펄프, 부드럽게 비치는 빛', p: { grain: 0.35, fiber: 1, edge: 0.4, glow: 0.75 } },
+};
+export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; count: number; pick: number; zoom: boolean; dpr: number; transmissionScale: number };
+export const defaultOptions = (): Options => ({ glass: { ...GLASSES.chosen!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.fiber!.p }, count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
 
 const W = (x: number, y: number) => new THREE.Vector2(x - 160, 165 - y);
 const NOTE_BASE = 1.15 * 0.83; // V10 NOTE_SCALE × 0.83
@@ -91,6 +98,7 @@ function corkTexture(c: Cork, rim: Rim, face: 'side' | 'top', rimV: number) {
 function noteGeometry() {
   const steps = 96, g = new THREE.BufferGeometry(), idx: number[] = [];
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((steps + 1) * 2 * 3), 3));
+  g.setAttribute('paperUv', new THREE.BufferAttribute(new Float32Array(Array.from({ length: steps + 1 }, (_, k) => [0, k / steps, 1, k / steps]).flat()), 2)); // u across, v along the sheet
   for (let k = 0; k < steps; k++) { const a = k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
   g.setIndex(idx); return g;
 }
@@ -108,6 +116,36 @@ const EDGE_VERT = `varying vec3 vN; varying vec3 vV;
 void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
 const EDGE_FRAG = `uniform vec3 uColor; uniform float uStrength; uniform float uPower; uniform float uOpacity; varying vec3 vN; varying vec3 vV;
 void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), uPower); gl_FragColor = vec4(uColor, f * uStrength * uOpacity); }`;
+
+// Paper: procedural tooth, long fibres, uneven pulp, darker soft edges and two faces, plus light held in the sheet near grazing angles.
+const PAPER_GLSL = `uniform float uGrain; uniform float uFiber; uniform float uEdge; uniform float uGlow; uniform float uSeed; uniform float uFade; uniform vec3 uBackdrop; varying vec2 vPaper;
+float paperHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)) + uSeed) * 43758.5453); }
+float paperNoise(vec2 p){ vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
+  return mix(mix(paperHash(i), paperHash(i + vec2(1., 0.)), u.x), mix(paperHash(i + vec2(0., 1.)), paperHash(i + vec2(1., 1.)), u.x), u.y); }
+vec2 paperRot(vec2 p, float a){ float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+// Sheet coordinates in V10 px (64 × 48) so every pattern is isotropic.
+float paperAA(vec2 q, float freq){ return clamp(1.3 - length(fwidth(q * freq)) * 1.6, 0., 1.); } // fade detail finer than a pixel
+float paperFibres(vec2 q){ // short fibres in mixed directions, not brushed-metal streaks
+  return (paperNoise(paperRot(q, .6) * vec2(.6, 7.)) + paperNoise(paperRot(q, -.9) * vec2(.6, 7.)) + paperNoise(paperRot(q, 2.2) * vec2(.5, 5.))) / 3.;
+}
+float paperHeight(vec2 uv){ vec2 q = uv * vec2(64., 48.);
+  return (paperNoise(q * 2.2) * .5 + paperFibres(q) * .5 * uFiber) * paperAA(q, 2.2); }
+vec3 paperTone(vec2 uv){
+  vec2 q = uv * vec2(64., 48.);
+  float grain = (paperNoise(q * 2.2) - .5) * .10 * uGrain * paperAA(q, 2.2);
+  float fibre = (paperFibres(q) - .5) * .16 * uFiber * paperAA(q, 7.);
+  float pulp = (paperNoise(q * .09) - .5) * .10 * uFiber;
+  float d = min(min(uv.x, 1. - uv.x) * 1.33, min(uv.y, 1. - uv.y)) + (paperNoise(q * 1.1) - .5) * .03 * uEdge;
+  float edge = 1. - (1. - smoothstep(0., .07, d)) * .28 * uEdge;
+  return vec3(1. + grain + fibre + pulp) * edge * (gl_FrontFacing ? 1. : 1. - .08 * uEdge);
+}
+// Tiny relief so light catches the tooth (same maths as three's perturbNormalArb).
+vec3 paperBump(vec3 n, vec3 viewPos, float amount){
+  float h = paperHeight(vPaper); vec3 dpdx = dFdx(-viewPos), dpdy = dFdy(-viewPos);
+  vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx); float det = dot(dpdx, r1);
+  vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - grad * amount);
+}`;
 
 function environment(renderer: THREE.WebGLRenderer) {
   const env = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(renderer), owned: { dispose(): void }[] = [];
@@ -132,7 +170,8 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
   let o = initial, disposed = false, time = 0;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
   renderer.setClearColor('#1E1C27'); // the transmission pass clears with this, not scene.background
-  renderer.toneMapping = THREE.NoToneMapping; // Neutral/ACES darken the glass-filtered backdrop but not the cleared background renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping; // Neutral/ACES darken the glass-filtered backdrop but not the cleared background
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene(); scene.background = BACKDROP;
   scene.environment = environment(renderer);
   const camera = new THREE.PerspectiveCamera(1, 320 / 330, 10, 5000);
@@ -152,6 +191,23 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
 
   const lid = new THREE.Group(), corkSide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), corkTop = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
   lid.add(corkSide, corkTop); scene.add(lid);
+  const paperU = { uGrain: { value: 0 }, uFiber: { value: 0 }, uEdge: { value: 0 }, uGlow: { value: 0 } }; // shared by every note
+  const paperMaterial = (i: number) => {
+    const m = new THREE.MeshStandardMaterial({ color: PAPER[i % 4], roughness: 0.85, side: THREE.DoubleSide });
+    m.userData.fade = { value: 0 }; // fade toward the backdrop inside the shader: stays opaque, so it still shows through the glass
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, paperU, { uSeed: { value: i * 17.31 }, uFade: m.userData.fade, uBackdrop: { value: BACKDROP } });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 paperUv; varying vec2 vPaper;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaper = paperUv;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAPER_GLSL)
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= paperTone(vPaper);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (paperHeight(vPaper) - .5) * .3 * uGrain, 0., 1.);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = paperBump(normal, vViewPosition, (uGrain + uFiber) * .9);')
+        .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * uGlow * .22 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 1.4);\noutgoingLight = mix(outgoingLight, uBackdrop, uFade);\n#include <opaque_fragment>');
+    };
+    return m;
+  };
+  /** `transparent` is baked into the program (OPAQUE define), so flip it only at the boundary and recompile; opacity alone never fades an opaque program. */
+  const fadeTo = (m: THREE.Material, opacity: number) => { const t = opacity < 1; if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; } m.opacity = opacity; };
   let notes: { root: THREE.Group; yaw: THREE.Group; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; i: number; z: number; yawAt: number }[] = [];
 
   function buildGlass() {
@@ -185,7 +241,7 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     notes.forEach(n => { scene.remove(n.root); n.mesh.geometry.dispose(); n.mesh.material.dispose(); });
     const order = pileOrder(o.count) as number[];
     notes = (notePositions(o.count) as number[][]).map((_, i) => {
-      const mesh = new THREE.Mesh(noteGeometry(), new THREE.MeshStandardMaterial({ color: PAPER[i % 4], roughness: 0.85, side: THREE.DoubleSide }));
+      const mesh = new THREE.Mesh(noteGeometry(), paperMaterial(i));
       const yaw = new THREE.Group(), root = new THREE.Group(); yaw.add(mesh); root.add(yaw); scene.add(root); shapeNote(mesh.geometry, 0);
       return { root, yaw, mesh, i, z: (order.indexOf(i) - (o.count - 1) / 2) * 9, yawAt: (i % 2 ? 1 : -1) * 0.675 };
     });
@@ -202,8 +258,8 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     const fade = v?.fade ?? 0;
     lid.position.set(v?.lidX ?? 0, 165 - 91 - (v?.lidY ?? 0), 0); // SVG translate → world (y flipped)
     lid.rotation.z = -((v?.lidRot ?? 0) * Math.PI) / 180;
-    for (const m of [corkSide.material, corkTop.material]) { m.transparent = fade > 0; m.opacity = 1 - fade; }
-    glassMat.transparent = fade > 0; glassMat.opacity = 1 - fade; edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
+    for (const m of [corkSide.material, corkTop.material, glassMat]) fadeTo(m, 1 - fade);
+    edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
     for (const n of notes) {
       const isPicked = picked && n.i === o.pick;
       if (isPicked && v) {
@@ -211,12 +267,13 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
         n.yaw.rotation.y = n.yawAt * (1 - v.shift); n.mesh.visible = true;
         shapeNote(n.mesh.geometry, v.progress);
         n.mesh.material.color.set(PAPER[n.i % 4]!).lerp(new THREE.Color('#302a3a'), v.dark);
-        n.mesh.material.transparent = v.noteOpacity < 1; n.mesh.material.opacity = v.noteOpacity;
+        fadeTo(n.mesh.material, v.noteOpacity); n.mesh.material.userData.fade.value = 0;
       } else {
         const [x, y, r] = (picked ? settlePose(o.count, o.pick, n.i, t) : notePositions(o.count)[n.i]) as number[];
         n.root.position.set(x! - 160, 165 - y!, n.z); n.root.rotation.z = -(r! * Math.PI) / 180; n.root.scale.setScalar(NOTE_BASE); n.yaw.rotation.y = n.yawAt;
         // Stay opaque (transparent meshes drop out of the transmission pass and would vanish behind the glass): fade to the backdrop.
-        n.mesh.material.color.set(PAPER[n.i % 4]!).lerp(BACKDROP, fade); n.mesh.visible = fade < 1;
+        // Final colour blends to the backdrop in the shader (lighting included), the same as alpha over a flat backdrop.
+        n.mesh.material.color.set(PAPER[n.i % 4]!); n.mesh.material.userData.fade.value = fade; n.mesh.visible = fade < 1;
       }
     }
   }
@@ -236,10 +293,13 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     if (prev.glass !== o.glass || prev.rim.wall !== o.rim.wall || prev.rim.bead !== o.rim.bead || prev.rim.height !== o.rim.height || prev.rim.round !== o.rim.round || prev.rim.highlight !== o.rim.highlight || !glass.geometry.attributes.position) buildGlass();
     if (prev.cork !== o.cork || prev.rim !== o.rim || !corkSide.geometry.attributes.position) buildCork();
     if (prev.count !== o.count || !notes.length) buildNotes();
+    paperU.uGrain.value = o.paper.grain; paperU.uFiber.value = o.paper.fiber; paperU.uEdge.value = o.paper.edge; paperU.uGlow.value = o.paper.glow;
     frameCamera(); resize(); pose(time); render();
   }
   o = { ...initial, glass: { ...initial.glass } }; // force a full first build
   update(initial);
+  // Pre-build the faded (transparent) programs too, so the fade at 1120 ms does not stall on a shader compile.
+  { const mats = [corkSide.material, corkTop.material, glassMat, ...notes.map(n => n.mesh.material)]; mats.forEach(m => fadeTo(m, 0.5)); renderer.compile(scene, camera); mats.forEach(m => fadeTo(m, 1)); renderer.compile(scene, camera); }
   const createMs = performance.now() - t0; // context + PMREM + geometry + first render (shader compile)
   return {
     createMs,

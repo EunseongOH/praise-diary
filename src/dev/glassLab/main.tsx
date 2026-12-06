@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createRoot } from 'react-dom/client';
 import { applyJarFrame, jarMarkup, stackCount, DRAW_DURATION } from '../../graphics/rediscover-motion.mjs';
 import { CORKS, RIMS, ZOOM, improvedJarMarkup, seg, type Cork, type Rim } from './neck';
-import { GLASSES, createJarScene, liveScenes, defaultOptions, v10Pose, type Glass, type JarScene, type Options } from './scene';
+import { GLASSES, PAPERS, createJarScene, liveScenes, defaultOptions, v10Pose, type Glass, type JarScene, type Options, type Paper } from './scene';
 import '../../styles/tokens.css';
 import './lab.css';
 
@@ -73,6 +73,7 @@ function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clo
 type Spec<T> = [keyof T & string, string, number, number, number][];
 const GLASS_SPEC: Spec<Glass> = [['transmission', '투과율', 0, 1, 0.01], ['ior', '굴절률', 1, 2.2, 0.01], ['roughness', '표면 거칠기', 0, 1, 0.01], ['thickness', '두께', 0.5, 10, 0.1], ['tint', '라벤더 기운', 0, 1, 0.01], ['highlight', '하이라이트', 0, 1, 0.01], ['light', '조명 세기', 0, 2, 0.01], ['angle', '조명 각도', -90, 90, 1], ['dispersion', '분산(무지개)', 0, 1, 0.01]];
 const CORK_SPEC: Spec<Cork> = [['height', '높이', 16, 40, 0.5], ['dome', '상단 곡률', 0, 1, 0.01], ['taper', '측면 테이퍼', -2, 10, 0.1], ['insert', '삽입 깊이', 6, 28, 0.5], ['pores', '점조직 밀도', 0, 2.5, 0.05], ['rough', '표면 거칠기', 0, 1, 0.01], ['tone', '색상 톤 (차가움↔따뜻함)', -1, 1, 0.01], ['contrast', '윗면·측면 재질 차이', 0, 1, 0.01], ['bulge', '눌려 부푼 정도', 0, 1, 0.01], ['irregular', '수공예 불균일', 0, 1, 0.01]];
+const PAPER_SPEC: Spec<Paper> = [['grain', '고운 결', 0, 1, 0.01], ['fiber', '섬유·펄프', 0, 1, 0.01], ['edge', '가장자리 톤', 0, 1, 0.01], ['glow', '빛 머금음', 0, 1, 0.01]];
 const RIM_SPEC: Spec<Rim> = [['height', '림 두께', 2, 9, 0.1], ['bead', '림 돌출', 0, 7, 0.1], ['wall', '유리 벽 두께', 1.5, 7, 0.1], ['round', '림 둥글기', 0, 1, 0.01], ['inner', '입구 안쪽 타원', 0, 1, 0.01], ['shadow', '내벽 그림자', 0, 1, 0.01], ['highlight', '유리 하이라이트', 0, 1, 0.01], ['contact', '코르크 접촉부 그림자', 0, 1, 0.01], ['depth', '삽입부 비침', 0, 1, 0.01], ['persp', '원근 타원 비율', 0.1, 0.35, 0.005]];
 
 function Group<T extends Record<string, number>>({ title, presets, keyName, value, spec, onPreset, onChange }: { title: string; presets: Record<string, { label: string; note: string }>; keyName: string; value: T; spec: Spec<T>; onPreset: (k: string) => void; onChange: (v: T) => void }) {
@@ -85,9 +86,10 @@ function Group<T extends Record<string, number>>({ title, presets, keyName, valu
 
 function Lab() {
   const clock = useMemo<Clock>(() => ({ t: num('t', 0), drawers: new Set() }), []);
-  const [glassKey, setGlassKey] = useState(pickKey(GLASSES, 'glass', 'clear')), [glass, setGlass] = useState<Glass>({ ...GLASSES[glassKey]!.p });
-  const [corkKey, setCorkKey] = useState(pickKey(CORKS, 'cork', 'compressed')), [cork, setCork] = useState<Cork>({ ...CORKS[corkKey]!.p });
-  const [rimKey, setRimKey] = useState(pickKey(RIMS, 'rim', 'rolled')), [rim, setRim] = useState<Rim>({ ...RIMS[rimKey]!.p });
+  const [glassKey, setGlassKey] = useState(pickKey(GLASSES, 'glass', 'chosen')), [glass, setGlass] = useState<Glass>({ ...GLASSES[glassKey]!.p });
+  const [corkKey, setCorkKey] = useState(pickKey(CORKS, 'cork', 'artisan')), [cork, setCork] = useState<Cork>({ ...CORKS[corkKey]!.p });
+  const [rimKey, setRimKey] = useState(pickKey(RIMS, 'rim', 'chosen')), [rim, setRim] = useState<Rim>({ ...RIMS[rimKey]!.p });
+  const [paperKey, setPaperKey] = useState(pickKey(PAPERS, 'paper', 'fiber')), [paper, setPaper] = useState<Paper>({ ...PAPERS[paperKey]!.p });
   const [count, setCount] = useState(stackCount(num('entries', 10))), [pick, setPick] = useState(num('pick', 0));
   const [zoom, setZoom] = useState(q.get('view') === 'zoom'), [t, setT] = useState(clock.t), [webgl, setWebgl] = useState(q.get('webgl') !== '0');
   const systemReduce = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)'), []);
@@ -96,7 +98,7 @@ function Lab() {
   const only = q.get('only'); // captures: show one panel
   useEffect(() => { const f = () => setReduce(systemReduce.matches); systemReduce.addEventListener('change', f); return () => systemReduce.removeEventListener('change', f); }, [systemReduce]);
   const seek = useCallback((v: number) => { clock.t = v; setT(v); clock.drawers.forEach(d => d(v)); }, [clock]);
-  const opts = useMemo<Options>(() => ({ ...defaultOptions(), glass, cork, rim, count, pick, zoom, dpr, transmissionScale: tScale }), [glass, cork, rim, count, pick, zoom, dpr, tScale]);
+  const opts = useMemo<Options>(() => ({ ...defaultOptions(), glass, cork, rim, paper, count, pick, zoom, dpr, transmissionScale: tScale }), [glass, cork, rim, paper, count, pick, zoom, dpr, tScale]);
   const onScene = useCallback((s: JarScene | null) => { scene.current = s; }, []);
   const play = useCallback(() => new Promise<Record<string, unknown>>(resolve => {
     cancelAnimationFrame(raf.current);
@@ -117,7 +119,7 @@ function Lab() {
   }), [clock, reduce, seek]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   useEffect(() => { const pause = () => { if (document.hidden) cancelAnimationFrame(raf.current); }; document.addEventListener('visibilitychange', pause); return () => document.removeEventListener('visibilitychange', pause); }, []);
-  useEffect(() => { (window as unknown as Record<string, unknown>).__glassLab = { seek, play, liveScenes, info: () => scene.current ? { ...scene.current.info(), createMs: +scene.current.createMs.toFixed(1) } : null, pose: v10Pose, stats: () => scene.current?.stats ?? null, setWebgl, setGlass, setCork, setRim, setReduce }; }, [seek, play]);
+  useEffect(() => { (window as unknown as Record<string, unknown>).__glassLab = { seek, play, liveScenes, info: () => scene.current ? { ...scene.current.info(), createMs: +scene.current.createMs.toFixed(1) } : null, pose: v10Pose, stats: () => scene.current?.stats ?? null, setWebgl, setGlass, setCork, setRim, setPaper, setReduce }; }, [seek, play]);
   const changed = (a: object, b: object) => JSON.stringify(a) !== JSON.stringify(b);
   const svgImproved = (z: boolean) => <SvgJar kind="improved" count={count} pick={pick} cork={cork} rim={rim} zoom={z} clock={clock} id={`imp${z ? 'z' : ''}`}/>;
   const panels = [
@@ -153,6 +155,7 @@ function Lab() {
         <Group title={`유리 재질·조명 (3D)${changed(glass, GLASSES[glassKey]!.p) ? ' · 수정됨' : ''}`} presets={GLASSES} keyName={glassKey} value={glass} spec={GLASS_SPEC} onPreset={k => { setGlassKey(k); setGlass({ ...GLASSES[k]!.p }); }} onChange={setGlass}/>
         <Group title={`코르크${changed(cork, CORKS[corkKey]!.p) ? ' · 수정됨' : ''}`} presets={CORKS} keyName={corkKey} value={cork} spec={CORK_SPEC} onPreset={k => { setCorkKey(k); setCork({ ...CORKS[k]!.p }); }} onChange={setCork}/>
         <Group title={`입구·림${changed(rim, RIMS[rimKey]!.p) ? ' · 수정됨' : ''}`} presets={RIMS} keyName={rimKey} value={rim} spec={RIM_SPEC} onPreset={k => { setRimKey(k); setRim({ ...RIMS[k]!.p }); }} onChange={setRim}/>
+        <Group title={`쪽지 종이 셰이더 (3D)${changed(paper, PAPERS[paperKey]!.p) ? ' · 수정됨' : ''}`} presets={PAPERS} keyName={paperKey} value={paper} spec={PAPER_SPEC} onPreset={k => { setPaperKey(k); setPaper({ ...PAPERS[k]!.p }); }} onChange={setPaper}/>
         <fieldset className="lab-group"><legend>성능</legend>
           <label className="lab-slider"><span>최대 픽셀 비율</span><input type="range" min={1} max={3} step={0.25} value={dpr} onChange={e => setDpr(Number(e.target.value))}/><output>{dpr}</output></label>
           <label className="lab-slider"><span>투과 해상도</span><input type="range" min={0.25} max={1} step={0.05} value={tScale} onChange={e => setTScale(Number(e.target.value))}/><output>{tScale}</output></label>

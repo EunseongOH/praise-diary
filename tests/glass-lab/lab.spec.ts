@@ -7,13 +7,13 @@ declare global { interface Window { __glassLab: Lab } }
 const NUM = /-?\d+(?:\.\d+)?(?:e-?\d+)?/g;
 const open = async (page: Page, query = '') => { await page.goto('/glass-lab.html?' + query); await page.waitForFunction(() => !!window.__glassLab); };
 /** Pixels of the 3-D canvas that differ from the page backdrop, read in the same task as the render. */
-const painted = (page: Page) => page.evaluate(() => {
+const painted = (page: Page, t = 0) => page.evaluate(t => {
   const c = document.querySelector<HTMLCanvasElement>('.lab-gl canvas'); if (!c) return -1;
-  window.__glassLab.seek(0); const x = document.createElement('canvas'); x.width = c.width; x.height = c.height;
+  window.__glassLab.seek(t); const x = document.createElement('canvas'); x.width = c.width; x.height = c.height;
   const g = x.getContext('2d')!; g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, x.width, x.height).data; let n = 0;
   for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - 30) + Math.abs(d[i + 1]! - 28) + Math.abs(d[i + 2]! - 39) > 24) n++;
   return n;
-});
+}, t);
 
 test('3D and SVG study panels follow the V10 timeline exactly', async ({ page }) => {
   await open(page, 'entries=10&pick=1');
@@ -30,6 +30,16 @@ test('3D and SVG study panels follow the V10 timeline exactly', async ({ page })
     [p.px, p.py, p.angle, p.scale].forEach((v, i) => expect(Math.abs(v - nums[i]!)).toBeLessThan(1e-3));
     [p.lidX, p.lidY, p.lidRot].forEach((v, i) => expect(Math.abs(v - lid[i]!)).toBeLessThan(1e-3));
   }
+});
+
+test('3D jar, cork and the opened note fade out like V10', async ({ page }) => {
+  const errors: string[] = []; page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await open(page, 'entries=10&pick=0');
+  const total = await page.evaluate(() => { const c = document.querySelector('.lab-gl canvas') as HTMLCanvasElement; return c.width * c.height; });
+  expect(await painted(page, 0)).toBeGreaterThan(total * 0.05);
+  // V10: jar and cork gone by 1530 ms, the opened note gone by 2480 ms. Only anti-aliasing noise may remain.
+  expect(await painted(page, 2700)).toBeLessThan(total * 0.002);
+  expect(errors).toEqual([]);
 });
 
 test('without WebGL the 3D panel shows the SVG fallback and creates no context', async ({ page }) => {

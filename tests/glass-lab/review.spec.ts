@@ -8,13 +8,18 @@ declare global { interface Window { __glassLab: Lab } }
 const open = async (page: Page, query: string) => { await page.goto('/glass-lab.html?' + query); await page.waitForFunction(() => !!window.__glassLab); await page.waitForTimeout(400); };
 
 test('@review stills and motion frames', async ({ browser }) => {
-  const page = await browser.newPage({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: 2 });
-  for (const g of GLASS) for (const view of ['whole', 'zoom']) { await open(page, `glass=${g}&view=${view}`); await page.locator('.lab-panels').screenshot({ path: `${OUT}/${view}-${g}.png` }); }
+  const page = await browser.newPage({ viewport: { width: 1180, height: 1200 }, deviceScaleFactor: 2 }); // tall enough that the pinned stage keeps 310 px jars
+  for (const g of GLASS) for (const view of ['whole', 'zoom']) { await open(page, `glass=${g}&view=${view}&cork=compressed&rim=rolled`); await page.locator('.lab-panels').screenshot({ path: `${OUT}/${view}-${g}.png` }); }
   for (const c of CORK) for (const r of RIM) for (const only of ['svg', '3d']) {
     await open(page, `only=${only}&view=zoom&cork=${c}&rim=${r}&glass=clear`);
     await page.locator(only === '3d' ? '.lab-gl canvas' : '[data-panel=svg] .lab-jar').screenshot({ path: `${OUT}/m-${only}-${c}-${r}.png` });
   }
-  await open(page, 'glass=clear');
+  for (const view of ['whole', 'zoom']) { await open(page, `view=${view}`); await page.locator('.lab-panels').screenshot({ path: `${OUT}/chosen-${view}.png` }); } // 12/06 user pick (defaults)
+  for (const paper of ['plain', 'fiber', 'washi']) for (const t of [0, 1800]) {
+    await open(page, `only=3d&paper=${paper}`); await page.evaluate(t => window.__glassLab.seek(t), t);
+    await page.locator('.lab-gl canvas').screenshot({ path: `${OUT}/paper-${paper}-${t}.png` });
+  }
+  await open(page, '');
   for (const t of [0, 400, 800, 1200, 1600, 2070, 2400]) { await page.evaluate(t => window.__glassLab.seek(t), t); await page.locator('.lab-panels').screenshot({ path: `${OUT}/frame-${t}.png` }); }
   await page.close();
 });
