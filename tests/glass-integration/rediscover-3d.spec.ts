@@ -42,9 +42,13 @@ test('three.js stays out of home, then loads only on the rediscovery screen', as
   await readButton(page).click();
   await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', '3d');
   await expect(readButton(page)).toBeDisabled();
-  await expect(page.locator('.rediscover-handoff')).toHaveAttribute('inert', '');
+  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('inert', '');
+  await page.locator('.rediscover-reader-bridge .diary-paper').evaluate(el => { el.dataset.handoffIdentity = 'same-paper'; });
+  await expect(page.locator('.rediscover-reader-bridge .diary-reader')).toHaveCount(1);
   await expect(reader(page)).toBeVisible({ timeout: 10000 });
-  await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase', 'ready');
+  await expect(page.locator('.rediscover-reader-bridge .diary-paper')).toHaveAttribute('data-handoff-identity', 'same-paper');
+  await expect(page.locator('.rediscover-reader-bridge .diary-reader')).toHaveCount(1);
   await expect(page.locator('.rediscover-jar__canvas')).toHaveCount(0); // no ghost jar over the real reading card
   await expect(reader(page).locator('.diary-original')).toContainText('오늘도 차근차근 해냈어.');
   await expect(page.getByRole('button', { name: '닫기', exact: true })).toBeFocused();
@@ -55,7 +59,7 @@ test('three.js stays out of home, then loads only on the rediscovery screen', as
   await expect(page.locator('.rediscover-jar--three[data-ready=true][data-active=true]')).toBeVisible({ timeout: 20000 });
   await readButton(page).click();
   await expect(reader(page)).toBeVisible({ timeout: 10000 });
-  await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase', 'ready');
   expect(errors).toEqual([]);
 });
 
@@ -74,7 +78,7 @@ test('without WebGL2, the chosen K4/R2* SVG completes the same selected-note jou
   await expect(page.locator('.rediscover-jar__canvas')).toHaveCount(0);
   await readButton(page).click();
   await expect(reader(page)).toBeVisible({ timeout: 7000 });
-  await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase', 'ready');
 });
 
 test('OS reduce motion uses the SVG and does not wait for a GPU scene', async ({ page }) => {
@@ -110,7 +114,7 @@ test('WebGL context loss during draw falls back without losing the selected diar
     element.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext());
   await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', 'svg', { timeout: 5000 });
   await expect(reader(page)).toBeVisible({ timeout: 7000 });
-  await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase', 'ready');
 });
 
 test('small screen/200% text keeps the interactive flow operable', async ({ page }, info) => {
@@ -134,7 +138,7 @@ test('turning on OS reduced motion mid-extraction completes via SVG instead of h
   await readButton(page).click();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(reader(page)).toBeVisible({ timeout: 7000 });
-  await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase', 'ready');
 });
 
 test('nine diaries stay locked, the first sentence stays above the bottle', async ({ page }) => {
