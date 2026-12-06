@@ -64,7 +64,7 @@ const SEARCH_NOTE_PAGE = 50;
 const SEARCH_DEADLINE_MS = 8_000;
 const SEARCH_MAX_BYTES = 2 * 1024 * 1024;
 const SEARCH_CURSOR_MS = 30 * 60_000;
-/** Documents one user's searches may read in a minute, per server instance (see makeRateLimit). */
+/** Documents one user's searches may read in a minute, per server instance (see makeSearchReadBudget). */
 const SEARCH_READS_PER_MINUTE = 20_000;
 /** Searches running at once in one server instance (256 MiB, up to 80 requests at once): the rest get search_limit. */
 const SEARCH_PARALLEL = 4;
@@ -190,13 +190,12 @@ function assertSession(session, request, account, at) {
 /** An entry in the trash cannot be edited. (The trash itself is a later stage.) */
 const isEditable = entry => entry.exists && !entry.data().deletedAt && (entry.data().status ?? 'active') === 'active';
 
-/** At most `perMinute` calls (or `weight`s) per key in each minute. Returns how long to wait, or 0. A negative weight
- * gives back part of a reservation; a refused call keeps its weight until the minute ends.
+/** At most `perMinute` calls per key in each minute. Returns how long to wait, or 0.
  * ponytail: in memory, per server instance, so the real limit is perMinute x instances (maxInstances caps it). Move it
  * to a shared store if that is ever too loose. */
 export function makeRateLimit(perMinute, now = Date.now) {
   const windows = new Map();
-  return (key, weight = 1) => {
+  return key => {
     const at = now();
     let window = windows.get(key);
     if (!window || at - window.start >= 60_000) {
@@ -204,8 +203,7 @@ export function makeRateLimit(perMinute, now = Date.now) {
       window = { start: at, count: 0 };
       windows.set(key, window);
     }
-    // Never below 0: what is given back after the minute changed only lowers the new minute to nothing.
-    return (window.count = Math.max(0, window.count + weight)) > perMinute ? window.start + 60_000 - at : 0;
+    return ++window.count > perMinute ? window.start + 60_000 - at : 0;
   };
 }
 

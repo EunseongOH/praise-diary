@@ -71,3 +71,24 @@ test('SRCH-24: a late release cannot change reservations made under a new window
   b.release(2_000);
   assert.equal(budget('A', 2_000).waitMs, 0);
 });
+
+test('SRCH-24: searches at the same time each reserve first and give back only their own unread part, in any order', () => {
+  let at = 0;
+  const budget = makeSearchReadBudget(9_000, () => at);
+  const [a, b, c] = [budget('A', 3_000), budget('A', 3_000), budget('A', 3_000)];
+  assert.ok([a, b, c].every(r => r.waitMs === 0));
+  assert.ok(budget('A', 1).waitMs > 0); // all 9,000 reserved while three are running
+  at = 30_000;
+  b.release(1_000); // 2,000 back
+  a.release(3_000); // nothing back
+  c.release(0); // 3,000 back
+  c.release(0); // a second release changes nothing
+  assert.equal(budget('A', 3_000).waitMs, 0); // 4,000 + 3,000
+  assert.ok(budget('A', 3_000).waitMs > 0); // would be 10,000
+  assert.equal(budget('A', 2_000).waitMs, 0); // exactly 9,000
+  // Reads reported above the reservation give nothing back and take nothing more.
+  const d = budget('B', 3_000);
+  d.release(5_000);
+  assert.equal(budget('B', 6_000).waitMs, 0);
+  assert.ok(budget('B', 1).waitMs > 0);
+});
