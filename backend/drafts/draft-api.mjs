@@ -64,7 +64,7 @@ const SEARCH_NOTE_PAGE = 50;
 const SEARCH_DEADLINE_MS = 8_000;
 const SEARCH_MAX_BYTES = 2 * 1024 * 1024;
 const SEARCH_CURSOR_MS = 30 * 60_000;
-/** Documents one user's searches may read in a minute, per server instance (see makeRateLimit). */
+/** Documents one user's searches may read in a minute, per server instance (see makeSearchReadBudget). */
 const SEARCH_READS_PER_MINUTE = 20_000;
 /** Searches running at once in one server instance (256 MiB, up to 80 requests at once): the rest get search_limit. */
 const SEARCH_PARALLEL = 4;
@@ -190,13 +190,12 @@ function assertSession(session, request, account, at) {
 /** An entry in the trash cannot be edited. (The trash itself is a later stage.) */
 const isEditable = entry => entry.exists && !entry.data().deletedAt && (entry.data().status ?? 'active') === 'active';
 
-/** At most `perMinute` calls (or `weight`s) per key in each minute. Returns how long to wait, or 0. A negative weight
- * gives back part of a reservation; a refused call keeps its weight until the minute ends.
+/** At most `perMinute` calls per key in each minute. Returns how long to wait, or 0.
  * ponytail: in memory, per server instance, so the real limit is perMinute x instances (maxInstances caps it). Move it
  * to a shared store if that is ever too loose. */
 export function makeRateLimit(perMinute, now = Date.now) {
   const windows = new Map();
-  return (key, weight = 1) => {
+  return key => {
     const at = now();
     let window = windows.get(key);
     if (!window || at - window.start >= 60_000) {
@@ -204,8 +203,44 @@ export function makeRateLimit(perMinute, now = Date.now) {
       window = { start: at, count: 0 };
       windows.set(key, window);
     }
-    // Never below 0: what is given back after the minute changed only lowers the new minute to nothing.
-    return (window.count = Math.max(0, window.count + weight)) > perMinute ? window.start + 60_000 - at : 0;
+    return ++window.count > perMinute ? window.start + 60_000 - at : 0;
+  };
+}
+
+/** Search-only read reservations. The receipt captures its *original* one-minute window:
+ * a slow request finishing after rollover must never refund a newer window.
+ * General API rate limits remain on makeRateLimit, unchanged.
+ *
+ * This is an instance-local reservation budget, not a global billing cap: reads for the
+ * account/auth check and other non-search operations are outside the search scan counter.
+ */
+export function makeSearchReadBudget(perMinute, now = Date.now) {
+  const windows = new Map();
+  return (key, reserved) => {
+    const at = now();
+    let window = windows.get(key);
+    if (!window || at - window.start >= 60_000) {
+      if (windows.size > 10_000) windows.clear();
+      window = { start: at, count: 0 };
+      windows.set(key, window);
+    }
+    if (window.count + reserved > perMinute) {
+      return { waitMs: Math.max(1, window.start + 60_000 - at), release: () => {} };
+    }
+    window.count += reserved;
+    let released = false;
+    return {
+      waitMs: 0,
+      release(actualReads) {
+        if (released) return;
+        released = true;
+        // A previous minute's receipt cannot change the newest minute's reservation.
+        // The time check matters even when no new request has refreshed the map yet.
+        if (windows.get(key) !== window || now() - window.start >= 60_000) return;
+        const spent = Math.max(0, Math.min(reserved, actualReads));
+        window.count = Math.max(0, window.count - (reserved - spent));
+      },
+    };
   };
 }
 
@@ -653,13 +688,13 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
     if (Array.from(query).length > MAX_QUERY || (!query && !request.withReflection)) throw invalid();
     if (searching >= searchParallel) throw new ApiError(429, 'search_limit', { retryAfterMs: 1_000 });
     // The most this call can read is taken first, so calls at the same time can never spend more than the budget.
-    const wait = searchLimit(ref.uid, searchCallReads);
-    if (wait > 0) throw new ApiError(429, 'search_limit', { retryAfterMs: wait });
+    const reservation = searchBudget(ref.uid, searchCallReads);
+    if (reservation.waitMs > 0) throw new ApiError(429, 'search_limit', { retryAfterMs: reservation.waitMs });
     const stats = { entryReads: 0, noteReads: 0, queries: 0 };
     searching++;
     try { return await scanArchive(ref, request, query, started, stats); } finally {
       searching--;
-      searchLimit(ref.uid, stats.entryReads + stats.noteReads - searchCallReads); // what was not read goes back
+      reservation.release(stats.entryReads + stats.noteReads);
     }
   }
   async function scanArchive(ref, request, query, started, stats) {
@@ -788,7 +823,7 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
     if (bytes.byteLength > MAX_BODY_BYTES) throw new ApiError(413, 'invalid');
     try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { throw invalid(); }
   }
-  const rateLimit = makeRateLimit(requestsPerMinute, now), searchLimit = makeRateLimit(searchReadsPerMinute, now);
+  const rateLimit = makeRateLimit(requestsPerMinute, now), searchBudget = makeSearchReadBudget(searchReadsPerMinute, now);
   async function route(request) {
     const url = new URL(request.url), ref = await owner(request);
     const waitMs = rateLimit(ref.uid);

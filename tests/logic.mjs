@@ -34,6 +34,20 @@ assert.equal(store.monthEntries([a,b,c],'2026-12').length,3,'same-day entries re
 assert.equal(store.dateHasEntry([a,b],'2026-12-17'),true);
 assert.equal(store.chooseDifferentEntry([a,b],'a').id,'b','rediscovery avoids immediate repeated entry');
 assert.equal(store.chooseDifferentEntry([a],'a').id,'a','single candidate allowed');
+// REDISC-07: every candidate but the previous one is equally likely. With evenly spaced random numbers, each of the n - 1
+// others is picked exactly as often, and the previous one never (n = 2, 3, 10, 5,000; previous first, middle or absent).
+{
+  const realRandom=Math.random;
+  try {
+    for (const n of [2,3,10,5000]) for (const previous of ['e0',`e${n>>1}`,null]) {
+      const pool=Array.from({length:n},(_,i)=>({id:`e${i}`})), seen=new Map(), steps=(previous?n-1:n)*7;
+      for (let k=0;k<steps;k++) { Math.random=()=>(k+0.5)/steps; const id=store.chooseDifferentEntry(pool,previous).id; seen.set(id,(seen.get(id)??0)+1); }
+      assert.equal(seen.has(previous),false,`n=${n}: the previous diary is never drawn again at once`);
+      assert.equal(seen.size,previous?n-1:n,`n=${n}: every other diary can be drawn`);
+      assert.ok([...seen.values()].every(count=>count===7),`n=${n}: every other diary equally often`);
+    }
+  } finally { Math.random=realRandom; }
+}
 console.log('PASS — 9 diary date, monthly distinct-day, and rediscovery assertions');
 
 // Shape reveal starts at the actual lower visible edge, not the SVG viewport.

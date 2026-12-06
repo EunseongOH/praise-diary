@@ -887,7 +887,8 @@ test('RATE-01: each user has a request limit per minute; another user is not aff
         headers: { ...(init.headers as Record<string, string>), Origin: ORIGIN } })) });
   };
   const a = await gatewayFor('A'), b = await gatewayFor('B');
-  expect(await codes(a.getAccount(), a.getAccount(), a.getAccount(), a.getAccount())).toEqual(['resolved', 'resolved', 'resolved', 'rate_limited']);
+  // Sent at once, they reach the limit in the order their tokens are checked: any one of the four may be the refused one.
+  expect((await codes(a.getAccount(), a.getAccount(), a.getAccount(), a.getAccount())).sort()).toEqual(['rate_limited', 'resolved', 'resolved', 'resolved']);
   expect(await code(b.getAccount())).toBe('resolved');
   clock.now += 60_000;
   expect(await code(a.getAccount())).toBe('resolved');
