@@ -909,6 +909,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {/* The private test against the real server: testers see it on every screen, and enter fake diaries only. */}
     {backend && import.meta.env.VITE_LIVE_TEST === '1' && <p className="small-caption live-test-badge" role="note">{COPY.liveTest}</p>}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
+    {FULL_FLOW_DEMO && <aside className="full-flow-demo-banner">
+      검수용 가상 기록 10건을 사용 중이에요. 기존 일기와 초안은 분리되어 있어요.
+    </aside>}
     <main className={`app-content ${!isTabPage ? 'app-content--no-tabs' : ''} ${page.screen === 'home' ? 'app-content--home-integrated' : ''} ${page.screen==='write'?'app-content--writer':''} ${isArchiveF?'app-content--archive-f':''}`} id="main-content">
       {page.screen === 'home' && <HomeShell month={viewMonth} months={homeMonths} mode={homeMode} today={today} window={entryWindow}
         selectedDay={homeDay} onSelectDay={setSelectedDay}

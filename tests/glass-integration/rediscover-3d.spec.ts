@@ -170,3 +170,11 @@ test('complete local scenario is isolated from the real session, shows ten sampl
   await expect(reader(page)).toBeVisible({ timeout: 12000 });
   await expect(reader(page)).toContainText('검수용 칭찬');
 });
+
+test('one real local diary shows a real first-day December snowflake, not the unavailable placeholder', async ({ page }) => {
+  await open(page, { ...fixture, entries: entries.slice(0, 1), letterDrawUnlockedAt: null });
+  await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
+  await expect(page.locator('.artwork-slot--snowflake')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('[data-snowflake="static"]')).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText('작품을 준비하고 있어요.')).toHaveCount(0);
+});

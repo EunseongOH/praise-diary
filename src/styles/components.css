@@ -559,3 +559,8 @@
   opacity:0;transform:translateY(-4px);
 }
 @media(prefers-reduced-motion:reduce){.home-save-feedback__message,.home-save-feedback__detail{transition:none;transform:none}}
+
+/* QA-only notice, compiled out unless the explicit local-only full-flow flag and URL match. */
+.full-flow-demo-banner{max-width:var(--app-width);margin-inline:auto;padding:var(--space-2) var(--space-3);
+  color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);
+  text-align:center;word-break:keep-all}
