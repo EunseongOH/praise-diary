@@ -13,6 +13,8 @@ type Props = {
  date?: DiaryRowDate;
  divider?: boolean;
  query?: string;
+ /** Search only: the few words of a reflection that matched, when the title and text did not. */
+ reflectionMatch?: string;
  onOpen: (entry: DiaryEntry) => void;
 };
 
@@ -27,16 +29,17 @@ export function ReflectionCount({count}:{count:number}){
 }
 
 function Highlight({value,query}:{value:string;query:string}){
- const q=searchKey(query);
- if(!q)return <>{value}</>;
- const lower=value.toLowerCase(),nodes:ReactNode[]=[];
+ const q=searchKey(query),lower=value.toLowerCase();
+ // React text only, never HTML. A letter whose lower case is longer would shift the marks: then nothing is marked.
+ if(!q||lower.length!==value.length)return <>{value}</>;
+ const nodes:ReactNode[]=[];
  let cursor=0,index=lower.indexOf(q);
  while(index>=0){nodes.push(value.slice(cursor,index),<mark key={index} className="diary-row__match">{value.slice(index,index+q.length)}</mark>);cursor=index+q.length;index=lower.indexOf(q,cursor)}
  nodes.push(value.slice(cursor));return <>{nodes}</>;
 }
 
 /** Preview normalization only; original stored title/body is never modified. */
-export function DiaryRow({entry,reflectionCount=0,surface='plain',date='visible',divider=false,query='',onOpen}:Props){
+export function DiaryRow({entry,reflectionCount=0,surface='plain',date='visible',divider=false,query='',reflectionMatch,onOpen}:Props){
  const title=entry.title?.trim(), hasTitle=Boolean(title), hasReflection=reflectionCount>0;
  const body=searchPreview(entry.body,query);
  const hasMeta=date==='visible'||hasReflection;
@@ -50,5 +53,6 @@ export function DiaryRow({entry,reflectionCount=0,surface='plain',date='visible'
    </span>}
    {hasTitle&&<strong className="diary-row__title"><Highlight value={normalizeSearch(title)} query={query}/></strong>}
    <span className={hasTitle?'diary-row__excerpt':'diary-row__untitled'}><Highlight value={body} query={query}/></span>
+   {reflectionMatch&&<span className="diary-row__context">덧붙인 마음에서 · <Highlight value={reflectionMatch} query={query}/></span>}
  </button>;
 }

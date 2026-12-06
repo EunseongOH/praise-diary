@@ -1,17 +1,20 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
-test('F archive: minimal list, search modal, picker, independent pagination and restoration',async({page})=>{
+const seed=(page:Page)=>page.addInitScript(()=>{
+ const entries=Array.from({length:65},(_,i)=>{const entryDate=i<40?'2026-10-01':'2025-12-01';return {id:'archive-'+i,entryDate,createdAt:entryDate+'T12:'+String(i%60).padStart(2,'0')+':00Z',title:'기록 '+i,body:'나에게 건넨 용기 '+i}});
+ const reflections=[{id:'r1',entryId:'archive-45',body:'다시 읽은 마음, 산들바람 같은 하루',reflectionDate:'2026-11-01',createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z'}];
+ sessionStorage.setItem('praise-diary:prototype:v1',JSON.stringify({entries,reflections,ideas:[],letterDrawUnlockedAt:'2026-11-01',boundaryHour:0,reducedMotion:true}));
+});
+
+test('F archive: minimal list, search modal without a period filter or counts, independent pagination and restoration',async({page})=>{
  await page.setViewportSize({width:390,height:844});
- await page.addInitScript(()=>{
-  const entries=Array.from({length:65},(_,i)=>{const entryDate=i<40?'2026-10-01':'2025-12-01';return {id:'archive-'+i,entryDate,createdAt:entryDate+'T12:'+String(i%60).padStart(2,'0')+':00Z',title:'기록 '+i,body:'나에게 건넨 용기 '+i}});
-  const reflections=[{id:'r1',entryId:'archive-45',body:'다시 읽은 마음',reflectionDate:'2026-11-01',createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z'}];
-  sessionStorage.setItem('praise-diary:prototype:v1',JSON.stringify({entries,reflections,ideas:[],letterDrawUnlockedAt:'2026-11-01',boundaryHour:0,reducedMotion:true}));
- });
+ await seed(page);
  await page.goto('/');
  await page.getByRole('button',{name:'내가 남긴 칭찬 보기'}).click();
  const base=page.locator('.archive-base'), rows=base.locator('.diary-row');
  await expect(rows).toHaveCount(30);
  await expect(page.getByRole('searchbox')).toHaveCount(0);
+ await expect(page.getByText(/\d+\s*\/\s*\d+개/)).toHaveCount(0); // no "30 / 65개"
  await base.getByRole('button',{name:'더 보기',exact:true}).click();
  await expect(rows).toHaveCount(60);
  const target=rows.nth(45);
@@ -31,20 +34,21 @@ test('F archive: minimal list, search modal, picker, independent pagination and 
  expect(await field.evaluate(el=>getComputedStyle(el,'::after').height)).toBe('1px');
  expect((await field.boundingBox())?.height).toBe(initialField?.height);
  await search.focus();
+ // SRCH-01/04: open = the dim list, nothing searched; no period filter in search
  await expect(page.locator('.archive-search-dim')).toBeVisible();
+ await expect(overlay.getByRole('button',{name:/기간 선택/})).toHaveCount(0);
  await search.fill('용기');
  const results=overlay.locator('.diary-row');
  await expect(results).toHaveCount(30);
  await expect(results.first().locator('mark')).toContainText('용기');
  await expect(overlay.locator('.ui-list-section-header')).toHaveCount(0);
- await overlay.getByRole('button',{name:/기간 선택:/}).click();
- const picker=overlay.getByRole('dialog',{name:'기간 선택',exact:true});
- await expect(picker.locator('.ui-period-grid button')).toHaveCount(12);
- await picker.getByRole('button',{name:'연도 선택으로 전환'}).click();
- await picker.getByRole('button',{name:'2025년',exact:true}).click();
- await expect(picker.getByRole('button',{name:'2025년 12월',exact:true})).toBeEnabled();
- await picker.getByRole('button',{name:'2025년 전체',exact:true}).click();
- await expect(results).toHaveCount(25);
+ await expect(overlay.getByText(/칭찬 \d+개|\d+\s*\/\s*\d+개|개 이상/)).toHaveCount(0); // SRCH-05: never a count
+ // SRCH-05: 30 at a time by cursor; the button goes after the last page
+ await overlay.getByRole('button',{name:'더 보기',exact:true}).click();
+ await expect(results).toHaveCount(60);
+ await overlay.getByRole('button',{name:'더 보기',exact:true}).click();
+ await expect(results).toHaveCount(65);
+ await expect(overlay.getByRole('button',{name:'더 보기',exact:true})).toHaveCount(0);
  const toggle=overlay.getByRole('button',{name:'마음이 담긴 칭찬'});
  const before=await toggle.boundingBox();
  await toggle.click();
@@ -56,31 +60,69 @@ test('F archive: minimal list, search modal, picker, independent pagination and 
  await expect(search).toHaveValue('용기');
  await expect(results).toHaveCount(1);
  await expect(results.first()).toBeFocused();
+ // SRCH-03: clearing the text keeps the filter: every diary with a reflection
+ await overlay.getByRole('button',{name:'검색어 지우기'}).click();
+ await expect(results).toHaveCount(1);
+ await toggle.click();
+ await expect(page.locator('.archive-search-dim')).toBeVisible();
+ // SRCH-07: a reflection match says where it was found
+ await search.fill('산들바람');
+ await expect(results).toHaveCount(1);
+ await expect(results.first().locator('.diary-row__context')).toContainText('덧붙인 마음에서');
+ await expect(results.first().locator('.diary-row__context mark')).toHaveText('산들바람');
  await search.fill('없는 검색어');
  await expect(overlay.getByText('찾는 칭찬이 없어요.')).toBeVisible();
  await overlay.getByRole('button',{name:'검색 조건 초기화'}).click();
  await expect(search).toHaveValue('');
  await expect(page.locator('.archive-search-dim')).toBeVisible();
+ // SRCH-08: longer than 200 letters is explained, not searched
+ await search.fill('가'.repeat(201));
+ await expect(overlay.getByRole('alert')).toHaveText('검색어는 200자까지 입력할 수 있어요.');
+ await search.fill('');
  for(const width of [320,360,390,430]){
   await page.setViewportSize({width,height:720});
-  const period=overlay.getByRole('button',{name:/기간 선택:/});
-  await expect(period.locator('svg')).toHaveCount(1);
-  const a=await period.boundingBox(),b=await toggle.boundingBox();
-  expect(await period.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(Math.abs((a?.y??0)-(b?.y??0))).toBeLessThan(1);
-  await period.click();
-  await expect(picker).toBeVisible();
-  expect((await period.boundingBox())?.width).toBe(a?.width);
-  expect((await toggle.boundingBox())?.x).toBe(b?.x);
-  expect(await period.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-  expect(await picker.evaluate(el=>el.getBoundingClientRect().right<=innerWidth)).toBeTruthy();
-  await page.keyboard.press('Escape');
-  await expect(picker).toHaveCount(0);
-  await expect(overlay).toBeVisible();
+  const box=await toggle.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect(box!.x+box!.width).toBeLessThanOrEqual(width);
+  expect(await overlay.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
  }
  await expect(page.locator('select,datalist,dialog')).toHaveCount(0);
+ expect(page.url()).not.toContain('%'); // SRCH-13: never in the URL
  await overlay.getByRole('button',{name:'검색 닫기'}).click();
  await expect(overlay).toHaveCount(0);
  await expect(base.getByRole('button',{name:'칭찬 검색하기'})).toBeFocused();
  await expect(rows).toHaveCount(60);
+});
+
+test('SRCH-02: search waits 400 ms after typing, never while a letter is composed; Enter searches at once; old answers are not shown as new',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await seed(page);
+ await page.clock.install();
+ await page.goto('/');
+ await page.getByRole('button',{name:'내가 남긴 칭찬 보기'}).click();
+ await page.getByRole('button',{name:'칭찬 검색하기'}).click();
+ const overlay=page.getByRole('dialog',{name:'칭찬 검색',exact:true}),search=overlay.getByRole('searchbox',{name:'칭찬 검색'}),results=overlay.locator('.diary-row');
+ await page.clock.pauseAt(new Date(Date.now()+60_000));
+ await search.fill('용기 1');
+ await expect(overlay.getByRole('status')).toHaveText('검색 중이에요.');
+ await page.clock.runFor(399);
+ await expect(results).toHaveCount(0);
+ await page.clock.runFor(1);
+ await expect(results.first()).toBeVisible();
+ // A letter being composed (IME) is not searched, however long it takes; its end starts the 400 ms.
+ await search.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})));
+ await search.fill('용기 2');
+ await page.clock.runFor(2_000);
+ await expect(results).toHaveCount(0); // the old results are not shown for the new text
+ await expect(overlay.getByRole('status')).toHaveText('검색 중이에요.');
+ await search.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'2'})));
+ await page.clock.runFor(399);
+ await expect(results).toHaveCount(0);
+ await page.clock.runFor(1);
+ await expect(results.first()).toContainText('용기 2');
+ // Enter: at once, no waiting
+ await search.fill('기록 64');
+ await search.press('Enter');
+ await expect(results).toHaveCount(1);
+ await expect(results.first()).toContainText('기록 64');
 });

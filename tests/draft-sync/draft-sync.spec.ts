@@ -11,7 +11,8 @@ const API = 'http://127.0.0.1:4180', HOUR = 3_600_000;
 /** The server clock runs normally, plus this offset. */
 /** notice: the privacy notice version the server asks for. Set before the server starts (see PRIV tests). */
 /** busy: how many saves to answer with 429, the way the server's request limit does (RATE-01 tests the limit itself). */
-const server = { offset: 0, notice: null as string | null, busy: 0 };
+/** slowSearch: the next archive search is answered this much later (an old answer arriving after a newer one). */
+const server = { offset: 0, notice: null as string | null, busy: 0, slowSearch: 0 };
 const log: Array<{ call: string; draftId: string; body: string; status: number }> = [];
 let listener: http.Server;
 let running = 0;
@@ -26,6 +27,11 @@ test.beforeAll(async () => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = Buffer.concat(chunks);
+    if (request.url === '/archive/search' && server.slowSearch) {
+      const wait = server.slowSearch;
+      server.slowSearch = 0;
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
     const sent = body.length ? JSON.parse(body.toString()) as { draftId?: string; body?: string } : {};
     const result: Response = server.busy > 0 && request.method === 'POST' && request.url === '/entries/commit' && server.busy--
       ? new Response(JSON.stringify({ error: 'rate_limited', retryAfterMs: 30_000 }), { status: 429, headers: {
@@ -54,6 +60,7 @@ test.beforeEach(async () => {
   server.offset = 0;
   server.notice = null;
   server.busy = 0;
+  server.slowSearch = 0;
   log.length = 0;
 });
 test.afterEach(async () => {
@@ -1097,17 +1104,25 @@ test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a d
   await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
   const start = await reads();
   await phone.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
-  await expect(phone.getByText('30 / 42개')).toBeVisible();
+  await expect(phone.locator('.archive-base .diary-row')).toHaveCount(30);
+  await expect(phone.getByText(/\d+\s*\/\s*\d+개/)).toHaveCount(0); // no count
   // A page of 30 (+1 to know there is more) and the reflection counts not known yet (February's came with the start).
   expect(await reads() - start).toBe(31 + 29);
   await phone.getByRole('button', { name: '더 보기' }).click();
   await expect(phone.locator('.diary-row')).toHaveCount(42);
-  // Search finds an old diary that was not on screen: everything is read first.
+  // SRCH-01: opening search reads nothing. The server searches; this device reads no diary for it.
+  const beforeSearch = await reads();
   await phone.getByRole('button', { name: '칭찬 검색하기' }).click();
+  await expect(phone.locator('.archive-search-dim')).toBeVisible();
+  expect(await reads()).toBe(beforeSearch);
+  expect(log.filter(l => l.call === 'POST /archive/search')).toHaveLength(0);
   const field = phone.getByPlaceholder('칭찬 검색하기');
   await field.fill('가상 칭찬 0');
   await field.press('Enter');
-  await expect(phone.getByText('칭찬 1개')).toBeVisible();
+  await expect(phone.locator('.archive-search-results .diary-row')).toHaveCount(1);
+  await expect(phone.locator('.archive-search-results .diary-row')).toContainText('12월 가상 칭찬 0');
+  expect(await reads()).toBe(beforeSearch);
+  expect(log.filter(l => l.call === 'POST /archive/search')).toHaveLength(1);
   // FETCH-08: drawing a diary reads the index (no text) and only the one diary that was picked, then its reflections.
   await phone.goto('/?emulatorUser=A');
   await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
@@ -1129,6 +1144,88 @@ test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a d
   await expect(phone.locator('.month-tile[data-month="2026-12"]')).toContainText('28일의 칭찬');
   await expect(phone.locator('.month-tile[data-month="2027-01"]')).toBeVisible();
   expect(await reads() - third).toBe(40);
+});
+
+/** A fake reflection stored the way the app stores it, with its diary's count. */
+async function seedNote(id: string, entryId: string, text: string) {
+  await collection('reflections').doc(id).set({ ownerId: 'A', entryId, body: text, reflectionDate: '2026-12-20',
+    createdAt: '2026-12-20T03:00:00.000Z', updatedAt: '2026-12-20T03:00:00.000Z', revision: 1 });
+  await collection('entryIndex').doc(entryId).update({ reflectionCount: 1 });
+}
+test('SRCH-01/03/07/09/10/14: the server searches; a diary opened from it returns to the same list; own changes and reopening ask the server again; an old answer is never shown', async ({ browser }) => {
+  await lifecycle().set({ ownerEpoch: 1, contentEpoch: 1, status: 'active', joinedAt: new Date('2026-12-01T00:00:00+09:00') });
+  for (let i = 0; i < 45; i++) await seed(`d${i}`, `2026-12-${String(1 + (i % 28)).padStart(2, '0')}`, `가상 칭찬 ${i}`);
+  await seedNote('n1', 'd3', '은하수처럼 반짝인 마음');
+  const phone = await openDevice(browser, { time: '2026-12-29T12:00:00+09:00' });
+  const reads = () => phone.evaluate(() => (window as unknown as { backendReads: () => number }).backendReads());
+  const searches = () => log.filter(l => l.call === 'POST /archive/search').length;
+  await phone.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
+  await expect(phone.locator('.archive-base .diary-row')).toHaveCount(30);
+  const start = await reads();
+  await phone.getByRole('button', { name: '칭찬 검색하기' }).click();
+  const overlay = phone.getByRole('dialog', { name: '칭찬 검색', exact: true }), field = overlay.getByRole('searchbox', { name: '칭찬 검색' });
+  const results = overlay.locator('.diary-row'), filter = overlay.getByRole('button', { name: '마음이 담긴 칭찬' });
+  expect(searches()).toBe(0);
+  // SRCH-03: the filter alone asks the server; d3 is older than the first page.
+  await filter.click();
+  await expect(results).toHaveCount(1);
+  await expect(results.first()).toHaveAttribute('data-entry-id', 'd3');
+  await filter.click();
+  // SRCH-07: found in a reflection, said so in the row
+  await field.fill('은하수');
+  await expect(results).toHaveCount(1);
+  await expect(results.first().locator('.diary-row__context')).toContainText('덧붙인 마음에서');
+  expect(await reads()).toBe(start); // the server read the diaries, not this device
+  // SRCH-05: page by cursor, never a count
+  await field.fill('가상 칭찬');
+  await expect(results).toHaveCount(30);
+  await overlay.getByRole('button', { name: '더 보기', exact: true }).click();
+  await expect(results).toHaveCount(45);
+  await expect(overlay.getByRole('button', { name: '더 보기', exact: true })).toHaveCount(0);
+  await expect(overlay.getByText(/칭찬 \d+개|\d+\s*\/\s*\d+개|개 이상/)).toHaveCount(0); // (a reflection badge's "마음 1개" is not a count of results)
+  // SRCH-10: a diary opened from search comes back to the same list, without asking again
+  const asked = searches();
+  const older = (await results.nth(40).locator('.diary-row__untitled').textContent())!; // not on the first page of the list
+  await results.nth(40).click();
+  await expect(phone.locator('.diary-content, main').getByText(older, { exact: true }).first()).toBeVisible();
+  await phone.getByRole('button', { name: '뒤로가기', exact: true }).click();
+  await expect(results).toHaveCount(45);
+  await expect(results.nth(40)).toBeFocused();
+  expect(searches()).toBe(asked);
+  // A reflection added from search: the list is searched again on return, with the new reflection.
+  await field.fill('은하수');
+  await expect(results).toHaveCount(1);
+  await results.first().click();
+  await phone.getByRole('button', { name: '오늘의 마음 덧붙이기' }).click();
+  await phone.getByRole('textbox', { name: '오늘의 마음' }).fill('은하수 두 번째 마음');
+  await phone.getByRole('button', { name: '남기기', exact: true }).click();
+  await expect(phone.getByRole('textbox', { name: '오늘의 마음' })).toHaveCount(0);
+  const beforeReturn = searches();
+  await phone.getByRole('button', { name: '뒤로가기', exact: true }).click();
+  await expect(results).toHaveCount(1);
+  await expect.poll(searches).toBe(beforeReturn + 1);
+  await expect(results.first().locator('.diary-row__reflection-count, .diary-reflection-count')).toContainText('2');
+  // Another device writes; reopening search asks the server again, so it is found.
+  await seed('other', '2026-12-28', '은하수를 본 다른 기기의 가상 칭찬');
+  await overlay.getByRole('button', { name: '검색 닫기' }).click();
+  await phone.getByRole('button', { name: '칭찬 검색하기' }).click();
+  await field.fill('은하수');
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toHaveAttribute('data-entry-id', 'other');
+  // SRCH-09: an older, slower answer never replaces the newer one
+  server.slowSearch = 1_500;
+  await field.fill('가상 칭찬 1');
+  await field.press('Enter');
+  await field.fill('가상 칭찬 2');
+  await field.press('Enter');
+  await expect(results.first()).toContainText('가상 칭찬 2');
+  await expect.poll(() => running, { timeout: 10_000 }).toBe(0); // the slow one has answered
+  await expect(results.first()).toContainText('가상 칭찬 2');
+  await expect(results.filter({ hasText: '가상 칭찬 1' })).toHaveCount(0);
+  // SRCH-13: never in a URL or this device's storage
+  expect(log.filter(l => l.call === 'POST /archive/search').every(l => l.body === '')).toBe(true);
+  expect(await storage(phone)).not.toContain('은하수');
+  expect(phone.url()).not.toContain('%');
 });
 
 test('INTRO-07: the first visit belongs to the account on the server, never to the device', async ({ browser }) => {

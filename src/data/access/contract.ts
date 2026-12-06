@@ -129,7 +129,18 @@ export interface DraftSyncGateway {
   deleteAll(request: AccountEpochs): Promise<AccountEpochs>;
   /** Closes the account and deletes all of its data and its sign-in. The reason is optional and kept without the user. */
   withdraw(request: AccountEpochs & WithdrawReason): Promise<void>;
+  /** One step of an archive search (POST /archive/search). Entries come as stored, to be checked with
+   * fromFirestoreDocument. Fewer than `limit` items with a cursor: the server stopped early, ask again from there. */
+  searchArchive(request: ArchiveSearchRequest & AccountEpochs): Promise<{ items: (Omit<ArchiveSearchItem, 'entry'> & { entry: { id: string } & Record<string, unknown> })[]; nextCursor: string | null }>;
 }
+/** The query travels only in a request body, never in a URL, log or storage. Empty only with withReflection. */
+export type ArchiveSearchRequest = { query: string; withReflection: boolean; scopeMonth?: string; cursor: string | null; limit: number };
+/** Where a result matched. A reflection match carries a few words of that reflection. */
+export type ArchiveMatch = { field: 'title' | 'body' } | { field: 'reflection'; snippet: string };
+/** match null: no query (only the reflection filter). */
+export type ArchiveSearchItem = { entry: EntryRecord; reflectionCount: number; match: ArchiveMatch | null };
+/** nextCursor null: every diary has been checked. */
+export type ArchiveSearchPage = { items: ArchiveSearchItem[]; nextCursor: string | null };
 /** required: the version every account must confirm before saving (null: none). confirmed: what this account confirmed. */
 export type NoticeState = { required: string | null; confirmed: string | null };
 export const WITHDRAW_REASONS = ['rarely_used', 'hard_to_keep', 'inconvenient', 'missing_features', 'privacy', 'other', 'no_answer'] as const;
@@ -156,6 +167,8 @@ const DRAFT_ERRORS = [
   'notice_required', 'notice_changed',
   /** No clear answer. The write may or may not have reached the server, so never show it as saved. */
   'unavailable',
+  /** Search: too much searched in the last minute (try again later), or a cursor from an older search (search again). */
+  'search_limit', 'search_expired',
 ] as const;
 export type DraftErrorCode = (typeof DRAFT_ERRORS)[number];
 export const isDraftErrorCode = (value: unknown): value is DraftErrorCode => (DRAFT_ERRORS as readonly unknown[]).includes(value);

@@ -1,8 +1,11 @@
-import type { DiaryEntry } from './types';
+import type { DiaryEntry, DiaryReflection } from './types';
+import type { ArchiveMatch } from './access/contract';
 export const ARCHIVE_PAGE_SIZE:number;
+export const MAX_QUERY:number;
 export function normalizeSearch(value:unknown):string;
 export function searchKey(value:unknown):string;
 export function selectArchive(entries:readonly DiaryEntry[], options?:{day?:string;scopeMonth?:string;year?:string;month?:string;query?:string;withReflection?:boolean;counts?:ReadonlyMap<string,number>}):DiaryEntry[];
 export function groupArchive(entries:readonly DiaryEntry[]):{month:string;entries:DiaryEntry[]}[];
 export function archivePeriods(entries:readonly DiaryEntry[]):{months:string[];years:string[]};
 export function searchPreview(value:unknown,query:string,max?:number):string;
+export function searchEntries<T extends DiaryEntry>(entries:readonly T[], reflections:readonly DiaryReflection[], options?:{query?:string;withReflection?:boolean;scopeMonth?:string}):{entry:T;reflectionCount:number;match:ArchiveMatch|null}[];

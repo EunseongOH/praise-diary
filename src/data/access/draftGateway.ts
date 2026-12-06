@@ -73,5 +73,6 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
       return { ownerEpoch, contentEpoch };
     },
     confirmNotice: async body => { await send('POST', path('account', 'notice'), body); },
+    searchArchive: body => send('POST', path('archive', 'search'), body),
   };
 }
