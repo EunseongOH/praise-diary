@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DRAW_DURATION, applyJarFrame, jarMarkup, stackCount } from '../graphics/rediscover-motion.mjs';
-import { CORKS, RIMS, improvedJarMarkup } from '../dev/glassLab/neck';
+import { CORKS, RIMS, improvedJarMarkup, seg } from '../dev/glassLab/neck';
 
 /**
  * WebGL is deliberately opt-in until real iOS/Android Toss WebView verification.
@@ -40,6 +40,8 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
       start ??= now;
       const elapsed = Math.min(DRAW_DURATION, now - start);
       applyJarFrame(root.current, overlay.current, count, pick, elapsed);
+      if (improved) root.current.querySelectorAll<SVGElement>('.contact-shadow')
+        .forEach(shadow => { shadow.style.opacity = String(1 - seg(elapsed, 50, 220)); });
       if (elapsed >= DRAW_DURATION) finish();
       else raf = requestAnimationFrame(tick);
     };
