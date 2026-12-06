@@ -29,7 +29,7 @@ import { COPY, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
 import { SNOWFLAKE_ARTWORK, SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { findPrompt, pickPrompts, type Prompt, type PromptDay } from '../data/prompts';
-import { initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
+import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
@@ -247,7 +247,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const aitReview = import.meta.env.VITE_AIT_REVIEW_BUILD === '1';
   const [drafts] = useState(() => createDrafts(backend
     ? { storage: { ...createDeviceStorage(nativeNav), scope: backend.scope, migrateV1: false }, sync: backend }
-    : { storage: createDeviceStorage(nativeNav) }));
+    : { storage: createDeviceStorage(nativeNav, FULL_FLOW_DEMO ? 'full-flow-preview' : 'browser-preview') }));
   const draftWriter = useRef<DraftSession | null>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);

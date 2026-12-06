@@ -4,7 +4,7 @@ import { reviewEntries } from '../graphics/snowflake/reviewScenario';
 
 /** Explicit local-only scenario, never enabled by release builds or used with a backend.
  * It has its own session storage key so the user's existing diary remains intact. */
-const FULL_FLOW_DEMO = import.meta.env.VITE_FULL_FLOW_DEMO === '1'
+export const FULL_FLOW_DEMO = import.meta.env.VITE_FULL_FLOW_DEMO === '1'
   && import.meta.env.VITE_BACKEND !== 'firebase'
   && new URLSearchParams(window.location.search).get('fullFlowDemo') === '1';
 const STORAGE_KEY = FULL_FLOW_DEMO ? 'praise-diary:full-flow-fixture:v1' : 'praise-diary:prototype:v1';
