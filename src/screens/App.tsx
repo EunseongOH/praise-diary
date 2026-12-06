@@ -701,9 +701,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (backend) {
       drawingRef.current = true;
       try {
-        const pick = chooseDifferentEntry<{ id: string }>(loads.all === 'done' ? state.entries : await readIndex(), drawnId);
-        entry = pick && (state.entries.find(e => e.id === pick.id) ?? await backend.getEntry(pick.id) ?? undefined);
-        if (pick && !entry) indexCache.current = null; // deleted on another device: the next draw reads the index again
+        // A diary deleted on another device since the index was read: the index is read again and drawn from once more,
+        // so a draw never ends with nothing on screen.
+        for (let attempt = 0; attempt < 2 && !entry; attempt++) {
+          if (attempt) indexCache.current = null;
+          const pick = chooseDifferentEntry<{ id: string }>(loads.all === 'done' ? state.entries : await readIndex(), drawnId);
+          if (!pick) break;
+          entry = state.entries.find(e => e.id === pick.id) ?? await backend.getEntry(pick.id) ?? undefined;
+          if (!entry && attempt) { indexCache.current = null; setToast(COPY.loading.failed); }
+        }
       } catch { setToast(COPY.loading.failed); return; } finally { drawingRef.current = false; }
       const found = entry;
       if (found) setState(current => current.entries.some(e => e.id === found.id) ? current : { ...current, entries: [...current.entries, found] });
