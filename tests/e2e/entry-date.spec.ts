@@ -354,7 +354,8 @@ test('FREEZE: a month closes with the diary day (03:00), and the note follows it
     await save(page).click();
     await expect(page.getByText(closed ? '마감된 작품에는 반영되지 않아요.' : '작은 눈꽃이 피어나기 시작했어요.', { exact: true })).toBeVisible();
     await expect(page.getByText(closed ? '작은 눈꽃이 피어나기 시작했어요.' : '마감된 작품에는 반영되지 않아요.', { exact: true })).toHaveCount(0);
-    await expect(page.locator('.home-artwork-count')).toHaveText(closed ? '0일의 칭찬' : '1일의 칭찬');
+    // The valid first entry remains in the artwork when a second, closed entry is saved.
+    await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
   }
   expect((await saved(page) as Array<{ artworkExcluded?: true }>).map(e => e.artworkExcluded)).toEqual([undefined, true]);
 });
@@ -564,7 +565,7 @@ test('CLOSE-A: in the demo too, moving the day boundary later never reopens a mo
   await expect(writerDate(page)).toHaveText('12월 31일'); // the diary day is December 31 again
   await body(page).fill('설정을 바꾼 뒤에 쓴 글');
   await save(page).click();
-  await expect(page.getByRole('heading', { name: '12월 31일의 칭찬으로 기록했어요.' })).toBeVisible();
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('12월 31일의 칭찬으로 기록했어요.');
   await expect(page.getByText('마감된 작품에는 반영되지 않아요.', { exact: true })).toBeVisible();
   expect(await saved(page)).toMatchObject([{ entryDate: '2026-12-31', artworkExcluded: true }]);
 });
