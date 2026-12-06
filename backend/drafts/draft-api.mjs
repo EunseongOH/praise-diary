@@ -209,6 +209,43 @@ export function makeRateLimit(perMinute, now = Date.now) {
   };
 }
 
+/** Search-only read reservations. The receipt captures its *original* one-minute window:
+ * a slow request finishing after rollover must never refund a newer window.
+ * General API rate limits remain on makeRateLimit, unchanged.
+ *
+ * This is an instance-local reservation budget, not a global billing cap: reads for the
+ * account/auth check and other non-search operations are outside the search scan counter.
+ */
+export function makeSearchReadBudget(perMinute, now = Date.now) {
+  const windows = new Map();
+  return (key, reserved) => {
+    const at = now();
+    let window = windows.get(key);
+    if (!window || at - window.start >= 60_000) {
+      if (windows.size > 10_000) windows.clear();
+      window = { start: at, count: 0 };
+      windows.set(key, window);
+    }
+    if (window.count + reserved > perMinute) {
+      return { waitMs: Math.max(1, window.start + 60_000 - at), release: () => {} };
+    }
+    window.count += reserved;
+    let released = false;
+    return {
+      waitMs: 0,
+      release(actualReads) {
+        if (released) return;
+        released = true;
+        // A previous minute's receipt cannot change the newest minute's reservation.
+        // The time check matters even when no new request has refreshed the map yet.
+        if (windows.get(key) !== window || now() - window.start >= 60_000) return;
+        const spent = Math.max(0, Math.min(reserved, actualReads));
+        window.count = Math.max(0, window.count - (reserved - spent));
+      },
+    };
+  };
+}
+
 /** Removes everything under users/{uid}. Safe to repeat. */
 const eraseUserData = (db, uid) => db.recursiveDelete(db.collection('users').doc(uid));
 const deleteSignIn = (deleteAuthUser, uid) => deleteAuthUser(uid).catch(error => { if (error?.code !== 'auth/user-not-found') throw error; });
@@ -653,13 +690,13 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
     if (Array.from(query).length > MAX_QUERY || (!query && !request.withReflection)) throw invalid();
     if (searching >= searchParallel) throw new ApiError(429, 'search_limit', { retryAfterMs: 1_000 });
     // The most this call can read is taken first, so calls at the same time can never spend more than the budget.
-    const wait = searchLimit(ref.uid, searchCallReads);
-    if (wait > 0) throw new ApiError(429, 'search_limit', { retryAfterMs: wait });
+    const reservation = searchBudget(ref.uid, searchCallReads);
+    if (reservation.waitMs > 0) throw new ApiError(429, 'search_limit', { retryAfterMs: reservation.waitMs });
     const stats = { entryReads: 0, noteReads: 0, queries: 0 };
     searching++;
     try { return await scanArchive(ref, request, query, started, stats); } finally {
       searching--;
-      searchLimit(ref.uid, stats.entryReads + stats.noteReads - searchCallReads); // what was not read goes back
+      reservation.release(stats.entryReads + stats.noteReads);
     }
   }
   async function scanArchive(ref, request, query, started, stats) {
@@ -788,7 +825,7 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
     if (bytes.byteLength > MAX_BODY_BYTES) throw new ApiError(413, 'invalid');
     try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { throw invalid(); }
   }
-  const rateLimit = makeRateLimit(requestsPerMinute, now), searchLimit = makeRateLimit(searchReadsPerMinute, now);
+  const rateLimit = makeRateLimit(requestsPerMinute, now), searchBudget = makeSearchReadBudget(searchReadsPerMinute, now);
   async function route(request) {
     const url = new URL(request.url), ref = await owner(request);
     const waitMs = rateLimit(ref.uid);
