@@ -79,7 +79,7 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
       </section>)}
       {composer&&!composer.id&&editor}
     </article>
-    {!composer&&<div ref={add} className="diary-add-action"><TextAction icon="plus" onClick={()=>start()}>오늘의 마음 덧붙이기</TextAction></div>}
+    {!composer&&<div ref={add} className="diary-add-action"><TextAction icon="plus" disabled={reflectionsStatus!=='done'} onClick={()=>start()}>오늘의 마음 덧붙이기</TextAction></div>}
     {!composer&&mode==='direct'&&onEditEntry&&onDeleteEntry&&<ActionGroup><TextAction onClick={onEditEntry}>일기 수정하기</TextAction><TextAction onClick={onDeleteEntry}>일기 삭제하기</TextAction></ActionGroup>}
     {discard&&<Dialog title="작성 중인 마음을 남기지 않고 나갈까요?" confirmLabel="남기지 않기" danger onCancel={()=>setDiscard(null)} onConfirm={()=>{const next=discard;setDiscard(null);if(next==='close')onClose();else finish()}}/>}
     {deleteId&&<Dialog title="덧붙인 마음을 삭제할까요?" description="원래의 일기는 그대로 남아요." confirmLabel="삭제하기" danger onCancel={()=>setDeleteId(null)} onConfirm={()=>{void Promise.resolve(onDelete(deleteId)).then(ok=>{if(ok)setDeleteId(null)})}}/>}
