@@ -565,7 +565,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (backend && !loaded(`month:${month}`)) {
       setSaving(true);
       const fetched = await fetchKey(`month:${month}`);
-      monthReady = fetched !== null;
+      monthReady = fetched != null;
       others = fetched ?? others;
       setSaving(false);
     }
