@@ -275,6 +275,16 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const boundarySavingRef = useRef(false);
   const [boundaryError, setBoundaryError] = useState(false);
 
+  // Announce the new screen after a save; a removed submit button must not leave
+  // screen-reader and keyboard users without a meaningful focus target.
+  useEffect(() => {
+    if (page.screen !== 'home' || !homeFeedback) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.home-artwork-title')?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [page.screen, homeFeedback?.eventId]);
+
   // The save is already committed. Only its decorative growth message expires;
   // a closed month's "not in artwork" fact stays until the user leaves the home.
   useEffect(() => {
