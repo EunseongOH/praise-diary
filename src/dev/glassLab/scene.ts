@@ -1,0 +1,262 @@
+// Glass-jar lab (dev only): three.js study of the V10 jar. Not imported by the app.
+// World units = V10 SVG px: world (x, y) = (svgX - 160, 165 - svgY); the camera frames the same 320×330 box.
+import * as THREE from 'three';
+import { notePositions, pileOrder, settlePose, paperCurve } from '../../graphics/rediscover-motion.mjs';
+import { CORKS, RIMS, ZOOM, neckGeometry, corkColor, rand, seg, mix, type Cork, type Rim } from './neck';
+
+export type Glass = { transmission: number; ior: number; roughness: number; thickness: number; tint: number; highlight: number; light: number; angle: number; dispersion: number };
+export const GLASSES: Record<string, { label: string; note: string; p: Glass }> = {
+  clear: { label: 'G1 Clear Glass', note: '투명, 또렷한 가장자리', p: { transmission: 1, ior: 1.5, roughness: 0.03, thickness: 2.5, tint: 0.05, highlight: 0.45, light: 1, angle: 0, dispersion: 0 } },
+  soft: { label: 'G2 Soft Glass', note: '라벤더 기운, 부드러운 확산', p: { transmission: 0.94, ior: 1.42, roughness: 0.3, thickness: 3, tint: 0.45, highlight: 0.3, light: 0.85, angle: 0, dispersion: 0 } },
+  refraction: { label: 'G3 Refraction Glass', note: '두꺼운 벽, 강한 굴절', p: { transmission: 1, ior: 1.6, roughness: 0.06, thickness: 6, tint: 0.25, highlight: 0.6, light: 1.2, angle: -15, dispersion: 0.4 } },
+};
+export type Options = { glass: Glass; cork: Cork; rim: Rim; count: number; pick: number; zoom: boolean; dpr: number; transmissionScale: number };
+export const defaultOptions = (): Options => ({ glass: { ...GLASSES.clear!.p }, cork: { ...CORKS.compressed!.p }, rim: { ...RIMS.rolled!.p }, count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
+
+const W = (x: number, y: number) => new THREE.Vector2(x - 160, 165 - y);
+const NOTE_BASE = 1.15 * 0.83; // V10 NOTE_SCALE × 0.83
+const PAPER = ['#c9bad5', '#d0c2b8', '#c1b2cc', '#c6b5d1'];
+const BACKDROP = new THREE.Color('#1E1C27');
+
+/** V10 applyJarFrame timeline as numbers (the lab's e2e test checks it against the real SVG transforms). */
+export function v10Pose(n: number, pick: number, t: number) {
+  const [x, y, rot] = notePositions(n)[pick] as [number, number, number];
+  const c = seg(t, 50, 530), shift = seg(t, 240, 640), rise = seg(t, 640, 1130), center = seg(t, 1120, 1430), unroll = seg(t, 1430, 2070), lift = 2.5 * Math.sin(Math.PI * seg(t, 80, 260));
+  let px = mix(x, 160, shift), py = mix(y - lift, 178, shift), angle = mix(rot, -90, shift), scale = NOTE_BASE;
+  if (t >= 640) { px = 160; py = mix(178, 42, rise); angle = -90; }
+  if (t >= 1120) { px = 160; py = mix(42, 106, center); angle = mix(-90, 0, center); scale = mix(NOTE_BASE, 1.85, center); }
+  scale = mix(scale, 2.6, seg(t, 1500, 2070));
+  return { px, py: py - 24 * unroll, angle, scale, shift, progress: unroll, dark: seg(t, 1770, 2070), projection: seg(t, 1670, 2070),
+    lidX: mix(0, -91, seg(t, 300, 620)), lidY: -33 * c, lidRot: -22 * seg(t, 300, 620), fade: seg(t, 1120, 1530), noteOpacity: 1 - seg(t, 2070, 2480) };
+}
+
+function sampleBody() {
+  // Right half of the V10 "round" body below the neck, top → bottom centre (SVG px).
+  const cubic = (p: number[][], s: number) => { const u = 1 - s; return [0, 1].map(k => u * u * u * p[0]![k]! + 3 * u * u * s * p[1]![k]! + 3 * u * s * s * p[2]![k]! + s * s * s * p[3]![k]!); };
+  const segs = [[[194, 119], [194, 132], [209, 139], [224, 152]], [[224, 152], [250, 174], [256, 207], [252, 246]], [[252, 246], [249, 279], [229, 300], [201, 305]], [[201, 305], [187.3, 307.3], [173.7, 308.5], [160, 308.5]]];
+  const out: number[][] = [];
+  segs.forEach((p, i) => { for (let k = i ? 1 : 0; k <= 16; k++) out.push(cubic(p, k / 16)); });
+  return out.map(([x, y]) => [x! - 160, y!]);
+}
+const BODY = sampleBody();
+
+/** Closed glass profile (outer up, over the lip, inner down) for LatheGeometry. */
+function glassProfile(rim: Rim, thickness: number) {
+  const inner = 34 - rim.wall, outer = 34 + rim.bead, top = 90, h = rim.height, cr = (inner + outer) / 2, cy = top + h / 2, ar = (outer - inner) / 2, ay = h / 2;
+  const n = mix(10, 2, rim.round), sp = (v: number) => Math.sign(v) * Math.abs(v) ** (2 / n);
+  const outerUp = [...BODY].reverse().map(([r, y]) => W(160 + Math.max(r!, 0.01), y!));
+  const lip: THREE.Vector2[] = [W(194, top + h + 0.5)];
+  for (let a = -60; a <= 180; a += 8) { const p = (a * Math.PI) / 180; lip.push(W(160 + cr + ar * sp(Math.cos(p)), cy - ay * sp(Math.sin(p)))); }
+  const innerDown: THREE.Vector2[] = [];
+  BODY.forEach(([r, y], i) => {
+    const [r2, y2] = BODY[Math.min(i + 1, BODY.length - 1)]!, [r1, y1] = BODY[Math.max(i - 1, 0)]!;
+    let nx = -(y2! - y1!), ny = r2! - r1!; const len = Math.hypot(nx, ny) || 1; nx /= len; ny /= len;
+    const tk = y! < 125 ? rim.wall : y! > 300 ? thickness * 2.2 : mix(rim.wall, thickness, Math.min(1, (y! - 125) / 30));
+    innerDown.push(W(160 + Math.max(r! + nx * tk, 0.01), y! + ny * tk));
+  });
+  innerDown[0] = W(160 + inner, 119);
+  return [...outerUp, ...lip, W(160 + inner, cy + 1), ...innerDown];
+}
+
+/** Cork profiles: side (bottom of the inserted part up to the top edge) and the top cap. */
+function corkProfiles(c: Cork, rim: Rim) {
+  const g = neckGeometry(c, rim), side: THREE.Vector2[] = [], M = 40, start = -c.insert / c.height;
+  side.push(W(160.01, g.top + c.insert), W(160 + g.contact * 0.9, g.top + c.insert));
+  for (let i = 0; i <= M; i++) { const u = mix(start, 1, i / M); side.push(W(160 + (u < 0 ? g.contact : (g.radius(u, 0) + g.radius(u, 1)) / 2), g.top - u * c.height)); }
+  const tr = side.at(-1)!.x, top = side.at(-1)!.y, dome = c.dome * tr * 0.34, cap: THREE.Vector2[] = [];
+  for (let i = 0; i <= 12; i++) { const s = i / 12; cap.push(new THREE.Vector2(Math.max(tr * (1 - s), 0.01), top + dome * (1 - (1 - s) ** 2))); }
+  return { side, cap, rimV: (2 + Math.round((-start / (1 - start)) * M)) / (side.length - 1) };
+}
+
+function corkTexture(c: Cork, rim: Rim, face: 'side' | 'top', rimV: number) {
+  // Canvas aspect ≈ circumference : height of the lathe, so pores stay round instead of stretching into wood grain.
+  const H = face === 'top' ? 96 : 128, cv = document.createElement('canvas'); cv.width = 512; cv.height = H;
+  const x = cv.getContext('2d')!, light = face === 'top' ? c.contrast * 0.07 : -c.contrast * 0.05, tone = (h: string) => corkColor(h, c.tone, light);
+  const grad = x.createLinearGradient(0, 0, 0, H); grad.addColorStop(0, tone('#b8a08a')); grad.addColorStop(1, tone('#a88f79'));
+  x.fillStyle = grad; x.fillRect(0, 0, 512, H);
+  const size = 0.6 + c.rough * 1.1, count = Math.round((face === 'top' ? 160 : 420) * c.pores);
+  for (let i = 0; i < count; i++) {
+    x.globalAlpha = i % 7 ? 0.25 + rand(i, 6) * 0.35 : 0.3; x.fillStyle = i % 7 ? tone('#6c5145') : tone('#e2cfb4');
+    x.beginPath(); x.ellipse(rand(i, 1) * 512, rand(i, 2) * H, (1 + rand(i, 3) ** 2 * 5) * size, (0.5 + rand(i, 4)) * size, face === 'top' ? rand(i, 5) * 3 : (rand(i, 5) - 0.5) * 0.5, 0, Math.PI * 2); x.fill();
+  }
+  if (face === 'side' && rim.contact > 0) { // Contact shadow just above the rim (canvas y grows downward = lower v).
+    const row = (1 - rimV) * H, band = x.createLinearGradient(0, row, 0, row - 12);
+    band.addColorStop(0, `rgba(42,31,26,${rim.contact * 0.7})`); band.addColorStop(1, 'rgba(42,31,26,0)');
+    x.globalAlpha = 1; x.fillStyle = band; x.fillRect(0, row - 12, 512, 12);
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.anisotropy = 4;
+  return tex;
+}
+
+function noteGeometry() {
+  const steps = 96, g = new THREE.BufferGeometry(), idx: number[] = [];
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((steps + 1) * 2 * 3), 3));
+  for (let k = 0; k < steps; k++) { const a = k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  g.setIndex(idx); return g;
+}
+/** The V10 PaperSurface ribbon (constant length, curl and turn) as a real 3-D strip. */
+function shapeNote(g: THREE.BufferGeometry, progress: number) {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute, turn = -2.65 * (1 - seg(progress, 0, 0.42)), cs = Math.cos(turn), sn = Math.sin(turn);
+  paperCurve(progress).forEach((p: { y: number; z: number }, k: number) => {
+    const dy = p.y - 3, dz = p.z - 8, y = dy * cs - dz * sn + 3, z = dy * sn + dz * cs + 8;
+    pos.setXYZ(k * 2, -32, -y + 3, z); pos.setXYZ(k * 2 + 1, 32, -y + 3, z);
+  });
+  pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+}
+
+const EDGE_VERT = `varying vec3 vN; varying vec3 vV;
+void main(){ vec4 mv = modelViewMatrix * vec4(position,1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
+const EDGE_FRAG = `uniform vec3 uColor; uniform float uStrength; uniform float uPower; uniform float uOpacity; varying vec3 vN; varying vec3 vV;
+void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vV))), uPower); gl_FragColor = vec4(uColor, f * uStrength * uOpacity); }`;
+
+function environment(renderer: THREE.WebGLRenderer) {
+  const env = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(renderer), owned: { dispose(): void }[] = [];
+  const add = (geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, at: [number, number, number], side: THREE.Side = THREE.FrontSide) => {
+    const m = new THREE.MeshBasicMaterial({ color, side }), mesh = new THREE.Mesh(geo, m); mesh.position.set(...at); mesh.lookAt(0, 0, 0); env.add(mesh); owned.push(geo, m);
+  };
+  add(new THREE.SphereGeometry(50, 32, 16), 0x2a2536, [0, 0, 0], THREE.BackSide);
+  add(new THREE.PlaneGeometry(10, 38), new THREE.Color(0xffffff).multiplyScalar(3), [-28, 8, 22]);  // tall window, upper left
+  add(new THREE.PlaneGeometry(6, 30), new THREE.Color(0xd3c2ef).multiplyScalar(1.2), [30, 0, 14]);  // dim lavender rim light
+  add(new THREE.PlaneGeometry(30, 30), new THREE.Color(0xe9e4f2).multiplyScalar(0.7), [0, 40, 0]);   // soft top
+  const texture = pmrem.fromScene(env, 0.02).texture;
+  owned.forEach(o => o.dispose()); pmrem.dispose();
+  return texture;
+}
+
+let live = 0;
+export const liveScenes = () => live;
+
+export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
+  live++;
+  const t0 = performance.now();
+  let o = initial, disposed = false, time = 0;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'default' });
+  renderer.setClearColor('#1E1C27'); // the transmission pass clears with this, not scene.background
+  renderer.toneMapping = THREE.NoToneMapping; // Neutral/ACES darken the glass-filtered backdrop but not the cleared background renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const scene = new THREE.Scene(); scene.background = BACKDROP;
+  scene.environment = environment(renderer);
+  const camera = new THREE.PerspectiveCamera(1, 320 / 330, 10, 5000);
+  const hemi = new THREE.HemisphereLight(0xf3ece6, 0x2a2433, 1), key = new THREE.DirectionalLight(0xfff0dc, 2); // warm key so cork stays cork-coloured
+  key.position.set(-200, 300, 300); scene.add(hemi, key);
+
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff });
+  const edgeMat = new THREE.ShaderMaterial({ vertexShader: EDGE_VERT, fragmentShader: EDGE_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color('#e6daef') }, uStrength: { value: 0.5 }, uPower: { value: 3 }, uOpacity: { value: 1 } } });
+  const glass = new THREE.Mesh(new THREE.BufferGeometry(), glassMat), edge = new THREE.Mesh(glass.geometry, edgeMat);
+  edge.renderOrder = 2; scene.add(glass, edge);
+
+  const shadowCv = document.createElement('canvas'); shadowCv.width = shadowCv.height = 128;
+  { const x = shadowCv.getContext('2d')!, g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(12,10,17,.55)'); g.addColorStop(1, 'rgba(12,10,17,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }
+  const shadowMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCv), transparent: true, depthWrite: false });
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(92, 48), shadowMat); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 165 - 309.5; scene.add(shadow);
+
+  const lid = new THREE.Group(), corkSide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), corkTop = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+  lid.add(corkSide, corkTop); scene.add(lid);
+  let notes: { root: THREE.Group; yaw: THREE.Group; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; i: number; z: number; yawAt: number }[] = [];
+
+  function buildGlass() {
+    glass.geometry.dispose();
+    glass.geometry = edge.geometry = new THREE.LatheGeometry(glassProfile(o.rim, o.glass.thickness), 96);
+    const p = o.glass;
+    glassMat.setValues({ transmission: p.transmission, ior: p.ior, roughness: p.roughness, thickness: p.thickness * 3, dispersion: p.dispersion,
+      color: new THREE.Color('#ffffff').lerp(new THREE.Color('#e9e0f5'), p.tint), attenuationColor: new THREE.Color('#c3b5d5'), attenuationDistance: p.tint > 0.01 ? mix(600, 50, p.tint) : Infinity,
+      specularIntensity: 0.6 + p.highlight * 0.6, clearcoat: p.highlight * 0.6, clearcoatRoughness: 0.08 });
+    edgeMat.uniforms.uStrength!.value = p.highlight * 0.8; edgeMat.uniforms.uPower!.value = mix(4.5, 2.2, o.rim.highlight);
+    scene.environmentIntensity = p.light; scene.environmentRotation.y = (p.angle * Math.PI) / 180;
+    hemi.intensity = 0.9 * p.light; key.intensity = 1.8 * p.light; key.position.set(-300 * Math.cos((p.angle * Math.PI) / 180) , 300, 300);
+  }
+  function buildCork() {
+    const { side, cap, rimV } = corkProfiles(o.cork, o.rim), pivot = W(160, 91);
+    const irregular = (geo: THREE.BufferGeometry) => { // hand-cut asymmetry around the axis
+      const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) { const a = Math.atan2(pos.getZ(i), pos.getX(i)), k = 1 + o.cork.irregular * 0.03 * (Math.sin(3 * a + 1) + 0.6 * Math.sin(5 * a + 2) + 0.4 * Math.sin(pos.getY(i) * 0.3)); pos.setX(i, pos.getX(i) * k); pos.setZ(i, pos.getZ(i) * k); }
+      geo.translate(-pivot.x, -pivot.y, 0); geo.computeVertexNormals(); return geo;
+    };
+    for (const [mesh, profile, face] of [[corkSide, side, 'side'], [corkTop, cap, 'top']] as const) {
+      mesh.geometry.dispose(); mesh.material.map?.dispose();
+      mesh.geometry = irregular(new THREE.LatheGeometry(profile, 72));
+      const map = corkTexture(o.cork, o.rim, face, rimV);
+      mesh.material.setValues({ map, bumpMap: map, bumpScale: 0.6 + o.cork.rough * 2, roughness: 0.78 + o.cork.rough * 0.2, metalness: 0 });
+      mesh.material.needsUpdate = true;
+    }
+    lid.position.set(pivot.x, pivot.y, 0);
+  }
+  function buildNotes() {
+    notes.forEach(n => { scene.remove(n.root); n.mesh.geometry.dispose(); n.mesh.material.dispose(); });
+    const order = pileOrder(o.count) as number[];
+    notes = (notePositions(o.count) as number[][]).map((_, i) => {
+      const mesh = new THREE.Mesh(noteGeometry(), new THREE.MeshStandardMaterial({ color: PAPER[i % 4], roughness: 0.85, side: THREE.DoubleSide }));
+      const yaw = new THREE.Group(), root = new THREE.Group(); yaw.add(mesh); root.add(yaw); scene.add(root); shapeNote(mesh.geometry, 0);
+      return { root, yaw, mesh, i, z: (order.indexOf(i) - (o.count - 1) / 2) * 9, yawAt: (i % 2 ? 1 : -1) * 0.675 };
+    });
+  }
+  function frameCamera() {
+    const D = 1500, e = Math.asin(Math.min(0.5, Math.max(0.05, o.rim.persp)));
+    camera.fov = (2 * Math.atan(165 / D) * 180) / Math.PI; camera.position.set(0, D * Math.sin(e), D * Math.cos(e)); camera.lookAt(0, 0, 0);
+    if (o.zoom) camera.setViewOffset(320, 330, ZOOM.x, ZOOM.y, ZOOM.w, ZOOM.h); else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+  }
+  function pose(t: number) {
+    time = t;
+    const picked = o.pick >= 0 && o.pick < o.count, v = picked ? v10Pose(o.count, o.pick, t) : null;
+    const fade = v?.fade ?? 0;
+    lid.position.set(v?.lidX ?? 0, 165 - 91 - (v?.lidY ?? 0), 0); // SVG translate → world (y flipped)
+    lid.rotation.z = -((v?.lidRot ?? 0) * Math.PI) / 180;
+    for (const m of [corkSide.material, corkTop.material]) { m.transparent = fade > 0; m.opacity = 1 - fade; }
+    glassMat.transparent = fade > 0; glassMat.opacity = 1 - fade; edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
+    for (const n of notes) {
+      const isPicked = picked && n.i === o.pick;
+      if (isPicked && v) {
+        n.root.position.set(v.px - 160, 165 - v.py, mix(n.z, 0, v.shift)); n.root.rotation.z = -(v.angle * Math.PI) / 180; n.root.scale.setScalar(v.scale);
+        n.yaw.rotation.y = n.yawAt * (1 - v.shift); n.mesh.visible = true;
+        shapeNote(n.mesh.geometry, v.progress);
+        n.mesh.material.color.set(PAPER[n.i % 4]!).lerp(new THREE.Color('#302a3a'), v.dark);
+        n.mesh.material.transparent = v.noteOpacity < 1; n.mesh.material.opacity = v.noteOpacity;
+      } else {
+        const [x, y, r] = (picked ? settlePose(o.count, o.pick, n.i, t) : notePositions(o.count)[n.i]) as number[];
+        n.root.position.set(x! - 160, 165 - y!, n.z); n.root.rotation.z = -(r! * Math.PI) / 180; n.root.scale.setScalar(NOTE_BASE); n.yaw.rotation.y = n.yawAt;
+        // Stay opaque (transparent meshes drop out of the transmission pass and would vanish behind the glass): fade to the backdrop.
+        n.mesh.material.color.set(PAPER[n.i % 4]!).lerp(BACKDROP, fade); n.mesh.visible = fade < 1;
+      }
+    }
+  }
+  const stats = { frames: [] as number[], renderMs: [] as number[] };
+  function render() {
+    if (disposed || renderer.getContext().isContextLost()) return;
+    const s = performance.now(); renderer.render(scene, camera); stats.renderMs.push(performance.now() - s);
+    if (stats.renderMs.length > 600) stats.renderMs.shift();
+  }
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, o.dpr)); renderer.setSize(w, h, false);
+    renderer.transmissionResolutionScale = o.transmissionScale;
+  }
+  function update(next: Options) {
+    const prev = o; o = next;
+    if (prev.glass !== o.glass || prev.rim.wall !== o.rim.wall || prev.rim.bead !== o.rim.bead || prev.rim.height !== o.rim.height || prev.rim.round !== o.rim.round || prev.rim.highlight !== o.rim.highlight || !glass.geometry.attributes.position) buildGlass();
+    if (prev.cork !== o.cork || prev.rim !== o.rim || !corkSide.geometry.attributes.position) buildCork();
+    if (prev.count !== o.count || !notes.length) buildNotes();
+    frameCamera(); resize(); pose(time); render();
+  }
+  o = { ...initial, glass: { ...initial.glass } }; // force a full first build
+  update(initial);
+  const createMs = performance.now() - t0; // context + PMREM + geometry + first render (shader compile)
+  return {
+    createMs,
+    update, resize,
+    frame(t: number) { pose(t); render(); },
+    stats,
+    info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
+      programs: renderer.info.programs?.length ?? 0, drawingBuffer: [renderer.domElement.width, renderer.domElement.height],
+      gpu: (() => { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'unknown'; })() }),
+    dispose() {
+      if (disposed) return; disposed = true; live--;
+      scene.traverse(obj => {
+        const m = obj as THREE.Mesh; m.geometry?.dispose();
+        for (const mat of ([] as THREE.Material[]).concat(m.material ?? [])) { for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose(); mat.dispose(); }
+      });
+      scene.environment?.dispose(); renderer.dispose(); renderer.forceContextLoss();
+    },
+  };
+}
+export type JarScene = ReturnType<typeof createJarScene>;
