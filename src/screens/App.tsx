@@ -873,7 +873,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
         onAllEntries={() => navigate({screen:'list'})}
         onArt={() => navigate({screen:'graphic',month:viewMonth})}
-        onIdea={() => navigate({screen:'idea',month:viewMonth})}/>}
+        onIdea={backend ? undefined : () => navigate({screen:'idea',month:viewMonth})}/>}
 
       {page.screen === 'write' && <WriterLayout saving={saving} saveError={writeSaveError} editing={Boolean(page.editId)} date={writerDate} today={today} window={entryWindow} dateOpen={dateOpen} onDateOpen={setDateOpen} onDate={value=>{setWriteSaveError(null);setWriterDate(value);setPromptDay(relativeDay(value,today));}}
         title={writerTitle} titleOpen={writerTitleOpen} onTitle={value=>{setWriteSaveError(null);setWriterTitle(value);}} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={value=>{setWriteSaveError(null);setWriterBody(value);}}
@@ -914,7 +914,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       </Stack>}
       {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
       {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
-      {page.screen === 'locked-month' && <LockedMonthDetail onIdea={()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
+      {page.screen === 'locked-month' && <LockedMonthDetail onIdea={backend ? undefined : ()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
 
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
