@@ -15,7 +15,7 @@ import { stackCount } from '../graphics/rediscover-motion.mjs';
 import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
 import { clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
-import { HomeShell, type HomeMode } from './HomeShell';
+import { HomeShell, type HomeMode, type HomeSaveFeedback } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
 import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
 import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot } from './ArchiveScreen';
@@ -222,6 +222,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [homeMonth, setHomeMonth] = useState<MonthId | null>(null);
   const [homeMode, setHomeMode] = useState<HomeMode>('art');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [homeFeedback, setHomeFeedback] = useState<HomeSaveFeedback | null>(null);
   const [sandboxSnowflakeOpen, setSandboxSnowflakeOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -273,6 +274,23 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [boundarySaving, setBoundarySaving] = useState(false);
   const boundarySavingRef = useRef(false);
   const [boundaryError, setBoundaryError] = useState(false);
+
+  // The save is already committed. Only its decorative growth message expires;
+  // a closed month's "not in artwork" fact stays until the user leaves the home.
+  useEffect(() => {
+    if (!homeFeedback || homeFeedback.closed || page.screen !== 'home' || artworkPhase !== 'settled') return;
+    const eventId = homeFeedback.eventId;
+    const fade = window.setTimeout(() => setHomeFeedback(current =>
+      current?.eventId === eventId ? { ...current, faded: true } : current), 3800);
+    const clear = window.setTimeout(() => {
+      setHomeFeedback(current => current?.eventId === eventId ? null : current);
+      if (homeFeedback.unlock) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
+    }, 4200);
+    return () => { window.clearTimeout(fade); window.clearTimeout(clear); };
+  }, [homeFeedback?.eventId, homeFeedback?.closed, homeFeedback?.unlock, artworkPhase, page.screen]);
+  useEffect(() => {
+    if (page.screen !== 'home') setHomeFeedback(null);
+  }, [page.screen]);
 
   useEffect(() => {
     if (page.screen !== 'saved' || artworkPhase !== 'preparing') { setShowArtworkWait(false); return; }
@@ -562,10 +580,26 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!receipt) void writer?.discard().catch(() => {});
     setDraftSaved(true);
     setSelectedDay(null);
-    setArtworkPhase(mode && SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'preparing' : 'settled');
+    const replay = mode && SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion
+      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setArtworkPhase(replay ? 'preparing' : 'settled');
     setStack([]);
-    setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text });
-    if (unlockTime && !state.letterDrawUnlockedAt) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
+    if (SNOWFLAKE_REVIEW) {
+      // The isolated 15-stage snowflake research harness keeps its established
+      // saved-screen timing assertions, separate from the new user-facing flow.
+      setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text });
+      if (unlockTime && !state.letterDrawUnlockedAt) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
+    } else {
+      setHomeMonth(month);
+      setHomeMode('art');
+      setHomeFeedback({
+        month, eventId: next.id, message: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text,
+        closed, unlock: Boolean(unlockTime && !state.letterDrawUnlockedAt),
+        ...(replay ? { playback: { kind: mode!, eventId: next.id } } : {}),
+      });
+      setPage({ screen: 'home' });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   };
   const deleteOne = async () => {
     const id = confirmDelete, entry = state.entries.find(e => e.id === id);
@@ -865,7 +899,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         selectedDay={homeDay} onSelectDay={setSelectedDay}
         theme={themeFor(viewMonth)} recordedDays={recordedDays} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
         status={homeStatus} onRetry={() => retry(homeKey)}
-        onMonth={month => { setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeMode(mode); setSelectedDay(null); }}
+        saveFeedback={homeFeedback?.month === viewMonth ? homeFeedback : null}
+        onSavePlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)}
+        onMonth={month => { setHomeFeedback(null); setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeFeedback(null); setHomeMode(mode); setSelectedDay(null); }}
         onWrite={() => { if (homeHintVisible) dismissHomeHint(); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
         firstVisitHint={entryEnabled && homeHintVisible && !entryScenario && total === 0 && homeMode === 'art'}
         onDismissFirstVisitHint={dismissHomeHint}
