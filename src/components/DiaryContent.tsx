@@ -46,7 +46,7 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
   const editor=composer&&<section className="reflection-section">
     <span className="diary-paper-text diary-paper-date">{formatDay(composer.date)}</span>
     <Stack gap="field-actions">
-      <Textarea ref={area} density="compact" aria-label="오늘의 마음" placeholder="다시 읽어보니 어떤 마음이 드나요?" value={composer.body} onChange={e=>setComposer(c=>c?{...c,body:e.target.value}:null)}/>
+      <Textarea ref={area} density="compact" aria-label="오늘의 마음" placeholder="다시 읽어보니 어떤 마음이 드나요?" disabled={savingReflection} value={composer.body} onChange={e=>setComposer(c=>c?{...c,body:e.target.value}:null)}/>
       {error&&<p role="alert" className="reflection-error">{error}</p>}
       {savingReflection && <p className="reflection-status" role="status">마음을 저장하고 있어요.</p>}
       <ActionGroup><TextAction onClick={cancel} disabled={savingReflection}>취소</TextAction><Button size="compact" disabled={!composer.body.trim()||savingReflection} onClick={save}>{savingReflection?'저장 중…':'남기기'}</Button></ActionGroup>
