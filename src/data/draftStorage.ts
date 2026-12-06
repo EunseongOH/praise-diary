@@ -4,15 +4,15 @@ import type { DraftStorage } from './draftRecovery.ts';
 /** Apps-in-Toss uses native Storage, kept apart by the app-local anonymous key. That key is NOT authentication and
  * must never authorize server data. The standalone browser uses localStorage with a review-only scope.
  */
-export function createDeviceStorage(native: boolean): DraftStorage {
+export function createDeviceStorage(native: boolean, previewScope = 'browser-preview'): DraftStorage {
   if (!native) return {
     raw: {
       async get(key) { return localStorage.getItem(key); },
       async set(key, value) { localStorage.setItem(key, value); },
       async remove(key) { localStorage.removeItem(key); },
     },
-    scope: async () => 'browser-preview',
-    migrateV1: true,
+    scope: async () => previewScope,
+    migrateV1: previewScope === 'browser-preview',
   };
 
   // Bind to one Toss identity. If the account changes in place, fail closed

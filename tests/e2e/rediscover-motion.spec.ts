@@ -14,13 +14,16 @@ test('V10 real-time extraction, lower-note support settling, closed return and r
  await expect(page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true})).toBeDisabled();
  await expect(jar.locator('.extraction-layer .picked')).toHaveCount(1,{timeout:3500});
  expect(await jar.locator('[data-note-index="2"]').getAttribute('style')).not.toBe(initial);
- await expect(page.locator('.rediscover-handoff')).toHaveAttribute('inert','');
+ await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('inert','');
+ await page.locator('.rediscover-reader-bridge .diary-paper').evaluate(el => {el.dataset.handoffIdentity = 'stable';});
+ await expect(page.locator('.rediscover-reader-bridge .diary-reader')).toHaveCount(1);
  await expect(page.locator('.diary-reader').filter({has:page.getByRole('button',{name:'닫기',exact:true})})).toBeVisible({timeout:6000});
- await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+ await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase','ready');
+ await expect(page.locator('.rediscover-reader-bridge .diary-paper')).toHaveAttribute('data-handoff-identity','stable');
  const first=await page.locator('.diary-original h2').innerText();await page.getByRole('button',{name:'닫기',exact:true}).click();
  await expect(jar).toHaveAttribute('data-phase','closed');await expect(jar.locator('.pile-interior .note-pos')).toHaveCount(5);
  await page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true}).click();await expect(page.getByRole('button',{name:'닫기',exact:true})).toBeVisible({timeout:6000});
- await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+ await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase','ready');
  await expect(page.locator('.diary-original h2')).not.toHaveText(first);
  expect(errors).toEqual([]);
 });
@@ -29,7 +32,7 @@ test('cancel animation by tab navigation and reduced motion',async({page})=>{
  await page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true}).click();await page.getByRole('button',{name:'홈',exact:true}).click();
  await expect(page.locator('.home-integrated')).toBeVisible();await page.waitForTimeout(2800);await expect(page.locator('.home-integrated')).toBeVisible();
  await page.getByRole('button',{name:'꺼내보기',exact:true}).click();await expect(page.locator('.rediscover-jar')).toHaveAttribute('data-phase','closed');
- await page.emulateMedia({reducedMotion:'reduce'});await page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true}).click();await expect(page.getByRole('button',{name:'닫기',exact:true})).toBeVisible();await expect(page.locator('.rediscover-handoff')).toHaveCount(0);
+ await page.emulateMedia({reducedMotion:'reduce'});await page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true}).click();await expect(page.getByRole('button',{name:'닫기',exact:true})).toBeVisible();await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase','ready');
 });
 for(const [size,count,unlocked] of [[0,0,false],[1,1,false],[3,3,false],[9,3,false],[10,5,true],[0,0,true]] as const)test('jar state '+size+' / '+unlocked,async({page})=>{
  await page.setViewportSize({width:320,height:640});await seed(page,{...fixture,entries:entries.slice(0,size),letterDrawUnlockedAt:unlocked?fixture.letterDrawUnlockedAt:null} as typeof fixture);

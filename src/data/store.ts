@@ -2,7 +2,26 @@ import type { DiaryEntry, DiaryReflection, MonthId, PrototypeState } from './typ
 import { currentPreviewTime, monthOf, todayAndYesterday } from '../lib/date';
 import { reviewEntries } from '../graphics/snowflake/reviewScenario';
 
-const STORAGE_KEY = 'praise-diary:prototype:v1';
+/** Explicit local-only scenario, never enabled by release builds or used with a backend.
+ * It has its own session storage key so the user's existing diary remains intact. */
+export const FULL_FLOW_DEMO = import.meta.env.VITE_FULL_FLOW_DEMO === '1'
+  && import.meta.env.VITE_BACKEND !== 'firebase'
+  && new URLSearchParams(window.location.search).get('fullFlowDemo') === '1';
+const STORAGE_KEY = FULL_FLOW_DEMO ? 'praise-diary:full-flow-fixture:v1' : 'praise-diary:prototype:v1';
+
+function fullFlowFixture(): DiaryEntry[] {
+  const today = todayAndYesterday(currentPreviewTime(), 0).today;
+  const day = Number(today.slice(-2));
+  const days = Math.min(day, 7);
+  return Array.from({ length: 10 }, (_, i) => {
+    const entryDate = today.slice(0, 8) + String(day - (i % days)).padStart(2, '0');
+    return { id: 'full-flow-fixture-' + i, entryDate,
+      createdAt: entryDate + 'T12:00:00+09:00',
+      title: '검수용 칭찬 ' + (i + 1),
+      body: ['오늘 내 마음을 살펴본 나를 칭찬해.', '바쁜 하루에도 잠깐 쉬어 줬어.',
+        '조금 망설였지만 한 걸음 나아갔어.', '주변 사람에게 다정한 말을 건넸어.'][i % 4]! };
+  });
+}
 
 const samples: Array<[string, string, string]> = [
   ['2026-12-12', '오늘은 내가 먼저 해냈어', '조금 망설였지만 스스로 일을 시작했다. 작게 시작한 것도 잘한 일이다.'],
@@ -75,7 +94,8 @@ export function loadState(): PrototypeState {
   } catch {
     // 시연 데이터 파손 시 조용히 복구. 실제 사용자 데이터 저장에는 사용할 수 없다.
   }
-  return reconcileRediscoveryUnlock(initialState());
+  return reconcileRediscoveryUnlock(FULL_FLOW_DEMO
+    ? { ...initialState(), entries: fullFlowFixture() } : initialState());
 }
 
 export function saveState(state: PrototypeState) {
