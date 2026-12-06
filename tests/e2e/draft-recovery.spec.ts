@@ -308,7 +308,8 @@ test('midnight during writing keeps the chosen date and question, and does not e
   expect(await page.locator('.writer-selected-prompt').innerText()).toBe(question);
   expect(await stored(page)).toEqual(before);
   await page.getByRole('button', { name: '칭찬 남기기', exact: true }).click();
-  await expect(page.getByText('2026년 12월 31일')).toBeVisible();
+  await expect(page.locator('.home-integrated')).toBeVisible();
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('12월 31일의 칭찬으로 기록했어요.');
   const saved = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).entries, DIARIES);
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ id: before.draftId, entryDate: '2026-12-31', body: '한 해의 마지막 칭찬' });

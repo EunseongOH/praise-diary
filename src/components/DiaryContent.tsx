@@ -8,14 +8,16 @@ type Props = {
   entry: DiaryEntry; reflections: DiaryReflection[]; mode: 'random' | 'direct'; date: string;
   onClose: () => void; onSave: (body: string, date: string, id?: string) => boolean | Promise<boolean>;
   onDelete: (id: string) => boolean | Promise<boolean>; onEditEntry?: () => void; onDeleteEntry?: () => void;
+  reflectionsStatus?: 'loading' | 'failed' | 'done'; onRetryReflections?: () => void;
 };
 
 /** One reader for all entry points. A reflection is never part of the original body. */
-export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelete,onEditEntry,onDeleteEntry}:Props) {
+export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelete,onEditEntry,onDeleteEntry,reflectionsStatus='done',onRetryReflections}:Props) {
   const [composer,setComposer]=useState<Composer|null>(null);
   const [discard,setDiscard]=useState<'cancel'|'close'|null>(null);
   const [deleteId,setDeleteId]=useState<string|null>(null);
   const [error,setError]=useState('');
+  const [savingReflection,setSavingReflection]=useState(false);
   const area=useRef<HTMLTextAreaElement>(null);
   const add=useRef<HTMLDivElement>(null);
   const dirty=Boolean(composer&&composer.body!==composer.initial);
@@ -30,13 +32,24 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
   const close=()=>{if(dirty)setDiscard('close');else onClose()};
   const cancel=()=>{if(dirty)setDiscard('cancel');else finish()};
   const start=(r?:DiaryReflection)=>{setError('');setComposer({id:r?.id,body:r?.body??'',initial:r?.body??'',date:r?.reflectionDate??date})};
-  const save=async()=>{if(!composer?.body.trim())return;if(await onSave(composer.body,composer.date,composer.id))finish();else setError('저장하지 못했어요. 내용을 그대로 두었으니 다시 시도해 주세요.')};
+  const save=async()=>{
+    if(!composer?.body.trim()||savingReflection)return;
+    setSavingReflection(true);
+    setError('');
+    try {
+      if(await onSave(composer.body,composer.date,composer.id))finish();
+      else setError('저장하지 못했어요. 내용을 그대로 두었으니 다시 시도해 주세요.');
+    } catch {
+      setError('저장하지 못했어요. 내용을 그대로 두었으니 다시 시도해 주세요.');
+    } finally { setSavingReflection(false); }
+  };
   const editor=composer&&<section className="reflection-section">
     <span className="diary-paper-text diary-paper-date">{formatDay(composer.date)}</span>
     <Stack gap="field-actions">
-      <Textarea ref={area} density="compact" aria-label="오늘의 마음" placeholder="다시 읽어보니 어떤 마음이 드나요?" value={composer.body} onChange={e=>setComposer(c=>c?{...c,body:e.target.value}:null)}/>
+      <Textarea ref={area} density="compact" aria-label="오늘의 마음" placeholder="다시 읽어보니 어떤 마음이 드나요?" disabled={savingReflection} value={composer.body} onChange={e=>setComposer(c=>c?{...c,body:e.target.value}:null)}/>
       {error&&<p role="alert" className="reflection-error">{error}</p>}
-      <ActionGroup><TextAction onClick={cancel}>취소</TextAction><Button size="compact" disabled={!composer.body.trim()} onClick={save}>남기기</Button></ActionGroup>
+      {savingReflection && <p className="reflection-status" role="status">마음을 저장하고 있어요.</p>}
+      <ActionGroup><TextAction onClick={cancel} disabled={savingReflection}>취소</TextAction><Button size="compact" disabled={!composer.body.trim()||savingReflection} onClick={save}>{savingReflection?'저장 중…':'남기기'}</Button></ActionGroup>
     </Stack>
   </section>;
   return <section className="diary-reader">
@@ -52,6 +65,11 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
         <p>{entry.body}</p>
         {entry.referencePrompt&&<aside className="diary-reference-prompt" aria-label="글을 쓸 때 참고한 질문"><span>글을 쓸 때 참고한 질문</span><span>{entry.referencePrompt}</span></aside>}
       </section>
+      {reflectionsStatus === 'loading' && <section className="reflection-section reflection-load-feedback" role="status">덧붙인 마음을 불러오고 있어요.</section>}
+      {reflectionsStatus === 'failed' && <section className="reflection-section reflection-load-feedback" role="alert">
+        <p>덧붙인 마음을 불러오지 못했어요.</p>
+        {onRetryReflections && <Button size="compact" variant="secondary" onClick={onRetryReflections}>다시 불러오기</Button>}
+      </section>}
       {reflections.map(r=>composer?.id===r.id?<div key={r.id}>{editor}</div>:<section className="reflection-section" key={r.id}>
         <div className="diary-paper-text">
           <ActionMenu label="덧붙인 마음 관리" leading={<time className="diary-paper-date" dateTime={r.reflectionDate}>{formatDay(r.reflectionDate)}에 덧붙인 마음</time>}
@@ -61,7 +79,7 @@ export function DiaryContent({entry,reflections,mode,date,onClose,onSave,onDelet
       </section>)}
       {composer&&!composer.id&&editor}
     </article>
-    {!composer&&<div ref={add} className="diary-add-action"><TextAction icon="plus" onClick={()=>start()}>오늘의 마음 덧붙이기</TextAction></div>}
+    {!composer&&<div ref={add} className="diary-add-action"><TextAction icon="plus" disabled={reflectionsStatus!=='done'} onClick={()=>start()}>오늘의 마음 덧붙이기</TextAction></div>}
     {!composer&&mode==='direct'&&onEditEntry&&onDeleteEntry&&<ActionGroup><TextAction onClick={onEditEntry}>일기 수정하기</TextAction><TextAction onClick={onDeleteEntry}>일기 삭제하기</TextAction></ActionGroup>}
     {discard&&<Dialog title="작성 중인 마음을 남기지 않고 나갈까요?" confirmLabel="남기지 않기" danger onCancel={()=>setDiscard(null)} onConfirm={()=>{const next=discard;setDiscard(null);if(next==='close')onClose();else finish()}}/>}
     {deleteId&&<Dialog title="덧붙인 마음을 삭제할까요?" description="원래의 일기는 그대로 남아요." confirmLabel="삭제하기" danger onCancel={()=>setDeleteId(null)} onConfirm={()=>{void Promise.resolve(onDelete(deleteId)).then(ok=>{if(ok)setDeleteId(null)})}}/>}

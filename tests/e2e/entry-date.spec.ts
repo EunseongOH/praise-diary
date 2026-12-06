@@ -201,17 +201,18 @@ test('DATEWIN-12/13, FREEZE-06/09: changing the date keeps the title, text and q
   await expect(chosen).toContainText('그날 ');
   await save(page).click();
   await expect(page.getByText('마감된 작품에는 반영되지 않아요.', { exact: true })).toBeVisible(); // February had closed
-  await expect(page.getByText('2027년 2월 3일')).toBeVisible();
-  await expect(page.getByRole('heading', { name: '2월 3일의 칭찬으로 기록했어요.' })).toBeVisible(); // the chosen date
-  await expect(page.locator('.artwork-slot')).toHaveCount(0); // no artwork is drawn or animated
+  await expect(page.getByRole('combobox', { name: '작품 월 선택' })).toHaveAttribute('data-value', '2027-02');
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('2월 3일의 칭찬으로 기록했어요.'); // the chosen date
+  await expect(page.locator('.home-artwork-count')).toHaveText('0일의 칭찬'); // closed artwork did not grow
   expect((await saved(page)).at(-1)).toMatchObject({ entryDate: '2027-02-03', artworkExcluded: true, title: '지켜야 할 제목', body: '지켜야 할 본문' });
   await expect.poll(() => draft(page)).toBeNull();
 
-  // "One more" after a past date starts with today.
-  await button(page, '칭찬 하나 더 남기기').click();
+  // The home toolbar's plus still creates a new diary for today, independently of the viewed month.
+  await plus(page).click();
   await expect(writerDate(page)).toHaveAttribute('data-value', '2027-03-20');
   await back(page);
-  await button(page, '홈으로 돌아가기').click();
+  await expect(page.locator('.home-integrated')).toBeVisible();
+  await showMonth(page, '2027년 3월', '작품 월 선택');
   await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬'); // March is unchanged
   await showMonth(page, '2027년 2월', '작품 월 선택');
   await expect(page.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
@@ -239,9 +240,8 @@ test('FREEZE-07: several diaries on one past date of this month add one day', as
     await body(page).fill(text);
     await save(page).click();
     await expect(page.locator('.artwork-slot')).toHaveCount(1);
-    await button(page, '홈으로 돌아가기').click();
+    await expect(page.locator('.home-integrated')).toBeVisible();
     await expect(selected(page)).toHaveCount(0);
-    await button(page, '작품으로 보기').click();
     await expect(page.locator('.home-artwork-count')).toHaveText('2일의 칭찬'); // March 7 and 10
   }
   expect((await saved(page)).filter(e => e.entryDate === '2027-03-10')).toHaveLength(2);
@@ -305,11 +305,11 @@ test('FREEZE-06/08, CLOSE-B: a past month\'s new record changes only its calenda
   await bottom(page).click();
   await body(page).fill('1월에 쓴 12월 글');
   await save(page).click();
-  await expect(page.getByRole('heading', { name: '12월 27일의 칭찬으로 기록했어요.' })).toBeVisible();
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('12월 27일의 칭찬으로 기록했어요.');
   await expect(page.getByText('마감된 작품에는 반영되지 않아요.', { exact: true })).toBeVisible();
   await expect(page.getByText('칭찬을 잘 남겼어요.')).toHaveCount(0);
-  await expect(page.locator('.artwork-slot')).toHaveCount(0);
-  await button(page, '홈으로 돌아가기').click();
+  await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
+  await button(page, '달력으로 보기').click();
   await expect(page.locator('.home-calendar-day.has-entry')).toHaveCount(2);
 
   await page.locator('[data-date="2026-12-20"]').click();
@@ -352,10 +352,10 @@ test('FREEZE: a month closes with the diary day (03:00), and the note follows it
     await choose(page, '2026-12-31');
     await body(page).fill(`마감 ${closed ? '뒤' : '앞'}의 글`);
     await save(page).click();
-    await expect(page.getByText(closed ? '마감된 작품에는 반영되지 않아요.' : '칭찬을 잘 남겼어요.', { exact: true })).toBeVisible();
-    await expect(page.getByText(closed ? '칭찬을 잘 남겼어요.' : '마감된 작품에는 반영되지 않아요.', { exact: true })).toHaveCount(0);
-    await expect(page.locator('.artwork-slot')).toHaveCount(closed ? 0 : 1);
-    await button(page, '홈으로 돌아가기').click();
+    await expect(page.getByText(closed ? '마감된 작품에는 반영되지 않아요.' : '작은 눈꽃이 피어나기 시작했어요.', { exact: true })).toBeVisible();
+    await expect(page.getByText(closed ? '작은 눈꽃이 피어나기 시작했어요.' : '마감된 작품에는 반영되지 않아요.', { exact: true })).toHaveCount(0);
+    // The valid first entry remains in the artwork when a second, closed entry is saved.
+    await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
   }
   expect((await saved(page) as Array<{ artworkExcluded?: true }>).map(e => e.artworkExcluded)).toEqual([undefined, true]);
 });
@@ -415,8 +415,7 @@ test('a draft with a date that is not allowed keeps its text and date, and can b
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(body(page)).toHaveValue('날짜만 틀린 글');
     await save(page).click();
-    await expect(button(page, '홈으로 돌아가기')).toBeVisible(); // the saved screen
-    await button(page, '홈으로 돌아가기').click();
+    await expect(page.locator('.home-integrated')).toBeVisible(); // saved directly into home
   }
   expect((await saved(page)).slice(-2).map(e => e.entryDate)).toEqual(['2027-03-20', '2026-12-01']);
 });
@@ -432,8 +431,8 @@ test('the day boundary only suggests a date: after midnight the new date, month 
   await choose(page, '2027-01-01');
   await body(page).fill('새해 첫 새벽의 글');
   await save(page).click();
-  await expect(page.getByText('2027년 1월 1일')).toBeVisible();
-  await button(page, '홈으로 돌아가기').click();
+  await expect(page.getByRole('combobox', { name: '작품 월 선택' })).toHaveAttribute('data-value', '2027-01');
+  await showMonth(page, '2026년 12월', '작품 월 선택');
   await button(page, '달력으로 보기').click();
   await expect(day(page, '2026-12-31')).toHaveAttribute('aria-current', 'date');
   await button(page, '다음 달').click();
@@ -566,7 +565,7 @@ test('CLOSE-A: in the demo too, moving the day boundary later never reopens a mo
   await expect(writerDate(page)).toHaveText('12월 31일'); // the diary day is December 31 again
   await body(page).fill('설정을 바꾼 뒤에 쓴 글');
   await save(page).click();
-  await expect(page.getByRole('heading', { name: '12월 31일의 칭찬으로 기록했어요.' })).toBeVisible();
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('12월 31일의 칭찬으로 기록했어요.');
   await expect(page.getByText('마감된 작품에는 반영되지 않아요.', { exact: true })).toBeVisible();
   expect(await saved(page)).toMatchObject([{ entryDate: '2026-12-31', artworkExcluded: true }]);
 });

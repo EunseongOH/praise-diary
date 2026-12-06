@@ -4,7 +4,7 @@ import {Stack, TextAction, RemovableField, TextInput, Textarea, IconButton, Coll
 import type {Prompt} from '../data/prompts';
 import {formatDay, isWritable, relativeDay, type EntryWindow} from '../lib/date';
 import {COPY} from '../content/copy';
-type Props={saving:boolean;editing:boolean;date:string;today:string;window:EntryWindow;dateOpen:boolean;onDateOpen:(v:boolean)=>void;onDate:(v:string)=>void;
+type Props={saving:boolean;saveError?:string|null;editing:boolean;date:string;today:string;window:EntryWindow;dateOpen:boolean;onDateOpen:(v:boolean)=>void;onDate:(v:string)=>void;
  title:string;titleOpen:boolean;onTitle:(v:string)=>void;onTitleOpen:(v:boolean)=>void;body:string;onBody:(v:string)=>void;
  prompts:Prompt[];promptOpen:boolean;onPromptOpen:(v:boolean)=>void;selectedText:string|undefined;onSelect:(v:Prompt)=>void;onClearPrompt:()=>void;onRefreshPrompts:()=>void;onSave:()=>void;
 };
@@ -31,7 +31,11 @@ export function WriterLayout(p:Props){
     {!p.editing&&<Collapsible label="어떤 칭찬을 남길지 고민되나요?" open={p.promptOpen} onOpenChange={p.onPromptOpen}>
       <Stack gap="controls">{p.prompts.map(x=><Button className="ui-prompt-option" key={x.category} variant="secondary" size="compact" onClick={()=>{p.onSelect(x);p.onPromptOpen(false)}}>{x[relativeDay(p.date,p.today)]}</Button>)}<div className="ui-trailing-action"><TextAction icon="refresh" onClick={p.onRefreshPrompts}>다른 질문 보기</TextAction></div></Stack>
     </Collapsible>}
-    <Button className="ui-button--full" onClick={p.onSave} disabled={!p.body.trim()||p.saving||dateBlocked}>{p.editing?COPY.write.edit:COPY.write.save}</Button>
+    <div className="writer-save-feedback">
+      {p.saveError && <p className="writer-save-error" role="alert">{p.saveError}</p>}
+      {p.saving && <p className="writer-save-status" role="status">칭찬을 저장하고 있어요.</p>}
+      <Button className="ui-button--full" onClick={p.onSave} disabled={!p.body.trim()||p.saving||dateBlocked}>{p.saving?'저장하고 있어요…':p.editing?COPY.write.edit:COPY.write.save}</Button>
+    </div>
   </Stack>
  </section>;
 }

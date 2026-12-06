@@ -48,9 +48,9 @@ for(const width of [320,390,430]){
  const before=await prompt.boundingBox();await prompt.hover();expect(await prompt.boundingBox()).toEqual(before);
  expect(before!.y-((await disclosure.boundingBox())!.y+(await disclosure.boundingBox())!.height)).toBeGreaterThanOrEqual(7.9);
  const chosen=await prompt.innerText();await prompt.click();await expect(body).toHaveValue('검수 기록');await expect(date).toHaveAttribute('data-value',yesterday!);
- await page.getByRole('button',{name:'칭찬 남기기',exact:true}).click();await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();
+ await page.getByRole('button',{name:'칭찬 남기기',exact:true}).click();await expect(page.locator('.home-save-feedback__message')).toBeVisible();
  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('praise-diary:prototype:v1')!).entries.at(-1).entryDate)).toBe(yesterday);
- await page.getByRole('button',{name:'홈으로 돌아가기'}).click();await page.getByRole('button',{name:'내가 남긴 칭찬 보기'}).click();
+ await page.getByRole('button',{name:'내가 남긴 칭찬 보기'}).click();
  await expect(page.getByText('내가 남긴 칭찬들',{exact:true})).toHaveCount(0);
  for(const [v,name] of [['A','A 구분선'],['B','B 카드'],['C','C 날짜별']]){
   await page.getByRole('button',{name,exact:true}).click();await expect(page.locator('.diary-list')).toHaveAttribute('data-variant',v);

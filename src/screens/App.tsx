@@ -15,7 +15,7 @@ import { stackCount } from '../graphics/rediscover-motion.mjs';
 import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
 import { clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
-import { HomeShell, type HomeMode } from './HomeShell';
+import { HomeShell, type HomeMode, type HomeSaveFeedback } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
 import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
 import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot } from './ArchiveScreen';
@@ -222,6 +222,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [homeMonth, setHomeMonth] = useState<MonthId | null>(null);
   const [homeMode, setHomeMode] = useState<HomeMode>('art');
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [homeFeedback, setHomeFeedback] = useState<HomeSaveFeedback | null>(null);
   const [sandboxSnowflakeOpen, setSandboxSnowflakeOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -250,6 +251,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const draftWriter = useRef<DraftSession | null>(null);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [writeSaveError,setWriteSaveError] = useState<string|null>(null);
   const openingDraftRef = useRef(false);
   const [draftToRestore, setDraftToRestore] = useState<DraftToRestore | null>(null);
   const nativeBackRef = useRef<() => void>(() => {});
@@ -272,6 +274,33 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [boundarySaving, setBoundarySaving] = useState(false);
   const boundarySavingRef = useRef(false);
   const [boundaryError, setBoundaryError] = useState(false);
+
+  // Announce the new screen after a save; a removed submit button must not leave
+  // screen-reader and keyboard users without a meaningful focus target.
+  useEffect(() => {
+    if (page.screen !== 'home' || !homeFeedback) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.home-artwork-title')?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [page.screen, homeFeedback?.eventId]);
+
+  // The save is already committed. Only its decorative growth message expires;
+  // a closed month's "not in artwork" fact stays until the user leaves the home.
+  useEffect(() => {
+    if (!homeFeedback || homeFeedback.closed || page.screen !== 'home' || artworkPhase !== 'settled') return;
+    const eventId = homeFeedback.eventId;
+    const fade = window.setTimeout(() => setHomeFeedback(current =>
+      current?.eventId === eventId ? { ...current, faded: true } : current), 3800);
+    const clear = window.setTimeout(() => {
+      setHomeFeedback(current => current?.eventId === eventId ? null : current);
+      if (homeFeedback.unlock) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
+    }, 4200);
+    return () => { window.clearTimeout(fade); window.clearTimeout(clear); };
+  }, [homeFeedback?.eventId, homeFeedback?.closed, homeFeedback?.unlock, artworkPhase, page.screen]);
+  useEffect(() => {
+    if (page.screen !== 'home') setHomeFeedback(null);
+  }, [page.screen]);
 
   useEffect(() => {
     if (page.screen !== 'saved' || artworkPhase !== 'preparing') { setShowArtworkWait(false); return; }
@@ -418,6 +447,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setDateOpen(false);
     setWriterPrompts(pickPrompts());
     setDraftSaved(false);
+    setWriteSaveError(null);
     navigate({ screen: 'write', editId: edit?.id });
   };
   /** Only a draft for this exact write or edit button. Rejects if the drafts cannot be checked safely. */
@@ -490,6 +520,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const saveEntry = async () => {
     const writer = draftWriter.current;
     if (!writerBody.trim() || savingRef.current) return;
+    setWriteSaveError(null);
     const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
     // The privacy notice comes before the first save on the server. The text on screen stays as it is.
@@ -502,7 +533,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         receipt = await writer.commit({ entryDate: writerDate, title: writerTitle, body: writerBody, referencePrompt: selectedPromptText });
       } catch (error) {
         const code = error instanceof DraftSyncError ? error.code : 'unavailable';
-        setToast(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
+        setWriteSaveError(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
         return;
       } finally { savingRef.current = false; setSaving(false); }
     }
@@ -530,9 +561,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // The month's other diaries decide the growth. On the server they may not have been read yet: read them now (the new
     // diary is already among them). If that fails, the diary is still saved and the screen shows it without growth.
     let others = state.entries.filter(entry => monthOf(entry.entryDate) === month);
+    let monthReady = true;
     if (backend && !loaded(`month:${month}`)) {
       setSaving(true);
-      others = await fetchKey(`month:${month}`) ?? others;
+      const fetched = await fetchKey(`month:${month}`);
+      monthReady = fetched != null;
+      others = fetched ?? others;
       setSaving(false);
     }
     others = others.filter(entry => entry.id !== next.id);
@@ -543,7 +577,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // The 15-day target is NOT confirmed for December. Only a deliberate review query may preview that policy.
     const previewGoal = SNOWFLAKE_REVIEW && new URLSearchParams(window.location.search).get('goalPreview') === '15' && theme?.kind === 'snowflake' ? 15 : undefined;
     const target = previewGoal ?? theme?.targetDays ?? null;
-    const mode = closed ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
+    // An incomplete server month cannot establish how many distinct days existed before save.
+    // Keep the confirmed record but do not invent a growth step from partial history.
+    const mode = closed || !monthReady ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
     const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (backend) {
       setState(current => ({ ...current, entries: [...current.entries.filter(entry => entry.id !== next.id), next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter }));
@@ -559,10 +595,26 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!receipt) void writer?.discard().catch(() => {});
     setDraftSaved(true);
     setSelectedDay(null);
-    setArtworkPhase(mode && SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'preparing' : 'settled');
+    const replay = mode && SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion
+      && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setArtworkPhase(replay ? 'preparing' : 'settled');
     setStack([]);
-    setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text });
-    if (unlockTime && !state.letterDrawUnlockedAt) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
+    if (SNOWFLAKE_REVIEW) {
+      // The isolated 15-stage snowflake research harness keeps its established
+      // saved-screen timing assertions, separate from the new user-facing flow.
+      setPage({ screen: 'saved', month, mode, previousWrittenDays: beforeDays, day: writerDate, entryId: next.id, savedText: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text });
+      if (unlockTime && !state.letterDrawUnlockedAt) setToast('이제 꺼내보기에서 예전의 칭찬을 만날 수 있어요.');
+    } else {
+      setHomeMonth(month);
+      setHomeMode('art');
+      setHomeFeedback({
+        month, eventId: next.id, message: closed ? COPY.write.savedClosed(shortDay(writerDate)) : feedback.text,
+        closed, unlock: Boolean(unlockTime && !state.letterDrawUnlockedAt),
+        ...(replay ? { playback: { kind: mode!, eventId: next.id } } : {}),
+      });
+      setPage({ screen: 'home' });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
   };
   const deleteOne = async () => {
     const id = confirmDelete, entry = state.entries.find(e => e.id === id);
@@ -791,14 +843,27 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   useEffect(() => { neededKeys.forEach(need); }, [neededKeys.join(), loads]);
   useEffect(() => { if (backend && page.screen==='list' && !page.month && !page.day && !archiveCursor.floor) void loadArchivePage(); }, [page]);
   const [notesLoaded, setNotesLoaded] = useState<Set<string>>(() => new Set());
+  const [notesFailed, setNotesFailed] = useState<Set<string>>(() => new Set());
+  const [notesRetry, setNotesRetry] = useState(0);
   useEffect(() => {
     if (!backend || !readerId || notesLoaded.has(readerId)) return;
     const id = readerId;
-    backend.listReflections(id).then(notes => {
+    let active = true;
+    void backend.listReflections(id).then(notes => {
+      if (!active) return;
       setState(current => ({ ...current, reflections: [...current.reflections.filter(r => r.entryId !== id), ...notes] }));
       setNotesLoaded(current => new Set(current).add(id));
-    }, () => setToast(COPY.loading.failed));
-  }, [readerId]);
+      setNotesFailed(current => { const next = new Set(current); next.delete(id); return next; });
+    }, () => {
+      if (!active) return;
+      setNotesFailed(current => new Set(current).add(id));
+    });
+    return () => { active = false; };
+  }, [readerId, backend, notesRetry]);
+  const retryReflections = (id: string) => {
+    setNotesFailed(current => { const next = new Set(current); next.delete(id); return next; });
+    setNotesRetry(current => current + 1);
+  };
   /** A failed read is offered again, never shown as "no diaries". */
   const statusOf = (key: string) => loaded(key) ? undefined : loads[key] === 'failed' ? 'failed' as const : 'loading' as const;
   const collectionWait = backend ? collectionKeys.find(key => statusOf(key)) : undefined;
@@ -815,6 +880,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const pendingEntry = pendingDraw ? state.entries.find(e=>e.id===pendingDraw.id) : undefined;
   const isDrawing = page.screen==='rediscover'&&Boolean(pendingEntry);
   const renderReader=(entry:DiaryEntry,mode:'random'|'direct')=><DiaryContent key={entry.id} entry={entry} reflections={reflectionsFor(state,entry.id)} mode={mode} date={koreanClock(nowForPreview).date}
+    reflectionsStatus={!backend || notesLoaded.has(entry.id) ? 'done' : notesFailed.has(entry.id) ? 'failed' : 'loading'}
+    onRetryReflections={() => retryReflections(entry.id)}
     onClose={back} onSave={(body,date,id)=>saveReflection(entry.id,body,date,id)} onDelete={id=>deleteReflection(entry.id,id)}
     onEditEntry={()=>startWrite(entry)} onDeleteEntry={()=>void askDelete(entry.id)}/>;
   const isArchiveF=page.screen==='list'&&!page.day&&(!reviewMode||listVariant==='F');
@@ -847,7 +914,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         selectedDay={homeDay} onSelectDay={setSelectedDay}
         theme={themeFor(viewMonth)} recordedDays={recordedDays} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
         status={homeStatus} onRetry={() => retry(homeKey)}
-        onMonth={month => { setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeMode(mode); setSelectedDay(null); }}
+        saveFeedback={homeFeedback?.month === viewMonth ? homeFeedback : null}
+        onSavePlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)}
+        onMonth={month => { setHomeFeedback(null); setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeFeedback(null); setHomeMode(mode); setSelectedDay(null); }}
         onWrite={() => { if (homeHintVisible) dismissHomeHint(); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
         firstVisitHint={entryEnabled && homeHintVisible && !entryScenario && total === 0 && homeMode === 'art'}
         onDismissFirstVisitHint={dismissHomeHint}
@@ -855,11 +924,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
         onAllEntries={() => navigate({screen:'list'})}
         onArt={() => navigate({screen:'graphic',month:viewMonth})}
-        onIdea={() => navigate({screen:'idea',month:viewMonth})}/>}
+        onIdea={backend ? undefined : () => navigate({screen:'idea',month:viewMonth})}/>}
 
-      {page.screen === 'write' && <WriterLayout saving={saving} editing={Boolean(page.editId)} date={writerDate} today={today} window={entryWindow} dateOpen={dateOpen} onDateOpen={setDateOpen} onDate={value=>{setWriterDate(value);setPromptDay(relativeDay(value,today));}}
-        title={writerTitle} titleOpen={writerTitleOpen} onTitle={setWriterTitle} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={setWriterBody}
+      {page.screen === 'write' && <WriterLayout saving={saving} saveError={writeSaveError} editing={Boolean(page.editId)} date={writerDate} today={today} window={entryWindow} dateOpen={dateOpen} onDateOpen={setDateOpen} onDate={value=>{setWriteSaveError(null);setWriterDate(value);setPromptDay(relativeDay(value,today));}}
+        title={writerTitle} titleOpen={writerTitleOpen} onTitle={value=>{setWriteSaveError(null);setWriterTitle(value);}} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={value=>{setWriteSaveError(null);setWriterBody(value);}}
         prompts={writerPrompts} promptOpen={promptVisible} onPromptOpen={setPromptVisible} selectedText={selectedPromptText} onSelect={value=>{setPromptSelected(value);setPromptDay(relativeDay(writerDate,today));}} onClearPrompt={()=>{setPromptSelected(null);setExistingPrompt(undefined);}} onRefreshPrompts={()=>setWriterPrompts(previous=>pickPrompts(previous))} onSave={()=>void saveEntry()}/>}
+      {page.screen === 'write' && saving && <p className="sr-only" role="status">칭찬을 저장하고 있어요.</p>}
 
       {page.screen === 'saved' && <div className="space-stack immersive-detail">
         <div className="month-detail-title"><span className="eyebrow">{page.day && formatDay(page.day)}</span><h1 className="page-title">{page.mode === 'complete' && artworkPhase !== 'settled' ? '칭찬을 남겼어요.' : (page.savedText ?? savedMessage(monthTheme,page.mode ?? 'growth'))}</h1></div>
@@ -870,11 +940,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       </div>}
 
       {page.screen === 'rediscover' && <section className="rediscover-screen" data-locked={!isUnlocked} aria-busy={isDrawing}>
+        {!isUnlocked && <p className="rediscover-top-copy">{COPY.rediscover.locked.split('\n')[0]}</p>}
         <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={state.reducedMotion}
           onComplete={()=>{if(pendingEntry)completeDraw(pendingEntry.id)}}
           preview={pendingEntry?renderReader(pendingEntry,'random'):undefined}/>
         <div className="rediscover-copy">
-          {!isUnlocked?<><p className="rediscover-lead">{COPY.rediscover.locked}</p><p className="description">10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.</p>{total>0&&<p className="small-caption">지금까지 {total}개의 칭찬이 쌓였어요.</p>}</>:total===0?<><h1 className="section-title">{COPY.rediscover.empty}</h1><p className="description">다시 일기를 남기면 언제든 꺼내볼 수 있어요.</p></>:<p className="rediscover-lead">{COPY.rediscover.prompt}</p>}
+          {!isUnlocked?<><p className="rediscover-lead">{COPY.rediscover.locked.split('\n').slice(1).join('\n')}</p><p className="description">10개의 칭찬이 모이면, 하나씩 꺼내볼 수 있어요.</p>{total>0&&<p className="small-caption">지금까지 {total}개의 칭찬이 쌓였어요.</p>}</>:total===0?<><h1 className="section-title">{COPY.rediscover.empty}</h1><p className="description">다시 일기를 남기면 언제든 꺼내볼 수 있어요.</p></>:<p className="rediscover-lead">{COPY.rediscover.prompt}</p>}
         </div>
         <div className="rediscover-actions">
           {!isUnlocked||!total?<Button className="ui-button--full" onClick={()=>startWrite()}>{COPY.rediscover.lockedCta}</Button>:<>
@@ -895,7 +966,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       </Stack>}
       {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
       {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
-      {page.screen === 'locked-month' && <LockedMonthDetail onIdea={()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
+      {page.screen === 'locked-month' && <LockedMonthDetail onIdea={backend ? undefined : ()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
 
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
