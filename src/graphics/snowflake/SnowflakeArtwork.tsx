@@ -110,8 +110,9 @@ export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, la
     return { id: playback.eventId, before, complete: kind === 'complete' && dA >= 2 && before.length > 0, kind };
   }, [variant, playback?.eventId, playback?.kind, still, E]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (variant === 'saved' && !event) onPlaybackState?.('settled');
-  }, [variant, event, onPlaybackState]);
+    // A failed initial snapshot must not hold a successful save in "preparing" forever.
+    if (variant === 'saved' && (!event || failed)) onPlaybackState?.('settled');
+  }, [variant, event, failed, onPlaybackState]);
   if (!E.length) return null;
   // First-ever praise needs the real first snapshot, never fictional day-zero artwork.
   if (event && event.before.length === 0) {
