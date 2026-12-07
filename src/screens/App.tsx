@@ -751,8 +751,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       setMotionSaving(false);
     }
   };
-  const saveBoundary = async (hour: number) => {
-    if (boundarySavingRef.current || hour === state.boundaryHour) return;
+  const saveBoundary = async (hour: number): Promise<boolean> => {
+    if (boundarySavingRef.current || hour === state.boundaryHour) return false;
     boundarySavingRef.current = true;
     setBoundarySaving(true);
     setBoundaryError(false);
@@ -766,12 +766,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         const closedBefore = monthOf(serviceDate(readClock(), state.boundaryHour));
         if (!persist({ ...state, boundaryHour: hour, artworkClosedBefore: closedBefore > (state.artworkClosedBefore ?? '') ? closedBefore : state.artworkClosedBefore })) {
           setBoundaryError(true);
-          return;
+          return false;
         }
       }
       setToast('하루가 바뀌는 시간을 변경했어요.');
+      return true;
     } catch {
       setBoundaryError(true);
+      return false;
     } finally {
       boundarySavingRef.current = false;
       setBoundarySaving(false);
@@ -998,7 +1000,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onRecords={() => navigate({screen:'records'})} onInformation={() => navigate({screen:'information'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
       {page.screen === 'boundary' && <BoundarySettingsScreen hour={state.boundaryHour}
-        saving={boundarySaving} error={boundaryError} onSelect={hour => void saveBoundary(hour)}/>}
+        saving={boundarySaving} error={boundaryError}
+        onSave={hour => { void saveBoundary(hour).then(saved => { if (saved) back(); }); }}
+        onCancel={back}/>}
       {page.screen === 'records' && <RecordsSettingsScreen count={total} unlocked={isUnlocked} hasBackend={Boolean(backend)}
         onTrash={() => navigate({screen:'trash'})}
         onDeleteAll={() => {setDeleteAllStage(1);setDeletePhrase('');}}
