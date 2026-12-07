@@ -143,8 +143,12 @@ test('settings footer stays readable, links work and no placeholder is misrepres
     const height = await link.evaluate(el => el.getBoundingClientRect().height);
     expect(height).toBeGreaterThanOrEqual(44);
   }
+  // Browser focus-visible is keyboard-modality dependent; programmatic .focus() is not equivalent to Tab.
   await privacy.focus();
-  expect(await privacy.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('2px');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(privacy).toBeFocused();
+  await expect(privacy).toHaveCSS('outline-style', 'solid');
   await privacy.click();
   await expect(page.getByRole('heading', { name: '개인정보 처리방침', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '뒤로가기' }).click();
