@@ -69,6 +69,28 @@
    Interactive geometry belongs to the shared Button/TextAction and layout tokens. */
 .rediscover-screen{display:flex;flex-direction:column;align-items:center;gap:var(--gap-section);min-width:0;padding-block:var(--gap-component);text-align:center}
 .rediscover-jar{width:min(100%,310px);aspect-ratio:320/330;flex:none;pointer-events:none}
+
+/* WebGL preview: SVG and 3D share one grid cell. The grid is intentionally
+   NOT positioned: the existing .rediscover-handoff must stay anchored to the
+   app shell so the actual DiaryContent card lands where V10 does. */
+.rediscover-visual-host{display:grid;grid-template-columns:minmax(0,1fr);place-items:center;width:min(100%,310px);aspect-ratio:320/330;flex:none;min-width:0}
+.rediscover-visual-host>.rediscover-jar{grid-column:1;grid-row:1;width:100%;height:100%;min-width:0}
+.rediscover-jar--inactive,.rediscover-jar--three[data-active=false],.rediscover-jar--three[data-ready=false]{visibility:hidden;pointer-events:none}
+.rediscover-jar--three{overflow:hidden;opacity:0;transition:opacity .24s ease-out}
+.rediscover-jar--three[data-ready=true][data-active=true]{opacity:1}
+@media(prefers-reduced-motion:reduce){.rediscover-jar--three{transition:none}}
+.rediscover-jar__canvas{display:block;width:100%;height:100%}
+.rediscover-jar-loading{grid-column:1;grid-row:1;display:flex;align-items:center;justify-content:center;
+  width:100%;height:100%;min-width:0;padding:var(--space-3);box-sizing:border-box;
+  color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);
+  text-align:center;overflow-wrap:anywhere;
+  /* Usually the glass is ready within a few frames: the words appear only if it takes noticeably long, so a fast
+     device never flashes text before the jar. */
+  animation:rediscover-loading-in .2s ease-out .45s both}
+@keyframes rediscover-loading-in{from{opacity:0}to{opacity:1}}
+.rediscover-screen[data-locked=true] .rediscover-visual-host{width:min(100%,248px)}
+@media(max-width:348px){.rediscover-visual-host{width:min(100%,240px)}.rediscover-screen[data-locked=true] .rediscover-visual-host{width:min(100%,185px)}}
+
 .rediscover-screen[data-locked=true]{gap:var(--gap-component)}
 .rediscover-screen[data-locked=true] .rediscover-jar{width:min(100%,248px)}
 .rediscover-jar svg{display:block;width:100%;height:100%;overflow:visible}
@@ -77,9 +99,50 @@
 .rediscover-copy{display:flex;flex-direction:column;align-items:center;gap:var(--gap-component);width:100%;min-width:0}
 .rediscover-copy p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
 .rediscover-lead{font:400 var(--type-body)/var(--leading-reading) var(--font-body);color:var(--ink)}
+.rediscover-top-copy{margin:0;max-width:100%;color:var(--ink);font:400 var(--type-body)/var(--leading-reading) var(--font-body);text-align:center;overflow-wrap:anywhere}
+.rediscover-screen[data-locked=true] .rediscover-copy{gap:var(--gap-controls)}
+.writer-save-feedback{display:flex;flex-direction:column;gap:var(--gap-controls);min-width:0}
+.writer-save-error,.writer-save-status{margin:0;padding-inline:var(--space-3);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);overflow-wrap:anywhere}
+.writer-save-error{color:var(--danger)}
+.writer-save-status{color:var(--muted)}
+.reflection-load-feedback{color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
+.reflection-load-feedback p{margin:0}
+.reflection-load-feedback .ui-button{align-self:flex-start}
+
 .rediscover-actions{display:flex;flex-direction:column;gap:var(--gap-component);width:100%}
 .rediscover-handoff{position:absolute;inset:0 var(--gutter) auto;z-index:11;padding-block:var(--gutter);pointer-events:none;opacity:0;text-align:start}
 .rediscover-handoff .diary-paper{will-change:transform,opacity}
+
+/* One physical DiaryContent remains mounted throughout the 3D/SVG -> reader
+   transition. Its viewport position stays constant even when the tab bar and
+   the 꺼내보기 app bar disappear: no new card, no relayout, no duplicate flash. */
+.rediscover-reader-bridge{
+  position:fixed;inset:0 auto 0 50%;transform:translateX(-50%);
+  z-index:24;width:min(100%,var(--content-width));height:100dvh;
+  padding:var(--app-top-padding,20px) var(--gutter) max(24px,env(safe-area-inset-bottom));
+  box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;
+  opacity:0;background:transparent;min-width:0;
+}
+.rediscover-reader-bridge[data-phase=drawing]{pointer-events:none}
+.rediscover-reader-bridge[data-phase=drawing] .diary-reader-header,
+.rediscover-reader-bridge[data-phase=drawing] .diary-add-action{opacity:0;visibility:hidden}
+.rediscover-reader-bridge[data-phase=drawing] .diary-paper{will-change:transform,opacity}
+.rediscover-reader-bridge[data-phase=ready]{
+  opacity:1!important;background:var(--background);pointer-events:auto
+}
+.rediscover-reader-bridge[data-phase=ready] .diary-paper{
+  transform:none!important;opacity:1!important;will-change:auto
+}
+.rediscover-reader-bridge[data-phase=ready] .diary-original,
+.rediscover-reader-bridge[data-phase=ready] .reflection-section{opacity:1!important}
+.rediscover-reader-bridge[data-phase=ready] .diary-reader-header,
+.rediscover-reader-bridge[data-phase=ready] .diary-add-action{
+  opacity:1;visibility:visible;transition:opacity .16s ease-out
+}
+@media(prefers-reduced-motion:reduce){
+  .rediscover-reader-bridge[data-phase=ready] .diary-reader-header,
+  .rediscover-reader-bridge[data-phase=ready] .diary-add-action{transition:none}
+}
 .app-shell[data-drawing=true]{overflow-x:clip}
 .app-shell[data-drawing=true]>.app-bar{transition:opacity .18s ease}
 @media(max-width:348px){.rediscover-jar{width:min(100%,240px)}.rediscover-screen[data-locked=true] .rediscover-jar{width:min(100%,185px)}}
@@ -117,7 +180,30 @@
 .home-calendar-day.has-entry .home-calendar-day__mark{background:var(--surface-green);color:var(--ink)}
 .home-calendar-day[aria-current=date] .home-calendar-day__mark{box-shadow:inset 0 0 0 1px var(--line)}
 .home-calendar-day:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:calc(-1 * var(--focus-width))}
-.home-calendar-day:not(:disabled):hover .home-calendar-day__mark{background:var(--menu-bg)}
+.home-calendar-day:not(:disabled):not([aria-pressed=true]):hover .home-calendar-day__mark{background:var(--menu-bg)}
+.home-calendar-day:disabled{color:var(--disabled)}
+/* Selected is filled and today is outlined. A selected date with a diary also keeps a dot. */
+.home-calendar-day[aria-pressed=true] .home-calendar-day__mark{position:relative;background:var(--accent);color:var(--accent-ink)}
+.home-calendar-day[aria-pressed=true][aria-current=date] .home-calendar-day__mark{box-shadow:inset 0 0 0 var(--focus-width) var(--accent),inset 0 0 0 calc(var(--focus-width) + 1px) var(--accent-ink)}
+.home-calendar-day.has-entry[aria-pressed=true] .home-calendar-day__mark::after{content:'';position:absolute;inset-block-end:var(--calendar-entry-dot);inline-size:var(--calendar-entry-dot);block-size:var(--calendar-entry-dot);border-radius:50%;background:currentColor}
+@media(forced-colors:active){.home-calendar-day[aria-pressed=true] .home-calendar-day__mark{outline:var(--focus-width) solid Highlight}}
+.ui-date-backdrop{align-items:flex-end;padding:0}
+.ui-date-sheet{display:flex;flex-direction:column;gap:var(--gap-controls);width:min(100%,var(--content-width));padding:var(--period-padding) var(--date-sheet-inset) calc(var(--period-padding) + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-md) var(--radius-md) 0 0}
+/* With large text the sheet scrolls. Its parts are never squeezed over each other. */
+.ui-date-sheet>*{flex:none}
+/* The heading stays in the middle, also when there is no arrow on one or both sides. */
+.ui-date-header{display:grid;grid-template-columns:var(--touch) minmax(0,1fr) var(--touch);align-items:center}
+.ui-date-header>*{grid-row:1}
+.ui-date-header>.ui-icon-button:first-child{grid-column:1}
+.ui-date-header>.ui-period-heading{grid-column:2}
+.ui-date-header>.ui-icon-button:last-child{grid-column:3}
+/* Six weeks and two lines of text always fit, so the buttons do not move while the user presses them. */
+.ui-date-sheet .home-calendar-grid{grid-template-rows:auto repeat(6,minmax(var(--touch),auto))}
+.ui-date-sheet .ui-period-grid{min-height:var(--date-months-height)}
+.ui-date-note{min-height:calc(2 * 1.5 * var(--type-meta));text-align:center}
+.ui-date-note .small-caption{color:var(--muted);font-size:var(--type-meta);line-height:1.5;word-break:keep-all}
+.ui-date-sheet .home-calendar-day[aria-current=date]:not([aria-pressed=true]) .home-calendar-day__mark{box-shadow:inset 0 0 0 1px var(--field-border)}
+.ui-date-sheet .home-calendar-day:not(:disabled):not([aria-pressed=true]):hover .home-calendar-day__mark{background:var(--surface-green)}
 @media(max-width:348px){.home-integrated>.home-calendar-area{grid-column:1/-1;padding-inline:var(--calendar-narrow-inset);overflow-x:auto}}
 /* Writer uses the same fields and actions in all three review layouts. */
 .app-content--writer{padding-block-start:var(--gap-component)}
@@ -162,6 +248,7 @@
 .diary-row__title{font:500 var(--type-body)/var(--record-title-line) var(--font-body);min-width:0;overflow-wrap:anywhere}
 .diary-row__excerpt,.diary-row__untitled{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--record-preview-lines);overflow:hidden;white-space:normal;overflow-wrap:anywhere;font:400 var(--type-supporting)/var(--leading-body) var(--font-body);color:var(--muted)}
 .diary-row__untitled{font-size:var(--type-body);color:var(--ink);-webkit-line-clamp:var(--record-untitled-lines)}
+.diary-row__context{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 var(--type-meta)/var(--record-meta-line) var(--font-body);color:var(--muted)}
 .diary-list[data-variant=B]{gap:var(--list-card-gap)}
 .diary-list[data-variant=C]{gap:var(--list-group-gap)}
 .diary-date-group{display:grid;gap:var(--list-group-label-gap);min-width:0}
@@ -233,19 +320,38 @@
 .empty-state p{font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);overflow-wrap:anywhere}
 .info-sheet{padding:var(--gap-component);border-radius:var(--radius-sm)}
 .info-sheet p{font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
-.setting-section{display:grid;gap:var(--gap-setting-heading);margin:0;min-width:0}
-.setting-section h2,.setting-section p{margin:0}
-.setting-section h2{font:500 var(--type-meta)/1.5 var(--font-body)}
-.setting-row,.setting-switch-row,.radio-row{display:flex;align-items:center;gap:var(--setting-row-gap);min-width:0;min-height:var(--touch-comfort);padding:var(--setting-row-padding);border:0;border-bottom:1px solid var(--divider);border-radius:var(--radius-sm);font:500 var(--type-body)/1.5 var(--font-body);overflow-wrap:anywhere}
-.setting-row>span:first-child,.setting-switch-row__copy{flex:1;min-width:0}
-.setting-row__value{display:flex;align-items:center;gap:var(--gap-inline);min-width:0;font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);text-align:end}
+/* Settings: SEED-style list-header + full-width actionable rows, expressed with Dajeongrok tokens.
+   The layout and switches live here, not in the older app.css overrides. */
+.settings-screen{display:grid;gap:var(--gap-section);min-width:0}
+.settings-section{display:grid;gap:var(--gap-controls);min-width:0}
+.settings-section__heading{margin:0;padding-inline:var(--space-3);color:var(--muted);font:500 var(--type-meta)/1.5 var(--font-body)}
+
+/* The settings footer is scroll content, never a sticky bar over the monthly artwork.
+   SEED-inspired hierarchy, Dajeongrok semantic tokens, 44px minimum link targets. */
+.settings-service-footer{display:grid;gap:var(--gap-text);min-width:0;padding:var(--gap-component) var(--space-3) var(--space-4);border-top:1px solid var(--divider)}
+.settings-service-footer p{margin:0;overflow-wrap:anywhere}
+.settings-service-footer__brand{color:var(--ink);font:400 var(--type-body)/1.5 var(--font-artwork)}
+.settings-service-footer__owner,.settings-service-footer__contact{color:var(--muted);font:400 var(--type-meta)/var(--leading-supporting) var(--font-body)}
+.settings-service-footer__links{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--gap-component);row-gap:0;min-width:0}
+.settings-service-footer__links button{display:inline-flex;align-items:center;min-height:var(--touch);max-width:100%;padding:var(--gap-text) 0;border:0;background:transparent;color:var(--muted);font:500 var(--type-supporting)/var(--leading-supporting) var(--font-body);text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.settings-service-footer__links .settings-service-footer__privacy{color:var(--ink)}
+.settings-service-footer__links button:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:var(--gap-text);border-radius:var(--space-1)}
+@media(hover:hover){.settings-service-footer__links button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:var(--space-1)}}
+.settings-list{display:grid;min-width:0}
+.setting-row,.setting-switch-row,.radio-row{display:flex;align-items:center;gap:var(--setting-row-gap);min-width:0;min-height:var(--touch-comfort);padding:var(--setting-row-padding);border:0;border-bottom:1px solid var(--divider);border-radius:0;font:500 var(--type-body)/1.5 var(--font-body);overflow-wrap:anywhere}
+.setting-row,.setting-switch-row{width:100%;background:transparent;color:var(--ink)}
+.setting-row{justify-content:space-between;text-align:start}
+.setting-switch-row{cursor:pointer;justify-content:space-between}
+.setting-row:disabled,.setting-switch-row:has(input:disabled),.settings-danger-action:disabled{opacity:.55;cursor:not-allowed}
+.settings-list>.setting-row:last-child,.settings-list>.setting-switch-row:last-child{border-bottom:0}
+.setting-row__copy,.setting-switch-row__copy{display:grid;gap:var(--gap-text);flex:1;min-width:0}
+.setting-row__title,.setting-switch-row__copy strong{font:500 var(--type-body)/1.5 var(--font-body)}
+.setting-row__description,.setting-switch-row__copy small{color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
+.setting-row__value{display:flex;align-items:center;justify-content:flex-end;gap:var(--gap-inline);flex:none;max-width:43%;min-width:0;color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);text-align:end}
 .setting-row__value>span{min-width:0;overflow-wrap:anywhere}
-.setting-row[data-static=true]{cursor:default}
-.setting-switch-row__copy{gap:var(--gap-text)}
-.setting-switch-row__copy strong{font-weight:500}
-.setting-switch-row__copy small{font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
-.switch{flex:none;width:var(--switch-width);min-width:var(--switch-width);height:var(--switch-height);padding:var(--switch-inset);background:var(--switch-off);border-radius:99px;box-shadow:inset 0 0 0 1px var(--field-border)}
-.switch__thumb{width:var(--switch-thumb);height:var(--switch-thumb);background:var(--ink);box-shadow:none}
+.setting-row__value .dj-icon{color:var(--quiet)}
+.switch{box-sizing:border-box;display:grid;align-items:center;flex:none;width:var(--switch-width);min-width:var(--switch-width);height:var(--switch-height);padding:var(--switch-inset);background:var(--switch-off);border-radius:99px;box-shadow:inset 0 0 0 1px var(--field-border)}
+.switch__thumb{width:var(--switch-thumb);height:var(--switch-thumb);border-radius:50%;background:var(--ink);box-shadow:none;transition:transform .18s ease}
 .switch--active{background:var(--accent);box-shadow:none}
 .switch--active .switch__thumb{background:var(--accent-ink);transform:translateX(calc(var(--switch-width) - var(--switch-thumb) - 2 * var(--switch-inset)))}
 .radio-list{border:0;display:grid}
@@ -253,7 +359,22 @@
 .radio-row input{margin:0;flex:none;width:var(--icon-control);height:var(--icon-control);accent-color:var(--accent)}
 .radio-row:focus-within,.setting-switch-row:focus-within{outline:var(--focus-width) solid var(--focus);outline-offset:calc(-1 * var(--focus-width))}
 .switch-native:focus-visible+.switch,.radio-row input:focus-visible{outline:none}
-@media(hover:hover){button.setting-row:hover,.setting-switch-row:hover,.radio-row:hover{background:var(--surface-green)}}
+.setting-row:focus-visible,.settings-danger-action:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:calc(-1 * var(--focus-width))}
+.settings-feedback{margin:0;padding:var(--gap-text) var(--space-3);color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
+.settings-feedback--error{color:var(--danger)}
+.settings-help{margin:0;padding-inline:var(--space-3);line-height:var(--leading-supporting);overflow-wrap:anywhere}
+.settings-choice-list{display:grid}
+.settings-choice-list .settings-choice-row{min-height:var(--cta-height);border-radius:0}
+.settings-choice-list .settings-choice-row:last-child{border-bottom:0}
+.settings-boundary-actions{display:grid;gap:var(--gap-controls);padding-inline:var(--space-3);min-width:0}
+.settings-boundary-actions .ui-button{width:100%}
+
+.settings-record-count{display:flex;align-items:center;justify-content:space-between;gap:var(--gap-controls);padding:var(--setting-row-padding);min-height:var(--touch-comfort);color:var(--muted);font:400 var(--type-body)/1.5 var(--font-body)}
+.settings-record-count strong{font:500 var(--type-body)/1.5 var(--font-body);color:var(--ink)}
+.settings-danger-action{display:flex;align-items:center;width:100%;min-height:var(--touch-comfort);padding:var(--setting-row-padding);border:0;border-bottom:1px solid var(--divider);border-radius:0;background:transparent;color:var(--danger);font:500 var(--type-body)/1.5 var(--font-body);text-align:start;cursor:pointer}
+.settings-danger-action:last-child{border-bottom:0}
+@media(hover:hover){button.setting-row:hover:not(:disabled),.setting-switch-row:not(:has(input:disabled)):hover,.radio-row:not(:has(input:disabled)):hover,.settings-danger-action:hover:not(:disabled){background:var(--surface-green)}}
+@media(prefers-reduced-motion:reduce){.switch__thumb{transition:none}}
 .form-label{font:500 var(--type-supporting)/1.5 var(--font-body)}
 .toast{width:min(calc(100% - 2 * var(--gutter)),460px);bottom:var(--page-bottom-with-tabs);padding:var(--toast-padding);border-radius:var(--radius-sm);background:var(--toast-surface);color:var(--ink);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);overflow-wrap:anywhere}
 .ui-button--secondary:hover:not(:disabled),.ui-button--quiet:hover:not(:disabled){background:var(--surface-green)}
@@ -280,7 +401,7 @@
 .archive-filters{justify-content:space-between}
 .archive-periods{max-width:100%}
 .archive-month-group{gap:var(--gap-archive-header)}
-.archive-results{justify-content:space-between;color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
+.archive-results{justify-content:flex-end;color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body)}
 .archive-more{align-items:center;gap:var(--gap-text)}
 .archive-more .ui-button{width:100%}
 @media(hover:hover){.ui-filter-toggle:hover:not(:disabled){background:var(--surface-green)}}
@@ -313,8 +434,8 @@
 .ui-search-field[data-variant=plain] .ui-field{height:var(--search-plain-height);min-height:var(--search-plain-height);padding-block:var(--space-2);border-radius:0;box-shadow:none}
 .ui-search-field[data-variant=plain] .ui-field-shell:focus-within{box-shadow:none}
 .ui-search-field[data-variant=plain]{flex:1;min-width:0}
-.archive-search-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);column-gap:var(--search-filter-column-gap);align-items:stretch;min-width:0;min-height:var(--touch)}
-.archive-search-filters[data-scoped=true]{grid-template-columns:minmax(0,1fr)}
+/* One filter since v0.16 (no period): the whole row, so a large text size wraps between words, not inside one. */
+.archive-search-filters{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;min-width:0;min-height:var(--touch)}
 .ui-filter-text{display:flex;align-items:center;justify-content:flex-start;gap:var(--gap-text);width:100%;min-width:0;min-height:var(--touch);height:100%;padding:var(--space-1) 0;border:0;border-radius:0;background:transparent;color:var(--muted);font:500 var(--type-supporting)/1.45 var(--font-body);text-align:start}
 .ui-filter-text>span{min-width:0;overflow-wrap:anywhere}.ui-filter-text>.dj-icon{flex:none}
 .ui-filter-text[aria-pressed=true],.ui-filter-text[data-active=true],.ui-filter-text[aria-expanded=true]{color:var(--accent)}
@@ -334,6 +455,177 @@
 @media(hover:hover){.ui-filter-text:hover:not(:disabled){background:transparent;color:var(--ink)}.ui-filter-text[aria-pressed=true]:hover,.ui-filter-text[data-active=true]:hover,.ui-filter-text[aria-expanded=true]:hover{color:var(--accent)}.ui-period-heading:hover,.ui-period-cell:hover:not(:disabled):not([aria-pressed=true]){background:var(--surface-green)}}
 .ui-period-trigger[aria-expanded=true]>.dj-icon:last-child{transform:rotate(180deg)}
 .ui-filter-text:focus:not(:focus-visible){outline:none}
-@media(max-width:350px){.archive-search-filters{column-gap:var(--search-filter-narrow-gap)}}
 @media(forced-colors:active){.ui-search-field[data-variant=plain] .ui-field-shell::after{background:CanvasText}.ui-search-field[data-variant=plain] .ui-field-shell:focus-within::after{background:Highlight}}
 
+
+/* AIT sandbox-only marker. Never hide it in a review bundle that still uses
+   sessionStorage in place of a verified private server repository. */
+.ait-review-disclaimer {
+  position: sticky;
+  top: 0;
+  z-index: 190;
+  padding: 10px 18px;
+  background: #3f2c43;
+  color: #ffffff;
+  border-bottom: 1px solid #e3a3af;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* Only active in the explicit Apps-in-Toss sandbox bundle. The production
+   diary and calendar are not mutated by the fictional renderer preview. */
+.ait-review-snowflake-trigger {
+  display: flex; width: 100%; align-items: center; justify-content: center; gap: 12px;
+  background: #30283d; border: 0; border-bottom: 1px solid #655473;
+  color: #f3eaf8; min-height: 46px; padding: 9px 16px;
+  font: inherit; font-size: 13px; font-weight: 650;
+}
+.ait-review-snowflake-trigger span { font-size: 22px; line-height: 1; }
+.ait-snowflake-qa {
+  position: fixed; inset: 0; z-index: 1000; background: #1e1c27;
+  color: #f4effb; overflow: auto; padding: 24px 20px calc(38px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: stretch;
+}
+.ait-snowflake-qa__header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.ait-snowflake-qa__header h2 { margin: 2px 0 0; font-size: 24px; line-height: 1.4; }
+.ait-snowflake-qa__eyebrow { margin: 0; font-size: 12px; color: #c4b6d6; }
+.ait-snowflake-qa__close {
+  min-width: 56px; min-height: 44px; border-radius: 10px; color: #efe5fa;
+  background: #393342; border: 1px solid #655473; font: inherit;
+}
+.ait-snowflake-qa__description { font-size: 14px; color: #d1c5df; line-height: 1.6; margin: 18px 0; }
+.ait-snowflake-qa__steps { display: flex; gap: 8px; }
+.ait-snowflake-qa__steps button {
+  flex: 1; min-height: 44px; border: 1px solid #6c607d; border-radius: 10px;
+  color: #e9e4f2; background: #282631; font: inherit;
+}
+.ait-snowflake-qa__steps button[aria-pressed="true"] {
+  background: #d3c2ef; color: #1e1c27; border-color: #d3c2ef; font-weight: 700;
+}
+.ait-snowflake-qa__stage {
+  width: 100%; max-width: 440px; min-height: 340px; margin: 10px auto 0;
+  display: grid; align-items: center; justify-items: stretch;
+}
+.ait-snowflake-qa__stage .artwork-slot,
+.ait-snowflake-qa__stage .snowflake-artwork { width: 100%; min-width: 0; }
+.ait-snowflake-qa__stage canvas { width: 100%; display: block; }
+.ait-snowflake-qa__status {
+  text-align: center; font-size: 14px; color: #d7d0e3; margin: 4px 0; min-height: 24px;
+}
+.ait-snowflake-qa__footer {
+  font-size: 12px; color: #aa9dbb; margin: 22px 0 0; text-align: center;
+}
+
+/* First praise has no earlier snapshot. Reveal its actual text-based snowflake
+   bottom-to-top; keep idle animation alive once the reveal finishes. */
+.snowflake-first-grow {
+  width: 100%;
+  animation: snowflake-first-grow 1.8s linear both;
+  will-change: clip-path, opacity;
+}
+.snowflake-first-grow--settled {
+  animation: none;
+  clip-path: inset(0 0 0 0);
+  opacity: 1;
+  will-change: auto;
+}
+@keyframes snowflake-first-grow {
+  /* The snowflake grows from its centre. The day-1 seed is about 5% in radius: open that slowly, then its glow. */
+  from { clip-path: circle(0 at 50% 50%); opacity: .35; animation-timing-function: cubic-bezier(.33,0,.4,1); }
+  85% { clip-path: circle(8% at 50% 50%); opacity: 1; }
+  to { clip-path: circle(75% at 50% 50%); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snowflake-first-grow { animation: none; clip-path: none; opacity: 1; }
+}
+
+/* Test-only controls. These are not rendered in any real-user app build. */
+.ait-snowflake-qa__scenario-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ait-snowflake-qa__scenario-picker button {
+  min-height: 44px;
+  background: #2a2733;
+  color: #f4ebff;
+  border: 1px solid #71627c;
+  border-radius: 10px;
+  padding: 9px 7px;
+  font: inherit;
+  font-size: 13px;
+}
+.ait-snowflake-qa__scenario-picker button[aria-pressed="true"] {
+  background: #d3c2ef;
+  border-color: #d3c2ef;
+  color: #1e1c27;
+  font-weight: 700;
+}
+.ait-snowflake-qa__warning {
+  background: #423447;
+  border: 1px solid #c2a2b5;
+  border-radius: 9px;
+  padding: 10px;
+  color: #f8e9f4;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ait-snowflake-qa__phase { text-align: center; font-size: 13px; color: #d4c8e4; }
+.ait-snowflake-qa__replay {
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid #9685ac;
+  background: #41364e;
+  color: #f6edf9;
+  font: inherit;
+  font-size: 13px;
+}
+
+/* First-run artwork-home hint: quiet typography instead of a floating tour/modal. Sandbox only until real account state. */
+.home-first-hint{display:flex;align-items:flex-start;gap:var(--gap-component);padding:var(--space-3) 0;border-top:1px solid var(--divider);border-bottom:1px solid var(--divider)}
+.home-first-hint__copy{flex:1;min-width:0;display:grid;gap:var(--gap-text)}
+.home-first-hint__copy p{margin:0;color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);word-break:keep-all}
+.home-first-hint__copy .home-first-hint__title{color:var(--ink);font-weight:500}
+.home-first-hint__close{border:0;border-radius:var(--radius-sm);background:transparent;color:var(--muted);min-width:var(--touch);min-height:var(--touch);padding:var(--space-2);font:400 var(--type-meta)/1.5 var(--font-body)}
+.home-first-hint__close:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:calc(-1 * var(--focus-width))}
+@media (hover:hover){.home-first-hint__close:hover{background:var(--surface-green)}}
+
+
+/* In-home save receipt: title, artwork, counter and CTA stay in place as the
+   message arrives and fades; the artwork itself is not a toast overlay. */
+.home-save-feedback{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:var(--gap-text);min-height:64px;min-width:0;padding-inline:var(--gap-controls);
+  text-align:center;
+}
+.home-save-feedback__message,.home-save-feedback__detail{
+  margin:0;max-width:100%;font:500 var(--type-supporting)/var(--leading-supporting) var(--font-body);
+  color:var(--ink);overflow-wrap:anywhere;word-break:keep-all;
+  opacity:1;transform:translateY(0);transition:opacity .28s ease,transform .28s ease;
+}
+.home-save-feedback__detail{color:var(--muted);font-weight:400}
+.home-save-feedback[data-faded=true] .home-save-feedback__message{
+  opacity:0;transform:translateY(-4px);
+}
+@media(prefers-reduced-motion:reduce){.home-save-feedback__message,.home-save-feedback__detail{transition:none;transform:none}}
+
+/* QA-only notice, compiled out unless the explicit local-only full-flow flag and URL match. */
+.full-flow-demo-banner{max-width:var(--app-width);margin-inline:auto;padding:var(--space-2) var(--space-3);
+  color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);
+  text-align:center;word-break:keep-all}
+
+
+/* User-facing help: short readable paragraphs and quiet sections, not a legal checklist. */
+.usage-guide{display:flex;flex-direction:column;gap:var(--gap-section);min-width:0}
+.usage-guide .page-intro{margin:0}
+.usage-guide__section{display:flex;flex-direction:column;gap:var(--gap-controls);min-width:0}
+.usage-guide__section + .usage-guide__section{padding-top:var(--gap-component);border-top:1px solid var(--divider)}
+.usage-guide__section h2{margin:0;color:var(--ink);font:500 var(--type-section)/1.4 var(--font-body);overflow-wrap:anywhere;word-break:keep-all}
+.usage-guide__section p{margin:0;color:var(--muted);font:400 var(--type-body)/var(--leading-reading) var(--font-body);overflow-wrap:anywhere;word-break:keep-all}
+/* Review builds only (VITE_JOURNEY_REVIEW): which fake scenario this tab is in. Never above the content's taps. */
+.journey-review-badge{position:fixed;z-index:60;left:50%;top:env(safe-area-inset-top);transform:translateX(-50%);
+  padding:2px var(--space-2);border-radius:var(--radius-sm);background:color-mix(in srgb,var(--surface) 82%,transparent);
+  margin:0;color:var(--quiet);font:400 11px/1.5 var(--font-body);white-space:nowrap;opacity:.82;pointer-events:none}

@@ -11,14 +11,14 @@ try { ts = require('typescript'); } catch {
 }
 const root=new URL('../src/',import.meta.url);
 function load(file, injectedRequire=()=>{throw Error('unexpected require')}){
- let content=fs.readFileSync(new URL(file,root),'utf8').replaceAll('import.meta.env.VITE_DEMO_DATE','undefined');
+ let content=fs.readFileSync(new URL(file,root),'utf8').replaceAll('import.meta.env.VITE_DEMO_DATE','undefined').replaceAll('import.meta.env.VITE_FULL_FLOW_DEMO','undefined').replaceAll('import.meta.env.VITE_BACKEND','undefined');
  const js=ts.transpileModule(content,{fileName:file,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  const module={exports:{}};
  vm.runInNewContext(js,{module,exports:module.exports,require:injectedRequire,Date,Intl,Set,Math,Array,JSON,sessionStorage:{getItem:()=>null,setItem:()=>{}},console},{filename:file});
  return module.exports;
 }
 const dates=load('lib/date.ts');
-const store=load('data/store.ts',name=>name==='../lib/date'?dates:undefined);
+const store=load('data/store.ts',name=>name==='../lib/date'?dates:name==='./journeyReview'?{JOURNEY:null}:undefined); // release builds: no review scenario
 const art=load('graphics/progress.ts');
 const at=(s)=>new Date(s);
 assert.equal(dates.serviceDate(at('2027-01-01T01:00:00+09:00'),0),'2027-01-01','default midnight begins Jan 1');
@@ -34,6 +34,20 @@ assert.equal(store.monthEntries([a,b,c],'2026-12').length,3,'same-day entries re
 assert.equal(store.dateHasEntry([a,b],'2026-12-17'),true);
 assert.equal(store.chooseDifferentEntry([a,b],'a').id,'b','rediscovery avoids immediate repeated entry');
 assert.equal(store.chooseDifferentEntry([a],'a').id,'a','single candidate allowed');
+// REDISC-07: every candidate but the previous one is equally likely. With evenly spaced random numbers, each of the n - 1
+// others is picked exactly as often, and the previous one never (n = 2, 3, 10, 5,000; previous first, middle or absent).
+{
+  const realRandom=Math.random;
+  try {
+    for (const n of [2,3,10,5000]) for (const previous of ['e0',`e${n>>1}`,null]) {
+      const pool=Array.from({length:n},(_,i)=>({id:`e${i}`})), seen=new Map(), steps=(previous?n-1:n)*7;
+      for (let k=0;k<steps;k++) { Math.random=()=>(k+0.5)/steps; const id=store.chooseDifferentEntry(pool,previous).id; seen.set(id,(seen.get(id)??0)+1); }
+      assert.equal(seen.has(previous),false,`n=${n}: the previous diary is never drawn again at once`);
+      assert.equal(seen.size,previous?n-1:n,`n=${n}: every other diary can be drawn`);
+      assert.ok([...seen.values()].every(count=>count===7),`n=${n}: every other diary equally often`);
+    }
+  } finally { Math.random=realRandom; }
+}
 console.log('PASS — 9 diary date, monthly distinct-day, and rediscovery assertions');
 
 // Shape reveal starts at the actual lower visible edge, not the SVG viewport.
@@ -81,6 +95,25 @@ assert.equal(preservedUnlock.letterDrawUnlockedAt,unlockedAtTen.letterDrawUnlock
 console.log('PASS — rediscovery 9/10 entry threshold, legacy recovery, permanent unlock');
 
 
+const baseCopy=load('content/copy.ts');
+const copy=load('content/savedCopy.ts', name=>name==='./copy'?baseCopy:undefined);
+const december={month:'2026-12',title:'겨울의 눈꽃',kind:'snowflake',targetDays:null};
+assert.equal(copy.selectSavedCopy({theme:december,mode:'growth',beforeDays:0,afterDays:1,postGoalCounter:0}).text,'작은 눈꽃이 피어나기 시작했어요.');
+assert.equal(copy.selectSavedCopy({theme:december,mode:'growth',beforeDays:13,afterDays:14,postGoalCounter:0}).text,'눈꽃이 어느새 이만큼 피어났어요.');
+assert.equal(copy.selectSavedCopy({theme:december,mode:'growth',beforeDays:14,afterDays:15,postGoalCounter:0}).text,'남긴 칭찬이 눈꽃에 더해졌어요.','December unconfirmed target must not claim completion');
+const confirmed={...december,targetDays:15};
+assert.equal(copy.selectSavedCopy({theme:confirmed,mode:'complete',beforeDays:14,afterDays:15,postGoalCounter:0}).text,'차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.');
+const sequence=Array.from({length:16},(_,i)=>copy.postGoalCaption(i));
+assert.equal(new Set(sequence).size,16,'rotating copy uses all messages without repeat within one cycle');
+assert.notEqual(copy.postGoalCaption(15),copy.postGoalCaption(16),'new cycle must not repeat last message');
+const afterward=copy.selectSavedCopy({theme:confirmed,mode:'growth',beforeDays:15,afterDays:16,postGoalCounter:0});
+assert.equal(afterward.text,sequence[0]);assert.equal(afterward.nextCounter,1,'increment only for post-goal save');
+const sameDay=copy.selectSavedCopy({theme:confirmed,mode:'addition',beforeDays:16,afterDays:16,postGoalCounter:1});
+assert.equal(sameDay.text,sequence[1]);assert.equal(sameDay.nextCounter,2);
+const beforeGoalSameDay=copy.selectSavedCopy({theme:december,mode:'addition',beforeDays:5,afterDays:5,postGoalCounter:0});
+assert.equal(beforeGoalSameDay.text,'눈꽃에 칭찬이 하나 더 쌓였어요.');assert.equal(beforeGoalSameDay.nextCounter,0);
+console.log('PASS — distinct-day saved copy, confirmed completion, post-goal 16-copy no-repeat cycle');
+
 const prompts=load('data/prompts.ts');const themes=load('data/themes.ts');
 for(let i=0;i<50;i++){const pair=prompts.pickPrompts();assert.equal(pair.length,2);assert.notEqual(pair[0].category,pair[1].category);const next=prompts.pickPrompts(pair);assert.equal(next.length,2);assert.ok(next.every(p=>!pair.some(q=>q.category===p.category)));}
 assert.equal(store.reflectionCounts(withNote.reflections).get('a'),1);assert.equal(store.reflectionCounts(store.removeReflection(withNote,'a','r').reflections).get('a'),undefined);
@@ -95,3 +128,40 @@ assert.equal(JSON.stringify(groupsB),JSON.stringify({archived:['2027-01','2026-1
 assert.equal(themes.shiftMonth('2026-12',1),'2027-01');
 assert.equal(JSON.stringify(themes.collectionGroups(catalog,'2027-01',new Set(),'A').archived),JSON.stringify(['2027-01']));
 console.log('PASS — V02 collection variants and calendar rollover');
+
+// New diaries may be dated from the first allowed date to today in Korea. The day boundary only changes the suggestion.
+const march={earliest:'2027-03-01',latest:'2027-03-20'};
+for(const [date,ok] of [['2027-02-28',false],['2027-03-01',true],['2027-03-20',true],['2027-03-21',false]])assert.equal(dates.isWritable(date,march),ok,date);
+assert.equal(dates.isWritable('2027-03-10',{earliest:null,latest:'2027-03-20'}),false,'an unknown join month allows no date');
+for(const [diaryDay,earliest,latest,expected] of [
+ ['2027-03-20','2027-03-01','2027-03-20','2027-03-20'],
+ ['2026-12-31','2026-12-01','2027-01-01','2026-12-31'],
+ ['2026-12-31','2027-01-01','2027-01-01','2027-01-01'],
+ ['2026-11-29','2026-12-01','2026-11-30','2026-11-30'],
+ ['2027-03-19',null,'2027-03-20','2027-03-20'],
+])assert.equal(dates.defaultEntryDate(diaryDay,{earliest,latest}),expected,diaryDay+' '+earliest);
+assert.deepEqual(['2027-01-01','2026-12-31','2026-12-30','2026-12-29'].map(d=>dates.relativeDay(d,'2026-12-31')).join(),'today,today,yesterday,past');
+for(let i=0;i<20;i++)for(const p of prompts.pickPrompts()){
+ assert.match(p.past,/^그날 /);assert.ok(!/오늘|어제/.test(p.past),p.past);
+ for(const day of ['today','yesterday','past']){const found=prompts.findPrompt(p[day]);assert.equal(found.prompt.category,p.category);assert.equal(found.day,day);}
+}
+assert.equal(prompts.findPrompt('직접 쓴 질문'),undefined);assert.equal(prompts.findPrompt(undefined),undefined);
+console.log('PASS — entry date window, suggested date, and question wording for past dates');
+
+// Closed months: records and the artwork are counted separately. A diary in the artwork always gives it its current text.
+assert.deepEqual([['2026-12-31','2026-12-31'],['2026-12-31','2027-01-01'],['2027-01-01','2026-12-31']].map(([d,now])=>dates.isMonthClosed(d,now)).join(),'false,true,false');
+const inTime={...a,body:'마감 때의 글'},late={...c,...store.artworkFields(undefined,true)};
+assert.equal(late.artworkExcluded,true);
+assert.equal(store.artworkFields(undefined,false).artworkExcluded,undefined,'this month counts');
+assert.equal(store.artworkFields(late,true).artworkExcluded,true,'an edit never adds a record to the artwork');
+assert.equal(store.artworkFields(late,false).artworkExcluded,true);
+assert.equal(store.artworkFields(inTime,true).artworkExcluded,undefined,'an edit after closing keeps a diary in its artwork');
+const editedLater={...inTime,body:'고친 글',...store.artworkFields(inTime,true)};
+assert.equal(Object.keys(editedLater).some(k=>k!=='body'&&Object.values(editedLater).includes('마감 때의 글')),false,'no earlier text is kept');
+const closedMonth=[editedLater,late];
+assert.equal(store.monthEntries(closedMonth,'2026-12').map(e=>e.body).join(),'고친 글,세 번째 칭찬','records show the newest text');
+assert.equal(store.artworkEntries(closedMonth,'2026-12').map(e=>e.body).join(),'고친 글','the artwork uses the corrected text, never a late record');
+assert.equal(store.writtenDays(closedMonth,'2026-12'),1);
+assert.equal(store.writtenDays([late],'2026-12'),0);
+assert.equal(store.artworkEntries([late],'2026-12').length,0);
+console.log('PASS — closed months take no new records, and edits or deletions correct their artwork');

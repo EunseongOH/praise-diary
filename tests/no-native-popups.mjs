@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
@@ -45,6 +46,6 @@ function check(file){
  }
  visit(source);
 }
-walk(root.pathname);
+walk(fileURLToPath(root));
 assert.equal(failures.length,0,'Native popup regression:\n'+failures.join('\n'));
 console.log('PASS — native popup source contract ('+scanned+' files)');

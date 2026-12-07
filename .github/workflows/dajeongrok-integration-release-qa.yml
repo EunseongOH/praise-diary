@@ -1,0 +1,61 @@
+name: Dajeongrok B-pile integration and sandbox bundle QA
+
+on:
+  push:
+    branches: [feat/dajeongrok-b-pile-release-integration-20261208]
+  workflow_dispatch:
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Project checks and snowflake privacy guard
+        run: npm run check
+      - name: Chromium
+        run: npx playwright install --with-deps chromium
+      - name: B pile layout, support, shaders and screenshots
+        run: npm run test:glass-lab
+      - name: Integrated jar drawing and fallback
+        run: npx playwright test -c playwright.glass-integration.config.ts
+      - name: Splash to settings full-journey
+        run: npm run test:journey
+      - name: Create sandbox-only Toss bundle (no deploy)
+        id: sandbox
+        run: npm run bundle:ait:review
+      - name: Existing app E2E regression checks
+        run: npm run test:e2e
+      - name: Verify bundle secrets and Toss launch audit report
+        run: |
+          npm run check:secrets
+          npm run audit:ait
+      - name: Upload test-only Toss bundle
+        # The bundle is isolated review data, never a production deploy. Keep it available even
+        # if an unrelated legacy E2E fails after it was built and secret-scanned.
+        if: always() && steps.sandbox.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dajeongrok-B-pile-sandbox-ONLY
+          path: |
+            *.ait
+            build/*.ait
+            dist/*.ait
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dajeongrok-integration-failures
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

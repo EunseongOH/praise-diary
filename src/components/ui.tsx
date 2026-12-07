@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes, CSSProperties } from 'react';
+import type { ReactNode, RefObject, ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes, CSSProperties } from 'react';
 import { Icon, type IconName } from './icons';
 
 /** Shared icon control, v0.5: 44px target, 20px SVG, internal focus. */
@@ -162,37 +162,55 @@ export function SegmentedChoice<T extends string>({ options, value, onChange, la
   </div>;
 }
 
-export function Toggle({ label, description, checked, onChange }: {
-  label: string; description?: string; checked: boolean; onChange: (checked: boolean) => void;
+/** Immediate setting with a single full-row tap target, as in SEED's selectable list items. */
+export function Toggle({ label, description, checked, onChange, disabled = false }: {
+  label: string; description?: string; checked: boolean; disabled?: boolean;
+  onChange: (checked: boolean) => void;
 }) {
-  return <label className="setting-switch-row">
-    <span className="setting-switch-row__copy"><strong>{label}</strong>{description && <small>{description}</small>}</span>
-    <input className="sr-only switch-native" type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+  const descriptionId = useId();
+  return <label className="setting-switch-row" aria-busy={disabled}>
+    <span className="setting-switch-row__copy">
+      <strong>{label}</strong>{description && <small id={descriptionId}>{description}</small>}
+    </span>
+    <input className="sr-only switch-native" type="checkbox" role="switch" aria-label={label}
+      aria-describedby={description ? descriptionId : undefined}
+      checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     <span className={`switch ${checked ? 'switch--active' : ''}`} aria-hidden="true"><span className="switch__thumb" /></span>
   </label>;
 }
 
-export function SettingRow({ title, detail, onClick }: { title: string; detail?: string; onClick: () => void }) {
-  return <button type="button" className="setting-row" onClick={onClick}>
-    <span>{title}</span>
-    <span className="setting-row__value">{detail && <span>{detail}</span>}<Icon name="chevron-right" size="inline"/></span>
+/** Navigation row: action, title and the current setting value remain one accessible control. */
+export function SettingRow({ title, detail, description, onClick, disabled = false }: {
+  title: string; detail?: string; description?: string; disabled?: boolean; onClick: () => void;
+}) {
+  const descriptionId = useId(), detailId = useId();
+  return <button type="button" className="setting-row" aria-label={title}
+    aria-describedby={[description ? descriptionId : '', detail ? detailId : ''].filter(Boolean).join(' ') || undefined}
+    onClick={onClick} disabled={disabled}>
+    <span className="setting-row__copy">
+      <span className="setting-row__title">{title}</span>
+      {description && <span className="setting-row__description" id={descriptionId}>{description}</span>}
+    </span>
+    <span className="setting-row__value">
+      {detail && <span id={detailId}>{detail}</span>}
+      <Icon name="chevron-right" size="inline"/>
+    </span>
   </button>;
 }
 
-export function Dialog({ title, description, children, confirmLabel, confirmDisabled, onConfirm, onCancel, danger = false }: {
-  title: string; description?: string; children?: ReactNode; confirmLabel: string; confirmDisabled?: boolean;
-  onConfirm: () => void; onCancel: () => void; danger?: boolean;
-}) {
-  const dialogRef = useRef<HTMLElement>(null);
-  const cancelRef = useRef(onCancel);
-  cancelRef.current = onCancel;
+/** Focus stays inside the open dialog and then returns to where it was. Escape closes it.
+ * @param first selectors for the first focus, best one first
+ */
+export function useModal(dialogRef: RefObject<HTMLElement>, onDismiss: () => void, first: string[] = []) {
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const initial = dialogRef.current?.querySelector<HTMLInputElement>('input:not([disabled])')
-      ?? dialogRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])');
+    const initial = [...first, 'input:not([disabled])', 'button:not([disabled])']
+      .map(selector => dialogRef.current?.querySelector<HTMLElement>(selector)).find(Boolean);
     initial?.focus();
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); cancelRef.current(); return; }
+      if (event.key === 'Escape') { event.preventDefault(); dismissRef.current(); return; }
       if (event.key !== 'Tab') return;
       const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -205,11 +223,19 @@ export function Dialog({ title, description, children, confirmLabel, confirmDisa
     document.addEventListener('keydown', handleKey);
     return () => { document.removeEventListener('keydown', handleKey); previouslyFocused?.focus(); };
   }, []);
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+}
+
+export function Dialog({ title, description, children, confirmLabel, cancelLabel = '취소', confirmDisabled, onConfirm, onCancel, onDismiss, danger = false }: {
+  title: string; description?: string; children?: ReactNode; confirmLabel: string; cancelLabel?: string; confirmDisabled?: boolean;
+  onConfirm: () => void; onCancel: () => void; onDismiss?: () => void; danger?: boolean;
+}) {
+  const dialogRef = useRef<HTMLElement>(null);
+  useModal(dialogRef, onDismiss ?? onCancel);
+  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) (onDismiss ?? onCancel)(); }}>
     <section ref={dialogRef} className="dialog" role="alertdialog" aria-modal="true" aria-label={title}>
       <Stack gap="component">
         <Stack gap="controls"><h2>{title}</h2>{description && <p>{description}</p>}{children}</Stack>
-        <ActionGroup><TextAction onClick={onCancel}>취소</TextAction><Button size="compact" variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</Button></ActionGroup>
+        <ActionGroup><TextAction onClick={onCancel}>{cancelLabel}</TextAction><Button size="compact" variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={confirmDisabled}>{confirmLabel}</Button></ActionGroup>
       </Stack>
     </section>
   </div>;

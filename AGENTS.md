@@ -75,3 +75,28 @@
 - 모든 서비스 제공 팝업/검수 화면은 공통 커스텀 UI를 사용. `foundation/v13-native-popup-rules.md`와 `npm run check:popups` 준수. OS 키보드/권한창 및 보조기술은 예외.
 - 검색 전용 plain 입력의 포커스는 직선 하단선 1→2px; 범용 outline field와 동일하게 강제하지 않는다. 텍스트 필터는 위치 고정, 선택 강조색+밑줄, 불필요한 달력/체크 아이콘 제거. 기간은 연·월 그리드. 44px 터치 영역 및 키보드 초점 유지.
 - 사용자 검수용 독립 HTML은 비교 시안일 뿐 실제 React 통합 검증을 대체하지 않는다. 최신 커밋의 CI/build/E2E 성공 전 main 병합 금지. 검색어 및 일기/마음 원문은 로그·분석·URL에 포함하지 않는다.
+- **[2026-12-06 v0.16 우선]** 검색 모달의 기간 필터와 결과 개수 표시는 없앴다. 검색은 서버(`POST /archive/search`)에서 제목·본문·덧붙인 마음을 찾고, 400ms 자동 검색, 30개씩 커서로 더 보기. `archive-f.md` v0.16과 `docs/spec/50`이 위 v0.15 문구보다 우선한다.
+
+## 2026-12-01 Claude Code 통합 인수인계 (기존의 오래된 연구 지침보다 최신)
+- **우선 참고:** `CLAUDE.md`, `docs/prompts/46_Claude_Code_Full_Product_Graphics_Backend_Audit.md`, `docs/handoff/43_Product_Decisions_2026-12-01.md`, `docs/handoff/44_Full_Flow_Graphics_QA_2026-12-01.md`, `docs/handoff/45_Backend_Integration_Security_Cost_2026-12-01.md`.
+- 2026-11-27 PR #15 `fix/ait-snowflake-motion-full-qa`가 최신 기능 검수 브랜치. `main`에 PR #7~#15가 자동 병합된 것이 아니다. 실제 현재 브랜치/사용자 로컬 미커밋 파일 확인. 강제 reset/clean/merge/배포 금지.
+- 상단의 예전 안내 중 `npm run build` 미검증, SDK 미연결, 눈꽃 렌더러 미연결, 도감 A/B 미선정, 전체 UI 배경 `#0C1111` 등의 **오래된 당시 상태**는 더 이상 현재 구현의 사실이 아닐 수 있다. 현재 `src/styles/tokens.css`(다크 퍼플)·`src/graphics/artworkRegistry.ts`·`apps-in-toss.config.ts`·최신 커밋·CI 우선.
+- **도감 B형 연속 2열 확정**, 일기 아카이브 F안·검색 underline A, 공통 Popup v0.13 유지. 모든 그래픽 등장 화면에서 실제 본문 source ledger/날짜/시드/원문 revision/모션·완성·캐시 정합 테스트.
+- **12월 정식 목표 일수 미확정(targetDays:null)**, **1월 그래픽 아직 제작 전**, 실제 월별 스냅샷·Toss 인증·클라우드 원본 저장 아직 미완료. 샌드박스 모션 CI를 실제 WebView/전체 제품 출시 QA로 오인하지 않음.
+
+## 2026-12-01 기존 Firebase 프로젝트 (Claude Code 신규 필독)
+- 사용자가 **Firebase 프로젝트 `dajeongrok-a5f49`만 미리 생성**했음. **재생성 금지**, 프로젝트 요금제/Firestore/Auth/Web App/리전/Rules/Functions 실제 상태는 아직 확인 전. `docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md` 우선.
+- Claude Code 공식 Firebase plugin/MCP + Firebase CLI로 **명시된 Google 계정 권한의 이 프로젝트만** 확인. `firebase projects:list`의 반환 ID 검증; GitHub는 별개 `EunseongOH` 계정 확인. 실제 로그인 인증 정보는 공개하지 않음.
+- **로컬 `demo-dajeongrok-local` Auth/Firestore Emulator에서 실사용자 없는 테스트 먼저**, 보안 rules/A·B 계정 분리/캐시/데이터 revision. 신규 DB 지역(서울 우선 검토)은 생성 후 변경 불가. 사용자 승인 없이 DB 생성/Blaze 과금/Rules·Functions 배포·실 데이터 조작 금지.
+- Rules 초안 `reduceMotion`와 앱 계약 `reducedMotion` 차이, 회고 내장배열과 Repository 1:N 차이는 실제 adapter 구현 전 확정/테스트 필요. Firebase SDK를 화면 컴포넌트에 직접 분산 연결하지 않는다.
+
+## 작품 성장 방향·글자 반영 범위·1일차 움직임 [2026-12-01 사용자 확정]
+- `docs/handoff/48_User_Decisions_Artwork_Growth_and_Glyphs_2026-12-01.md`가 위의 "아래→위" 규칙보다 우선한다. 눈꽃은 중심→바깥으로 자라고, 이후 작품은 모양에 맞는 방향을 고른다. 본문 글자는 후보이며 전부 보일 필요는 없지만, 보이는 글자의 출처는 정확해야 한다. 눈꽃은 1일차부터 일부 글자가 움직인다.
+
+## 초안 이중 저장·토스 인증 구현 현황 [2026-12-01]
+- 신규·수정 초안의 기기+서버 저장은 **에뮬레이터 전용 빌드에서만** 동작한다. 기본 앱은 기기에만 저장한다. 결과와 결정이 필요한 항목은 `docs/qa/dual-draft-results-2026-12-01.md`를 본다.
+- 화면에서는 `src/data/draftSync.ts`만 사용한다. 새 일기는 서버 API의 `commitEntry`로만 저장하며, Rules에서 클라이언트의 일기 생성을 다시 허용하지 않는다.
+- 토스 mTLS 인증과 Secret Manager 절차는 `docs/backend/toss-auth-mtls.md`를 따른다. 인증서·키·`AUTH_UID_PEPPER`는 저장소와 `VITE_` 환경변수에 넣지 않는다. 커밋 전에 `npm run check:secrets`를 실행한다.
+- 새 일기 날짜는 `docs/spec/46_Entry_Date_Window_and_Calendar_First_Write_2026-12-01.md`를 따른다. 서버는 `userLifecycle.joinedAt`과 서버 시각으로 검사한다. **`joinedAt`을 바꾸거나, 없는 값을 현재 시각으로 채우지 않는다.** 화면의 '오늘'도 `DiaryBackend.now()`(서버 시각)로 계산한다. 결과는 `docs/qa/entry-date-window-results-2026-12-01.md`를 본다.
+- **마감된 달의 작품에는 새 기록을 넣지 않는다**(`docs/spec/47_Past_Month_Diary_Artwork_Freeze_2026-12-01.md`). 마감 시점과 마감 후 수정·삭제는 `docs/spec/48_Artwork_Close_by_Day_Boundary_and_Edit_Correction_2026-12-02.md` 우선: 하루 경계에 마감하고, 경계는 서버 API로만 바꾸며, 작품에 들어간 글을 고치면 작품을 최신 본문으로 정정한다(이전 본문 보관 금지, 성장·완성 모션 없음). 작품과 작품 일수에는 `artworkEntries()`·`writtenDays()`, 달력·목록·검색에는 전체 기록을 쓴다. 두 값을 같은 변수로 합치지 않는다. 마감 여부는 서버만 정하며, Rules에서 클라이언트의 일기 수정을 다시 허용하지 않는다. 본문을 메모리에 보관하는 새 작품 렌더러는 `clearArtworkCaches()`에도 추가한다.
+- `dist-draft-sync`는 누구나 임의의 이름으로 로그인할 수 있으므로 배포하지 않는다.

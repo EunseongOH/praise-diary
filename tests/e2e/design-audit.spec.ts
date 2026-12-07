@@ -17,6 +17,6 @@ for(const width of [320,390,430])test('settings, saved, dialog and shell geometr
  await dlg.getByRole('button',{name:'취소'}).click();await page.getByRole('button',{name:'뒤로가기'}).click();
  if(width===320){await page.evaluate(()=>document.documentElement.style.fontSize='200%');expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();await page.evaluate(()=>document.documentElement.style.fontSize='')}
  await page.getByRole('button',{name:'뒤로가기'}).click();await page.getByRole('button',{name:'칭찬 남기기',exact:true}).click();await page.getByRole('textbox',{name:'나에게 남길 칭찬'}).fill('검수 저장');await page.getByRole('button',{name:'칭찬 남기기',exact:true}).click();
- await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();expect(await page.locator('.action-stack').evaluate(e=>({gap:getComputedStyle(e).gap,margin:getComputedStyle(e).marginTop}))).toEqual({gap:'8px',margin:'0px'});
+ await expect(page.locator('.home-integrated')).toBeVisible();await expect(page.locator('.home-save-feedback__message')).toBeVisible();await expect(page.getByRole('button',{name:'칭찬 하나 더 남기기'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });

@@ -8,9 +8,16 @@ const PROMPTS = [
   { category: 'recovery', today: '오늘 힘들어도 나를 잘 지킨 순간은 언제였나요?', yesterday: '어제 힘들어도 나를 잘 지킨 순간은 언제였나요?' },
   { category: 'gratitude', today: '오늘 고맙다고 느낀 나의 모습은 무엇인가요?', yesterday: '어제 고맙다고 느낀 나의 모습은 무엇이었나요?' },
   { category: 'achievement', today: '오늘 하나라도 해낸 일이 있다면 무엇인가요?', yesterday: '어제 하나라도 해낸 일이 있다면 무엇이었나요?' },
-];
+].map(prompt => ({ ...prompt, past: prompt.yesterday.replace('어제', '그날') }));
 
 export type Prompt = (typeof PROMPTS)[number];
+export type PromptDay = 'today' | 'yesterday' | 'past';
+
+/** Finds the question a draft was started with, so that its wording can follow a later date change. */
+export function findPrompt(text?: string): { prompt: Prompt; day: PromptDay } | undefined {
+  for (const prompt of PROMPTS) for (const day of ['today', 'yesterday', 'past'] as const) if (prompt[day] === text) return { prompt, day };
+  return undefined;
+}
 
 export function pickPrompts(previous: Prompt[] = []): Prompt[] {
   const sorted = [...PROMPTS];

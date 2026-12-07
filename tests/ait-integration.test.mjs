@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs';
+
+const read = path => fs.readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const m=JSON.parse(read('docs/launch/app-registration.draft.json'));
+const pkg=JSON.parse(read('package.json'));
+test('AIT 3.x config is tied to registered dajeongrok and has no unnecessary permissions',()=>{
+  const config=read('apps-in-toss.config.ts');
+  assert.match(config, /@apps-in-toss\/web-framework\/config/);
+  assert.match(config,/appName: 'dajeongrok'/);
+  assert.match(config,/webBundleDir: 'dist'/);
+  assert.match(config,/permissions: \[\]/);
+  assert.match(config,/withBackButton: true/);
+  assert.ok(pkg.dependencies['@apps-in-toss/web-framework'].startsWith('^3.'));
+  assert.ok(pkg.devDependencies['@apps-in-toss/devtools'].startsWith('^3.'));
+  assert.ok(!fs.existsSync(new URL('../granite.config.ts',import.meta.url)));
+});
+test('release is fail-closed until every account, privacy and Toss QA gate is complete',()=>{
+  assert.ok(pkg.scripts['bundle:ait:release'].includes('audit:ait:strict'));
+  assert.equal(m.releaseEvidence.realTossCodeExchangeVerified,false);
+  assert.equal(m.releaseEvidence.durableEntriesAndRecoveryTested,false);
+  assert.equal(m.releaseEvidence.crossUserPrivacyTestsPassed,false);
+});
+test('review bundle is clearly marked, does not ship personal sample diaries or production signing secrets',()=>{
+ const builder=read('scripts/build-ait-review.mjs');
+ const app=read('src/screens/App.tsx');
+ assert.match(builder,/VITE_AIT_REVIEW_BUILD: live \? '' : '1'/); // the QR sandbox is the review build; live-test is not
+ assert.match(builder,/VITE_DEMO_DATE: ''/);
+ assert.match(builder,/VITE_SNOWFLAKE_COMPLETION_REPLAY: ''/);
+ assert.match(app,/실제 일기나 개인정보를 입력하지 마세요/);
+ assert.match(app,/graniteEvent.addEventListener\('backEvent'/);
+});
+test('App-in-Toss name, subtitle and long description meet visible console limits',()=>{
+ assert.equal(m.product.englishDisplayName,'Dajeongrok');
+ assert.ok([...m.product.englishDisplayName].length<=15);
+ assert.ok([...m.product.shortDescription].length<=20);
+ assert.ok([...m.product.detailDescription].length<=500);
+ assert.ok([...m.product.detailDescription].length>200);
+ assert.equal(m.product.appNameRegistered,'dajeongrok');
+ assert.ok(m.product.detailDescription.includes('작품'));
+ assert.ok(m.product.detailDescription.includes('포춘쿠키'));
+ assert.ok(m.product.detailDescription.includes('칭찬일기'));
+});
+
+test('AIT sandbox tests REAL idle, first, growth, same-day, completion, reduced motion without saving fake entries', () => {
+ const source=read('src/screens/SandboxSnowflakeQA.tsx');
+ const app=read('src/screens/App.tsx');
+ const engine=read('src/graphics/snowflake/SnowflakeArtwork.tsx');
+ const css=read('src/styles/components.css');
+ const smoke=read('scripts/smoke-ait-snowflake.mjs');
+ assert.match(source,/previewFor\(theme\)/);
+ assert.match(source,/variant=\{eventScenario \? 'saved' : 'home'\}/);
+ assert.match(source,/id: 'additional-praise-ait-qa-/);
+ for(const mode of ["'idle'", "'first'", "'growth'", "'addition'", "'complete'", "'reduced'"]) {
+   assert.ok(source.includes(mode), 'missing scene '+mode);
+ }
+ assert.doesNotMatch(source,/variant="preview"|\breducedMotion variant="preview"/);
+ assert.doesNotMatch(source,/saveState|localStorage|sessionStorage/);
+ assert.match(engine,/event\.before\.length === 0/);
+ assert.match(engine,/function SnowflakeFirstGrowth/);
+ assert.match(css,/@keyframes snowflake-first-grow/);
+ assert.match(smoke,/idle motion must move glyphs/);
+ assert.match(smoke,/First-day centre-out reveal/);
+ assert.match(css,/@keyframes snowflake-first-grow \{[^@]*from \{ clip-path: circle\(0 at 50% 50%\)/);
+ assert.match(smoke,/canvas\[data-fx="reward"\]/);
+ assert.match(smoke,/OS prefers-reduced-motion/);
+ assert.match(app,/aitReview && sandboxSnowflakeOpen/);
+ assert.match(app,/sandboxSnowflakeOpen.*setSandboxSnowflakeOpen\(false\)/);
+});

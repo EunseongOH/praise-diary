@@ -1,0 +1,823 @@
+{
+ "at": "2026-12-07T17:40:10.441Z",
+ "desktop": [
+  {
+   "name": "v10",
+   "avgFps": 41.2,
+   "p95FrameMs": 66.7,
+   "maxFrameMs": 83.3,
+   "longFrames": 27,
+   "avgRenderMs": null,
+   "heapMB": 9.5,
+   "gl": null,
+   "domContentLoadedMs": 60,
+   "loadMs": 60
+  },
+  {
+   "name": "svg",
+   "avgFps": 43.4,
+   "p95FrameMs": 66.7,
+   "maxFrameMs": 83.4,
+   "longFrames": 19,
+   "avgRenderMs": null,
+   "heapMB": 9.5,
+   "gl": null,
+   "domContentLoadedMs": 41,
+   "loadMs": 41
+  },
+  {
+   "name": "3d-clear",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.42,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1224.6
+   },
+   "domContentLoadedMs": 34,
+   "loadMs": 34
+  },
+  {
+   "name": "3d-soft",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.47,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 330.2
+   },
+   "domContentLoadedMs": 65,
+   "loadMs": 65
+  },
+  {
+   "name": "3d-refraction",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.5,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 228.5
+   },
+   "domContentLoadedMs": 41,
+   "loadMs": 41
+  },
+  {
+   "name": "3d-clear-lowpower",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.44,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     465,
+     480
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 174.4
+   },
+   "domContentLoadedMs": 33,
+   "loadMs": 33
+  },
+  {
+   "name": "15-v10-none",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.5,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 219.1
+   },
+   "domContentLoadedMs": 34,
+   "loadMs": 34
+  },
+  {
+   "name": "15-v10-soft",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.5,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 221.1
+   },
+   "domContentLoadedMs": 35,
+   "loadMs": 35
+  },
+  {
+   "name": "15-v10-shadowmap",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.58,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 989.5
+   },
+   "domContentLoadedMs": 38,
+   "loadMs": 38
+  },
+  {
+   "name": "15-scatter-none",
+   "avgFps": 60,
+   "p95FrameMs": 16.8,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.49,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 200.4
+   },
+   "domContentLoadedMs": 39,
+   "loadMs": 39
+  },
+  {
+   "name": "15-scatter-soft",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.49,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 209.6
+   },
+   "domContentLoadedMs": 37,
+   "loadMs": 37
+  },
+  {
+   "name": "15-scatter-shadowmap",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.61,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 241.7
+   },
+   "domContentLoadedMs": 43,
+   "loadMs": 43
+  },
+  {
+   "name": "15-nested-none",
+   "avgFps": 60,
+   "p95FrameMs": 16.8,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.43,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 214.3
+   },
+   "domContentLoadedMs": 40,
+   "loadMs": 40
+  },
+  {
+   "name": "15-nested-soft",
+   "avgFps": 60,
+   "p95FrameMs": 16.8,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.52,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 216.1
+   },
+   "domContentLoadedMs": 36,
+   "loadMs": 36
+  },
+  {
+   "name": "15-nested-shadowmap",
+   "avgFps": 60,
+   "p95FrameMs": 16.8,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.66,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 223.6
+   },
+   "domContentLoadedMs": 36,
+   "loadMs": 36
+  },
+  {
+   "name": "15-settle-none",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 0.92,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 206.6
+   },
+   "domContentLoadedMs": 39,
+   "loadMs": 39
+  },
+  {
+   "name": "15-settle-soft",
+   "avgFps": 60,
+   "p95FrameMs": 16.7,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 1.37,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1971.4
+   },
+   "domContentLoadedMs": 55,
+   "loadMs": 55
+  },
+  {
+   "name": "15-settle-shadowmap",
+   "avgFps": 60,
+   "p95FrameMs": 16.8,
+   "maxFrameMs": 16.8,
+   "longFrames": 0,
+   "avgRenderMs": 1.9,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 2011.9
+   },
+   "domContentLoadedMs": 68,
+   "loadMs": 69
+  }
+ ],
+ "mobileEmulation": [
+  {
+   "name": "v10",
+   "avgFps": 30.6,
+   "p95FrameMs": 83.3,
+   "maxFrameMs": 100.1,
+   "longFrames": 33,
+   "avgRenderMs": null,
+   "heapMB": 9.5,
+   "gl": null,
+   "domContentLoadedMs": 121,
+   "loadMs": 121
+  },
+  {
+   "name": "svg",
+   "avgFps": 30.2,
+   "p95FrameMs": 83.3,
+   "maxFrameMs": 133.3,
+   "longFrames": 31,
+   "avgRenderMs": null,
+   "heapMB": 9.5,
+   "gl": null,
+   "domContentLoadedMs": 119,
+   "loadMs": 120
+  },
+  {
+   "name": "3d-clear",
+   "avgFps": 57.8,
+   "p95FrameMs": 16.8,
+   "maxFrameMs": 50,
+   "longFrames": 5,
+   "avgRenderMs": 6.14,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 2191.4
+   },
+   "domContentLoadedMs": 94,
+   "loadMs": 94
+  },
+  {
+   "name": "3d-soft",
+   "avgFps": 57.8,
+   "p95FrameMs": 16.8,
+   "maxFrameMs": 33.4,
+   "longFrames": 6,
+   "avgRenderMs": 7.25,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 816
+   },
+   "domContentLoadedMs": 139,
+   "loadMs": 139
+  },
+  {
+   "name": "3d-refraction",
+   "avgFps": 54.5,
+   "p95FrameMs": 33.3,
+   "maxFrameMs": 33.4,
+   "longFrames": 15,
+   "avgRenderMs": 8.08,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 907.9
+   },
+   "domContentLoadedMs": 108,
+   "loadMs": 108
+  },
+  {
+   "name": "3d-clear-lowpower",
+   "avgFps": 54.8,
+   "p95FrameMs": 33.3,
+   "maxFrameMs": 50,
+   "longFrames": 10,
+   "avgRenderMs": 7.74,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 11,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     465,
+     480
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 847.5
+   },
+   "domContentLoadedMs": 154,
+   "loadMs": 154
+  },
+  {
+   "name": "15-v10-none",
+   "avgFps": 48.6,
+   "p95FrameMs": 33.4,
+   "maxFrameMs": 66.7,
+   "longFrames": 25,
+   "avgRenderMs": 10.18,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1390.2
+   },
+   "domContentLoadedMs": 156,
+   "loadMs": 156
+  },
+  {
+   "name": "15-v10-soft",
+   "avgFps": 47.6,
+   "p95FrameMs": 33.4,
+   "maxFrameMs": 66.6,
+   "longFrames": 28,
+   "avgRenderMs": 10.66,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1254.4
+   },
+   "domContentLoadedMs": 174,
+   "loadMs": 174
+  },
+  {
+   "name": "15-v10-shadowmap",
+   "avgFps": 44.5,
+   "p95FrameMs": 50,
+   "maxFrameMs": 66.7,
+   "longFrames": 30,
+   "avgRenderMs": 12.14,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 2409.8
+   },
+   "domContentLoadedMs": 152,
+   "loadMs": 152
+  },
+  {
+   "name": "15-scatter-none",
+   "avgFps": 46.4,
+   "p95FrameMs": 33.4,
+   "maxFrameMs": 66.7,
+   "longFrames": 26,
+   "avgRenderMs": 10.87,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1011.5
+   },
+   "domContentLoadedMs": 127,
+   "loadMs": 127
+  },
+  {
+   "name": "15-scatter-soft",
+   "avgFps": 48.2,
+   "p95FrameMs": 33.4,
+   "maxFrameMs": 66.7,
+   "longFrames": 27,
+   "avgRenderMs": 10.25,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1008.2
+   },
+   "domContentLoadedMs": 114,
+   "loadMs": 114
+  },
+  {
+   "name": "15-scatter-shadowmap",
+   "avgFps": 46.3,
+   "p95FrameMs": 49.9,
+   "maxFrameMs": 66.7,
+   "longFrames": 24,
+   "avgRenderMs": 11.95,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1283.7
+   },
+   "domContentLoadedMs": 188,
+   "loadMs": 189
+  },
+  {
+   "name": "15-nested-none",
+   "avgFps": 46.4,
+   "p95FrameMs": 50,
+   "maxFrameMs": 66.7,
+   "longFrames": 28,
+   "avgRenderMs": 10.31,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1006
+   },
+   "domContentLoadedMs": 177,
+   "loadMs": 177
+  },
+  {
+   "name": "15-nested-soft",
+   "avgFps": 53.4,
+   "p95FrameMs": 33.4,
+   "maxFrameMs": 50,
+   "longFrames": 18,
+   "avgRenderMs": 9.35,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1051.7
+   },
+   "domContentLoadedMs": 156,
+   "loadMs": 157
+  },
+  {
+   "name": "15-nested-shadowmap",
+   "avgFps": 48.2,
+   "p95FrameMs": 33.4,
+   "maxFrameMs": 50,
+   "longFrames": 30,
+   "avgRenderMs": 11.36,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 956.9
+   },
+   "domContentLoadedMs": 138,
+   "loadMs": 138
+  },
+  {
+   "name": "15-settle-none",
+   "avgFps": 53.3,
+   "p95FrameMs": 33.3,
+   "maxFrameMs": 50,
+   "longFrames": 16,
+   "avgRenderMs": 8.96,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1094.9
+   },
+   "domContentLoadedMs": 118,
+   "loadMs": 118
+  },
+  {
+   "name": "15-settle-soft",
+   "avgFps": 54.5,
+   "p95FrameMs": 33.3,
+   "maxFrameMs": 50,
+   "longFrames": 13,
+   "avgRenderMs": 8.68,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 2,
+    "triangles": 384,
+    "geometries": 19,
+    "textures": 6,
+    "programs": 11,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1235.3
+   },
+   "domContentLoadedMs": 133,
+   "loadMs": 134
+  },
+  {
+   "name": "15-settle-shadowmap",
+   "avgFps": 50.4,
+   "p95FrameMs": 33.4,
+   "maxFrameMs": 50.1,
+   "longFrames": 24,
+   "avgRenderMs": 10.76,
+   "heapMB": 9.5,
+   "gl": {
+    "calls": 3,
+    "triangles": 576,
+    "geometries": 19,
+    "textures": 8,
+    "programs": 12,
+    "drawingBuffer": [
+     620,
+     640
+    ],
+    "gpu": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "createMs": 1217
+   },
+   "domContentLoadedMs": 123,
+   "loadMs": 123
+  }
+ ]
+}

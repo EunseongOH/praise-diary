@@ -30,7 +30,7 @@ for(const width of [320,390,430]){
   await page.getByRole('button',{name:'닫기',exact:true}).click();
   await page.getByRole('button',{name:'홈',exact:true}).click();
   await page.getByRole('button',{name:'달력으로 보기'}).click();
-  await page.getByRole('button',{name:today+' 기록 보기',exact:true}).click();
+  await page.locator(`[data-date="${today}"]`).click();await page.getByRole('button',{name:'이날의 칭찬 보기',exact:true}).click();
   await page.getByRole('button').filter({hasText:'나의 속도'}).click();
   await expect(page.getByText('오늘 다시 만나서 좋았어.',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'덧붙인 마음 관리'}).click();await page.getByRole('button',{name:'수정하기',exact:true}).click();

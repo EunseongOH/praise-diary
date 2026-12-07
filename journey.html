@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1E1C27" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+    <title>다정록 검수 시나리오</title>
+    <style>
+      :root{color-scheme:dark;--bg:#1E1C27;--surface:#282631;--line:#585164;--ink:#E9E4F2;--muted:#B8AEC8}
+      *{box-sizing:border-box}
+      body{margin:0;background:var(--bg);color:var(--ink);font:400 1rem/1.6 "Pretendard Variable",system-ui,sans-serif}
+      main{max-width:480px;margin:0 auto;padding:24px 20px 40px}
+      h1{font-size:1.25rem;margin:8px 0 4px}
+      p{color:var(--muted);font-size:.875rem;margin:0 0 16px}
+      ol{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+      li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+      a{color:inherit}
+      .open{flex:1;display:block;padding:12px 16px;min-height:48px;text-decoration:none}
+      .open strong{display:block;font-weight:600}
+      .open span{display:block;color:var(--muted);font-size:.8125rem}
+      .reset{flex:none;padding:12px 16px;min-height:48px;display:flex;align-items:center;color:var(--muted);font-size:.8125rem}
+      a:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:12px}
+      footer{margin-top:20px;color:var(--muted);font-size:.8125rem}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>다정록 전체 여정 검수</h1>
+      <p>실제 앱 화면에 시나리오별 가상 기록을 넣어 엽니다. 시나리오끼리, 그리고 기존 기록과 분리되며 서버에 저장하지 않아요.
+        같은 탭에서 새로고침하면 재방문처럼 이어지고, ‘처음부터’는 그 시나리오만 초기화해요.</p>
+      <ol>
+        <li><a class="open" href="./?journey=new"><strong>신규 사용자</strong><span>첫 스플래시 → 첫 방문 소개 → 빈 홈 → 첫 기록</span></a><a class="reset" href="./?journey=new&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=return"><strong>재방문 사용자</strong><span>짧은 브랜드 진입 → 기록 6개가 있는 홈</span></a><a class="reset" href="./?journey=return&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=empty-return"><strong>기록 없는 재방문</strong><span>짧은 브랜드 진입 → 빈 홈</span></a><a class="reset" href="./?journey=empty-return&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=one"><strong>기록 1개</strong><span>첫 눈꽃, 같은 날·다른 날 저장 후 성장 연출</span></a><a class="reset" href="./?journey=one&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=ten"><strong>기록 10개</strong><span>꺼내보기 해제 → 3D 유리병 → 원문 읽기</span></a><a class="reset" href="./?journey=ten&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=sixty"><strong>기록 64개</strong><span>병 속 쪽지 최대 15개, 긴 목록·검색</span></a><a class="reset" href="./?journey=sixty&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=no-gpu"><strong>그래픽 미지원</strong><span>WebGL2가 없는 기기처럼 SVG 유리병으로 꺼내보기</span></a><a class="reset" href="./?journey=no-gpu&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=reduce"><strong>움직임 줄이기</strong><span>설정이 켜진 상태로 첫 방문부터 전체 흐름</span></a><a class="reset" href="./?journey=reduce&amp;reset=1">처음부터</a></li>
+        <li><a class="open" href="./?journey=new-month"><strong>새로운 달 첫 진입</strong><span>이달의 작품 소개 → 기존 기록이 있는 홈</span></a><a class="reset" href="./?journey=new-month&amp;reset=1">처음부터</a></li>
+      </ol>
+      <footer>검수 전용 빌드(VITE_JOURNEY_REVIEW=1)에서만 있는 페이지예요. 실제 일기나 개인정보를 입력하지 마세요.</footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,34 @@
+name: Dajeongrok AIT sandbox-only review artifact
+
+on:
+  push:
+    branches: [feat/dajeongrok-b-pile-release-integration-20261208]
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Check code and references before packaging
+        run: npm run check
+      - name: Build review-only Apps-in-Toss package
+        run: npm run bundle:ait:review
+      - name: Scan unpacked application for secrets
+        run: npm run check:secrets
+      - name: Upload sandbox bundle (NOT FOR PRODUCTION)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dajeongrok-B-pile-SANDBOX-ONLY
+          path: |
+            *.ait
+            dist/*.ait
+            build/*.ait
+            dist/ait-build.json
+          if-no-files-found: error
+          retention-days: 14
