@@ -83,7 +83,11 @@
 .rediscover-jar-loading{grid-column:1;grid-row:1;display:flex;align-items:center;justify-content:center;
   width:100%;height:100%;min-width:0;padding:var(--space-3);box-sizing:border-box;
   color:var(--muted);font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);
-  text-align:center;overflow-wrap:anywhere}
+  text-align:center;overflow-wrap:anywhere;
+  /* Usually the glass is ready within a few frames: the words appear only if it takes noticeably long, so a fast
+     device never flashes text before the jar. */
+  animation:rediscover-loading-in .2s ease-out .45s both}
+@keyframes rediscover-loading-in{from{opacity:0}to{opacity:1}}
 .rediscover-screen[data-locked=true] .rediscover-visual-host{width:min(100%,248px)}
 @media(max-width:348px){.rediscover-visual-host{width:min(100%,240px)}.rediscover-screen[data-locked=true] .rediscover-visual-host{width:min(100%,185px)}}
 
