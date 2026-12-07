@@ -23,6 +23,8 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Check 15-note jar thresholds and physical overlap
+        run: node --experimental-strip-types --test tests/glass-lab/note-stages.test.ts
       - name: Validate D1 schema and relational privacy constraints (no live database)
         run: python3 -m unittest discover -s backend/tests -p 'test_*.py' -v
       - name: Verify portable diary repository and Toss auth-code boundary
