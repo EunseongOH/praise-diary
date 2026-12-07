@@ -322,6 +322,7 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 
 
 /* Entry experience v1.0 — chosen brand + actual 15-day renderer; QA gated, not production onboarding. */
+.entry-experience:focus{outline:none}
 .entry-experience{position:fixed;z-index:1000;inset:0;margin-inline:auto;width:min(100%,var(--content-width));min-height:100dvh;background:var(--background);color:var(--ink);display:flex;flex-direction:column;justify-content:center;padding:max(24px,env(safe-area-inset-top)) var(--gutter) max(24px,env(safe-area-inset-bottom))}
 .entry-experience__brand-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:54% 50%;pointer-events:none}
 .entry-experience__stage{width:100%;min-height:280px;display:flex;flex:1;justify-content:center;align-items:center;text-align:center;z-index:1}

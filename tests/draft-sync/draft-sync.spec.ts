@@ -1288,6 +1288,183 @@ test('SRCH-04/20/21/22: a month list searches only its month on the server; a di
   expect(await storage(phone)).not.toContain('눈 가상');
 });
 
+test('REDISC-01..08: opening the draw reads nothing; a draw reads the text-free index once, then only the diary drawn; own saves, deletes and restores refresh the candidates; a diary deleted elsewhere is never shown', async ({ browser }) => {
+  test.setTimeout(240_000);
+  await joined('2026-12-01T00:00:00+09:00');
+  for (let i = 0; i < 12; i++) await seed(`d${String(i).padStart(2, '0')}`, `2026-12-${String(1 + i).padStart(2, '0')}`, `가상 쪽지 ${i}`);
+  await seedNote('n1', 'd05', '쪽지에 덧붙인 가상 마음 하나');
+  await seedNote('n2', 'd05', '쪽지에 덧붙인 가상 마음 둘');
+  await collection('preferences').doc('current').set({ ownerId: 'A', boundaryHour: 0, reducedMotion: true,
+    rediscoverUnlockedAt: '2026-12-12T00:00:00.000Z', postGoalCopyCounter: 0, revision: 2 });
+  // January: December's diaries are not read at start, so reading the drawn one shows in the counts.
+  const phone = await openDevice(browser, { time: '2027-01-20T12:00:00+09:00' });
+  const reads = () => phone.evaluate(() => (window as unknown as { backendReads: () => number }).backendReads());
+  // The candidates are the index in its query order (date, then ID): d00 … d11. r picks pool[floor(r * pool.length)].
+  const pickWith = (r: number) => phone.evaluate(value => { Math.random = () => value; }, r);
+  const drawButton = phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true });
+  const drawAndRead = async (r: number, text: string) => {
+    await pickWith(r);
+    const before = await reads();
+    await drawButton.click();
+    await expect(phone.getByText(text, { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect.poll(async () => (await reads()) - before, { timeout: 5_000 }).toBeGreaterThan(0);
+    await phone.waitForTimeout(300); // reflections of the drawn diary (counted once)
+    const spent = (await reads()) - before;
+    await phone.getByRole('button', { name: '닫기', exact: true }).click();
+    return spent;
+  };
+  const openDraw = async () => {
+    const before = await reads();
+    await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
+    await expect(drawButton).toBeVisible();
+    return (await reads()) - before;
+  };
+  const home = async () => {
+    const tab = phone.getByRole('button', { name: '홈', exact: true });
+    for (let i = 0; i < 5 && !await tab.isVisible(); i++) await phone.getByRole('button', { name: '뒤로가기', exact: true }).click();
+    await tab.click();
+  };
+  // REDISC-01: opening the draw screen reads nothing.
+  expect(await openDraw()).toBe(0);
+  // REDISC-02/04/08: the first draw reads the 12 index documents (no text), the one diary drawn and its reflections.
+  expect(await drawAndRead(0, '가상 쪽지 0')).toBe(12 + 1 + 1);
+  // REDISC-03/08: the next draw reuses the index: only the diary drawn (d05, the previous one excluded) and its 2 reflections.
+  expect(await drawAndRead(4.5 / 11, '가상 쪽지 5')).toBe(1 + 2);
+  await expect(phone.getByText('쪽지에 덧붙인 가상 마음 둘')).toHaveCount(0); // closed again
+  // REDISC-06: d07 is deleted on another device while this index is cached. Its text is never shown: the index is read
+  // again and the draw picks from what is there now (d05 still excluded: d00…d04, d06, d08…d11).
+  for (const name of ['entries', 'entryIndex']) await collection(name).doc('d07').delete();
+  const spent = await drawAndRead(6.5 / 11, '가상 쪽지 6'); // position 5 of the 10 left
+  await expect(phone.getByText('가상 쪽지 7', { exact: true })).toHaveCount(0);
+  expect(spent).toBe(1 + 11 + 1 + 1); // the missing diary, the index again, the diary drawn, its reflections
+  // REDISC-05: a diary saved here is a candidate at once (it is the newest, so the last of the pool).
+  await home();
+  await writeDiary(phone, '새로 남긴 가상 쪽지');
+  await openDraw();
+  expect(await drawAndRead(0.999, '새로 남긴 가상 쪽지')).toBe(12 + 1); // index again; its text is already here
+  // Deleted here: no longer a candidate.
+  await home();
+  await openDiary(phone, '새로 남긴 가상 쪽지');
+  await phone.getByRole('button', { name: '일기 삭제하기' }).click();
+  await choose(phone, '삭제하기');
+  await expect(phone.getByText('일기를 삭제했어요. 7일 안에 되살릴 수 있어요.')).toBeVisible();
+  await home();
+  await openDraw();
+  expect(await drawAndRead(0.999, '가상 쪽지 11')).toBe(11 + 1); // the index again; its text came with the list opened above
+  // Restored here: a candidate again.
+  await home();
+  await phone.getByRole('button', { name: '설정' }).click();
+  await phone.getByRole('button', { name: '기록 관리' }).click();
+  await phone.getByRole('button', { name: '최근 삭제한 기록' }).click();
+  await phone.getByRole('button', { name: '되살리기' }).first().click();
+  await expect(phone.getByText('일기를 되살렸어요.')).toBeVisible();
+  await home();
+  await openDraw();
+  expect(await drawAndRead(0.999, '새로 남긴 가상 쪽지')).toBeGreaterThanOrEqual(12);
+});
+
+test('REDISC-09: after an account switch the draw reads only the new account\'s index; the old index and text never reach its screen', async ({ browser }) => {
+  for (const user of ['A', 'B']) {
+    await lifecycle(user).set({ ownerEpoch: 1, contentEpoch: 1, status: 'active', joinedAt: new Date('2026-12-01T00:00:00+09:00') });
+    await collection('preferences', user).doc('current').set({ ownerId: user, boundaryHour: 0, reducedMotion: true,
+      rediscoverUnlockedAt: '2026-12-12T00:00:00.000Z', postGoalCopyCounter: 0, revision: 2 });
+  }
+  for (let i = 0; i < 6; i++) await seed(`a${i}`, `2026-12-0${1 + i}`, `A의 가상 쪽지 ${i}`);
+  await seed('b0', '2026-12-03', 'B의 가상 쪽지', 'B');
+  const phone = await openDevice(browser, { time: '2027-01-20T12:00:00+09:00' });
+  const reads = () => phone.evaluate(() => (window as unknown as { backendReads: () => number }).backendReads());
+  await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
+  await phone.evaluate(() => { Math.random = () => 0; });
+  await phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
+  await expect(phone.getByText('A의 가상 쪽지 0', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await phone.getByRole('button', { name: '닫기', exact: true }).click();
+  // B signs in on the same device. Everything B's page shows from its first frame is recorded.
+  await phone.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => { seen.push(document.documentElement.textContent ?? ''); }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await phone.evaluate(async () => {
+    history.replaceState(null, '', '/?emulatorUser=B');
+    await (window as unknown as { emulatorSignIn: (uid: string) => Promise<unknown> }).emulatorSignIn('B');
+  }).catch(() => 'reloaded');
+  await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+  await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
+  await phone.evaluate(() => { Math.random = () => 0; });
+  const before = await reads();
+  await phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
+  await expect(phone.getByText('B의 가상 쪽지', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await phone.waitForTimeout(300);
+  expect(await reads() - before).toBe(1 + 1 + 1); // B's index (1), B's diary, its reflections: A's cached index is gone
+  const seen = await phone.evaluate(() => (window as unknown as { seen?: string[] }).seen ?? []);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.some(text => text.includes('A의 가상'))).toBe(false);
+  expect(await storage(phone)).not.toContain('A의 가상');
+});
+
+test('REDISC-10 @perf: reads, bytes and time of a draw for 10, 100, 1,000 and 5,000 diaries (emulator and Chromium on this PC, not a bill or a phone)', async ({ browser }) => {
+  test.setTimeout(1_800_000);
+  const rows: string[] = [];
+  for (const n of [10, 100, 1_000, 5_000]) {
+    const reset = await fetch(`http://${host}:${port}/emulator/v1/projects/${PROJECT}/databases/(default)/documents`, { method: 'DELETE' });
+    expect(reset.ok).toBe(true);
+    await joined('2026-12-01T00:00:00+09:00');
+    await collection('preferences').doc('current').set({ ownerId: 'A', boundaryHour: 0, reducedMotion: true,
+      rediscoverUnlockedAt: '2026-12-12T00:00:00.000Z', postGoalCopyCounter: 0, revision: 2 });
+    // December, many a day; about 200 letters each (a typical entry is shorter). Every 10th has one reflection.
+    const user = adminDb.collection('users').doc('A');
+    for (let start = 0; start < n; start += 400) {
+      const batch = adminDb.batch();
+      for (let i = start; i < Math.min(n, start + 400); i++) {
+        const id = `p${String(i).padStart(5, '0')}`, day = `2026-12-${String(1 + (i % 31)).padStart(2, '0')}`;
+        const meta = { ownerId: 'A', entryDate: day, createdAt: `${day}T03:${String(i % 60).padStart(2, '0')}:00.000Z`, updatedAt: `${day}T03:00:00.000Z`, revision: 1 };
+        batch.set(user.collection('entries').doc(id), { ...meta, body: `가상 쪽지 ${i} ` + '오늘도 나에게 다정한 말을 건넸다. '.repeat(10) });
+        batch.set(user.collection('entryIndex').doc(id), { ...meta, reflectionCount: i % 10 === 0 ? 1 : 0 });
+        if (i % 10 === 0) batch.set(user.collection('reflections').doc(`${id}n`), { ownerId: 'A', entryId: id, body: '가상 마음', reflectionDate: '2026-12-20',
+          createdAt: '2026-12-20T03:00:00.000Z', updatedAt: '2026-12-20T03:00:00.000Z', revision: 1 });
+      }
+      await batch.commit();
+    }
+    const phone = await openDevice(browser, { time: '2027-01-20T12:00:00+09:00' });
+    const reads = () => phone.evaluate(() => (window as unknown as { backendReads: () => number }).backendReads());
+    // Bytes the page received from the Firestore emulator (uncompressed, local): Chrome's own network counter.
+    const cdp = await phone.context().newCDPSession(phone);
+    const urls = new Map<string, string>();
+    let bytes = 0;
+    cdp.on('Network.requestWillBeSent', e => urls.set(e.requestId, e.request.url));
+    cdp.on('Network.dataReceived', e => { if (urls.get(e.requestId)?.includes(`:${port}/`)) bytes += e.encodedDataLength || e.dataLength; });
+    await cdp.send('Network.enable');
+    // Started again with the counter on: Firestore keeps one long connection that would otherwise go uncounted.
+    await phone.reload();
+    await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
+    await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
+    const draw = async (r: number) => {
+      await phone.evaluate(value => { Math.random = () => value; }, r);
+      const [r0, b0, t0] = [await reads(), bytes, Date.now()];
+      await phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
+      await expect(phone.locator('.diary-content, main').getByText(/^가상 쪽지 \d+ /).first()).toBeVisible({ timeout: 60_000 });
+      const ms = Date.now() - t0;
+      await phone.waitForTimeout(500); // the reflections of the drawn diary
+      const result = { reads: (await reads()) - r0, kb: ((bytes - b0) / 1024).toFixed(1), ms };
+      await phone.getByRole('button', { name: '닫기', exact: true }).click();
+      return result;
+    };
+    const first = await draw(0.37), second = await draw(0.71);
+    // A save here empties the index cache: the next draw reads the index again (the new diary's text is already here).
+    await phone.getByRole('button', { name: '홈', exact: true }).click();
+    await writeDiary(phone, '측정용 새 가상 쪽지');
+    await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
+    const third = await draw(0.37);
+    for (const [label, m] of [['첫 꺼내보기', first], ['두 번째(캐시)', second], ['저장 뒤', third]] as const) {
+      rows.push(`| ${n} | ${label} | ${m.reads} | ${m.kb} | ${m.ms} |`);
+      console.log(rows.at(-1));
+    }
+    await cdp.detach();
+    await phone.context().close();
+  }
+  console.log(['| 일기 | 경우 | 읽기 | 받은 KB | 누르고 본문까지 ms |', '|---|---|---|---|---|', ...rows].join('\n'));
+});
+
 test('INTRO-07: the first visit belongs to the account on the server, never to the device', async ({ browser }) => {
   const open = async (user: string) => {
     const context = await browser.newContext();

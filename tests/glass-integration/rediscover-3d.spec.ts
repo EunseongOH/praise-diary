@@ -12,8 +12,10 @@ const fixture = {
   entries, reflections: [], letterDrawUnlockedAt: '2026-12-07T00:00:00Z',
   boundaryHour: 0, reducedMotion: false, ideas: [],
 };
-async function open(page: Page, data: typeof fixture = fixture) {
-  await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+09:00'));
+/** frozen: Playwright's fixed clock also stops performance.now / rAF time, so a 3D draw never advances (it stays
+ * mid-draw). Only the context-loss test wants that; every other test runs on real time. */
+async function open(page: Page, data: typeof fixture = fixture, { frozen = false } = {}) {
+  if (frozen) await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+09:00'));
   await page.route('https://**/*', route => route.abort());
   await page.addInitScript(value => {
     sessionStorage.setItem('praise-diary:prototype:v1', JSON.stringify(value));
@@ -105,7 +107,7 @@ test('leaving midway disposes the GPU scene and a new visit can draw normally', 
 });
 
 test('WebGL context loss during draw falls back without losing the selected diary', async ({ page }) => {
-  await open(page);
+  await open(page, fixture, { frozen: true });
   await rediscover(page);
   const canvas = page.locator('.rediscover-jar__canvas');
   await expect(page.locator('.rediscover-jar--three[data-ready=true]')).toBeVisible({ timeout: 20000 });
@@ -162,7 +164,6 @@ test('failed lazy WebGL chunk leaves the chosen SVG functional', async ({ page }
 });
 
 test('complete local scenario is isolated from the real session, shows ten sample diaries and renders snowflake', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-12-07T12:00:00+09:00'));
   await page.goto('/?fullFlowDemo=1');
   await expect(page.locator('.home-integrated')).toBeVisible();
   await expect(page.locator('.artwork-slot--snowflake')).toBeVisible({ timeout: 12000 });

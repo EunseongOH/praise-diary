@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useEffect, useId, useMemo, useRef, useState 
 import type { ReactNode, RefObject } from 'react';
 import { DRAW_DURATION, applyJarFrame, jarMarkup, stackCount } from '../graphics/rediscover-motion.mjs';
 import { CORKS, RIMS, improvedJarMarkup, seg } from '../dev/glassLab/neck';
+import { JOURNEY_NO_GPU } from '../data/journeyReview';
 
 /**
  * WebGL is deliberately opt-in until real iOS/Android Toss WebView verification.
@@ -82,7 +83,7 @@ export function JarArtwork(props: JarProps) {
   // A failed capability probe should not fetch the heavy WebGL chunk at all.
   // Release the disposable probe context immediately to respect mobile GPU limits.
   const [webgl2] = useState(() => {
-    if (!GLASS_3D) return false;
+    if (!GLASS_3D || JOURNEY_NO_GPU) return false; // review scenario: behave exactly like a device without WebGL2
     try {
       const gl = document.createElement('canvas').getContext('webgl2');
       const supported = Boolean(gl);
