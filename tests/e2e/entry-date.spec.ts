@@ -558,9 +558,11 @@ test('CLOSE-A: in the demo too, moving the day boundary later never reopens a mo
   await button(page, '설정').click();
   await page.getByRole('button', { name: /하루가 바뀌는 시간/ }).click();
   await page.getByText('오전 4:00').click();
+  expect(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).boundaryHour, DIARIES)).toBe(0);
+  await page.getByRole('button', { name: '저장하기' }).click();
   await expect(page.getByText('하루가 바뀌는 시간을 변경했어요.')).toBeVisible();
   expect(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)!).artworkClosedBefore, DIARIES)).toBe('2027-01');
-  await back(page); await back(page); // boundary, settings, home
+  await back(page); // saved -> settings, then home
   await plus(page).click();
   await expect(writerDate(page)).toHaveText('12월 31일'); // the diary day is December 31 again
   await body(page).fill('설정을 바꾼 뒤에 쓴 글');
