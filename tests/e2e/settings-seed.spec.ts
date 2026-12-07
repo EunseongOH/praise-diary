@@ -107,6 +107,24 @@ test('failed local preference saves retain original values and display persisten
 test('settings information presents user-facing guidance, not release checklists', async ({ page }) => {
   await openSettings(page);
   await page.getByRole('button', { name: '이용 안내', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '칭찬일기 이용 안내' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '다정록 이용 안내' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '칭찬 남기기' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '날짜와 하루가 바뀌는 시간' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '꺼내보기와 오늘의 마음' })).toBeVisible();
+  await expect(page.getByText('초안의 보관 시간은 마지막 수정 후 12시간', { exact: false })).toBeVisible();
+  await expect(page.getByText('최근 삭제한 기록’에서 7일 안에', { exact: false })).toBeVisible();
   await expect(page.getByText('운영자 문의 경로는 실제 출시 전에')).toHaveCount(0);
+});
+
+test('back without saving discards selection even after changing it twice', async ({ page }) => {
+  await openSettings(page);
+  await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
+  await page.getByRole('radio', { name: '오전 2:00' }).check();
+  await page.getByRole('radio', { name: '오전 4:00' }).check();
+  await expect(page.getByRole('button', { name: '저장하기' })).toBeEnabled();
+  await page.getByRole('button', { name: '뒤로가기' }).click();
+  await expect(page.locator('.setting-row__value').first()).toContainText('자정');
+  await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
+  await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
+  await expect(page.getByRole('button', { name: '저장하기' })).toBeDisabled();
 });
