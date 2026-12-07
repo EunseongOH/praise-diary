@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { CORE, ROLL_R, screenLength, checkPile, computePile, pileFor, registerPileTable, reachableRolls, chosenExposedRoll, settledPile, settledWithout, type Layout, type Rest } from '../../src/dev/glassLab/pile.ts';
+import { BODY, CORE, ROLL_R, svgPile, screenLength, checkPile, computePile, pileFor, registerPileTable, reachableRolls, chosenExposedRoll, settledPile, settledWithout, type Layout, type Rest } from '../../src/dev/glassLab/pile.ts';
 
 // Settled piles A/B/C (glass-jar lab): the precomputed table the lab ships, checked note by note.
 const T = 3.5, COUNTS = [1, 3, 5, 7, 9, 11, 13, 15], LAYOUTS = ['scatter', 'nested', 'settle'] as Exclude<Layout, 'v10'>[];
@@ -75,6 +75,25 @@ test('B pile picks multiple reachable upper-layer notes, never only the single h
     for (const p of choices) {
       assert.ok(p >= 0 && p < n);
       assert.deepEqual(checkPile(rests(pileFor('nested', n, T, p)), T), [], 'after any exposed roll is removed the rest remain stable');
+    }
+  }
+});
+
+test('the SVG fallback draws the B pile from the 3D camera: every roll inside the V10 jar, the same lifted roll, settled into the table pile', () => {
+  const halfWidth = (y: number) => { let w = 0; for (let i = 1; i < BODY.length; i++) { const [r0, y0] = BODY[i - 1]!, [r1, y1] = BODY[i]!; if ((y - y0!) * (y - y1!) <= 0) w = Math.max(w, r0! + (r1! - r0!) * ((y - y0!) / ((y1! - y0!) || 1))); } return w; };
+  for (const n of COUNTS) {
+    const plain = svgPile(n);
+    assert.deepEqual([...plain.order].sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i), `n${n} draws every roll once`);
+    plain.positions.forEach(([x, y, rot], i) => {
+      assert.ok(Math.abs(x! - 160) < halfWidth(y!) && y! < 308.5, `n${n} roll ${i} at ${x!.toFixed(0)},${y!.toFixed(0)} is inside the jar`);
+      assert.ok(rot! > -90 && rot! <= 90, `n${n} roll ${i} rotation ${rot}`);
+    });
+    if (n >= 7) { const xs = plain.positions.map(p => p[0]!); assert.ok(Math.max(...xs) - Math.min(...xs) > 60, `n${n} uses the floor left to right`); }
+    for (let draw = 0; draw < 4; draw++) {
+      const lift = chosenExposedRoll(pileFor('nested', n, T), draw), { positions, settle } = svgPile(n, lift), left = svgPile(n).positions;
+      assert.ok(lift >= 0 && lift < n);
+      positions.forEach((p, i) => assert.deepEqual(settle(i, 0), p, 'starts where the pile is'));
+      assert.deepEqual(positions, left, 'the same pile before the pick');
     }
   }
 });

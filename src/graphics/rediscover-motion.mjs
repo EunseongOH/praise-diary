@@ -70,8 +70,8 @@ function blend(a,b,t){const p=hex(a),q=hex(b);return '#'+p.map((v,i)=>Math.round
 function paperCurve(progress,kind=rollStyle){
  const cfg=ROLLS[kind], flat=PAPER.length*clamp(progress),remaining=PAPER.length-flat;let y=0,z=0,theta=0;const out=[{y,z,theta}];const ds=PAPER.length/PAPER.steps;
  for(let k=0;k<PAPER.steps;k++){const a=k*ds,b=(k+1)*ds;const integrate=(lo,hi,rolled)=>{if(hi<=lo)return;const mid=(lo+hi)/2,dl=hi-lo;let curv=0;if(rolled){const q=clamp((mid-flat)/Math.max(remaining,.01));const r=mix(cfg.outer,cfg.inner,Math.pow(q,.8));const lip=clamp((mid-flat)/cfg.lip);curv=mix(.25,1,ease(lip))/r;}theta+=curv*dl*.5;y+=Math.cos(theta)*dl;z+=(curlDirection==='inside'?1:-1)*Math.sin(theta)*dl;theta+=curv*dl*.5};integrate(a,Math.min(b,flat),false);integrate(Math.max(a,flat),b,true);out.push({y,z,theta})}return out}
-function paperSurface(progress=0,i=0,dark=0,flatProjection=0,kind=rollStyle){
- const cfg=ROLLS[kind],curve=paperCurve(progress,kind), [paper,light,ink]=palette[i%4], w=PAPER.width/2;
+function paperSurface(progress=0,i=0,dark=0,flatProjection=0,kind=rollStyle,colors=palette){
+ const cfg=ROLLS[kind],curve=paperCurve(progress,kind), [paper,light,ink]=colors[i%4], w=PAPER.width/2;
  // Resting roll presents its overlap edge, then turns naturally towards the reader as it opens.
  const turn=curlDirection==='inside'?-2.65*(1-seg(progress,0,.42)):0;
  const pivotY=3,pivotZ=8;
@@ -132,23 +132,24 @@ function corkV7(gid,l,r,y,variant=corkMode){
 }
 export {notePositions,pileOrder,settlePose,paperCurve,paperSurface,seg,mix};
 
-export function jarMarkup(count,pick,prefix){
+/** layout (optional): {positions,order,settle(i,t)} replaces the V10 pile (the B pile seen from the 3D camera). */
+export function jarMarkup(count,pick,prefix,layout){
  const n=Number.isInteger(count)&&count>=0&&count<=15&&(count===0||count%2===1)?count:0;
  const selected=Number.isInteger(pick)&&pick>=0&&pick<n?pick:-1;
  const gid=x=>'jar'+String(prefix).replace(/[^a-zA-Z0-9_-]/g,'')+'-'+x;
- const d=designs.round,[l,r,y]=d.neck,w=r-l,positions=notePositions(n);
+ const d=designs.round,[l,r,y]=d.neck,w=r-l,positions=layout?.positions??notePositions(n);
  const defs=`<defs><linearGradient id="${gid('glass')}" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#b8a8d6" stop-opacity=".09"/><stop offset=".22" stop-color="#a99bc6" stop-opacity=".015"/><stop offset=".77" stop-color="#a99bc6" stop-opacity=".012"/><stop offset="1" stop-color="#c4b5dd" stop-opacity=".07"/></linearGradient><linearGradient id="${gid('baseShade')}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b5a5cb" stop-opacity="0"/><stop offset=".80" stop-color="#b5a5cb" stop-opacity=".015"/><stop offset="1" stop-color="#b5a5cb" stop-opacity=".10"/></linearGradient><clipPath id="${gid('inside')}"><path d="${d.body}"/></clipPath></defs>`;
- const stationary=pileOrder(n).map(i=>{const [x,z,rot]=positions[i];return `<g class="note-pos${i===selected?' picked':''}" data-note-index="${i}" style="transform:translate(${x}px,${z}px) rotate(${rot}deg)"><g class="note-fold" ${i===selected?'data-moving-surface=""':''}><g transform="translate(0 -3) scale(${NOTE_SCALE*.83})">${paperSurface(0,i)}</g></g></g>`}).join('');
+ const stationary=(layout?.order??pileOrder(n)).map(i=>{const [x,z,rot]=positions[i];return `<g class="note-pos${i===selected?' picked':''}" data-note-index="${i}" style="transform:translate(${x}px,${z}px) rotate(${rot}deg)"><g class="note-fold" ${i===selected?'data-moving-surface=""':''}><g transform="translate(0 -3) scale(${NOTE_SCALE*.83})">${paperSurface(0,i,0,0,rollStyle,layout?.colors)}</g></g></g>`}).join('');
  return `<svg viewBox="0 0 320 330" role="presentation" aria-hidden="true">${defs}<g class="jar-body"><ellipse cx="160" cy="309" rx="91" ry="4" fill="#0c0a11" opacity=".2"/><path d="${d.body}" fill="url(#${gid('glass')})" stroke="#b9accd" stroke-width="1.55" stroke-linejoin="round"/><ellipse cx="160" cy="${y}" rx="${w/2+4}" ry="${d.rim}" fill="#211d2b" stroke="#b7a9c9" stroke-width="1.2"/><ellipse cx="160" cy="${y}" rx="${w/2-2}" ry="${d.rim-3}" fill="none" stroke="#7e718f" stroke-width=".75"/><path d="${d.body}" fill="url(#${gid('baseShade')})"/><g class="pile-interior" clip-path="url(#${gid('inside')})">${stationary}</g></g><g class="extraction-layer"></g>${glassV7(gid,d,l,r,y)}${corkV7(gid,l,r,y)}<g class="jar-body" fill="none"><path d="M${l-4} ${y} Q160 ${y+d.rim*2} ${r+4} ${y}" stroke="#d0c1df" stroke-width="1.4" stroke-linecap="round"/><path d="M${l-4} ${y} L${l-4} ${y+5} Q160 ${y+d.rim*2+6} ${r+4} ${y+5} L${r+4} ${y}" stroke="#8e7e9f" stroke-width=".85" stroke-linejoin="round"/></g></svg>`;
 }
 // V10 timeline; React controls lifecycle/navigation, this function only owns SVG transforms.
-export function applyJarFrame(root,overlay,n,pick,t){
- const [x,y,rot]=notePositions(n)[pick],picked=root.querySelector('.picked'),surface=root.querySelector('[data-moving-surface]'),lid=root.querySelector('.jar-lid'),jar=root.querySelector('svg');
+export function applyJarFrame(root,overlay,n,pick,t,layout){
+ const [x,y,rot]=(layout?.positions??notePositions(n))[pick],picked=root.querySelector('.picked'),surface=root.querySelector('[data-moving-surface]'),lid=root.querySelector('.jar-lid'),jar=root.querySelector('svg');
  if(!picked||!surface||!lid||!jar)return;
  const interior=jar.querySelector('.pile-interior'),out=jar.querySelector('.extraction-layer');
  if(t>=640&&picked.parentNode!==out)out.append(picked);
- if(t<640&&picked.parentNode!==interior){const order=pileOrder(n),rank=order.indexOf(pick),next=[...interior.children].find(el=>order.indexOf(Number(el.dataset.noteIndex))>rank);interior.insertBefore(picked,next||null)}
- interior.querySelectorAll('.note-pos:not(.picked)').forEach(el=>{const i=Number(el.dataset.noteIndex),[nx,ny,nr]=settlePose(n,pick,i,t);el.style.transform=`translate(${nx}px,${ny}px) rotate(${nr}deg)`});
+ if(t<640&&picked.parentNode!==interior){const order=layout?.order??pileOrder(n),rank=order.indexOf(pick),next=[...interior.children].find(el=>order.indexOf(Number(el.dataset.noteIndex))>rank);interior.insertBefore(picked,next||null)}
+ interior.querySelectorAll('.note-pos:not(.picked)').forEach(el=>{const i=Number(el.dataset.noteIndex),[nx,ny,nr]=layout?layout.settle(i,t):settlePose(n,pick,i,t);el.style.transform=`translate(${nx}px,${ny}px) rotate(${nr}deg)`});
  const c=seg(t,50,530),shift=seg(t,240,640),rise=seg(t,640,1130),center=seg(t,1120,1430),unroll=seg(t,1430,2070),fade=seg(t,1120,1530),lift=2.5*Math.sin(Math.PI*seg(t,80,260));
  let px=mix(x,160,shift),py=mix(y-lift,178,shift),angle=mix(rot,-90,shift),scale=NOTE_SCALE*.83;
  if(t>=640){px=160;py=mix(178,42,rise);angle=-90;}
@@ -158,7 +159,7 @@ export function applyJarFrame(root,overlay,n,pick,t){
  picked.style.transform=`translate(${px}px,${anchorY}px) rotate(${angle}deg) scale(${scale})`;
  // Recompute the curved surface only while it is changing (V10 geometry preserved).
  const key=[progress,dark,projection].join(':');
- if(surface.dataset.frame!==key){surface.innerHTML=`<g transform="translate(0 -3)">${paperSurface(progress,pick,dark,projection)}</g>`;surface.dataset.frame=key}
+ if(surface.dataset.frame!==key){surface.innerHTML=`<g transform="translate(0 -3)">${paperSurface(progress,pick,dark,projection,rollStyle,layout?.colors)}</g>`;surface.dataset.frame=key}
  lid.style.transform=`translate(${mix(0,-91,seg(t,300,620))}px,${-33*c}px) rotate(${-22*seg(t,300,620)}deg)`;lid.style.opacity=1-fade;
  root.querySelectorAll('.jar-body').forEach(el=>el.style.opacity=1-fade);
  const section=root.closest('.rediscover-screen');const copy=section?.querySelector('.rediscover-copy'),actions=section?.querySelector('.rediscover-actions');

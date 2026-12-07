@@ -2,12 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { DRAW_DURATION, stackCount } from '../graphics/rediscover-motion.mjs';
 import { createJarScene, defaultOptions, type JarScene, type Options } from '../dev/glassLab/scene';
-import { registerPileTable } from '../dev/glassLab/pile';
-import nestedTable from '../dev/glassLab/pile-nested-table.json';
 import { mix, seg } from '../dev/glassLab/neck';
-
-// Only the precomputed B positions are shipped. Do not simulate 15-note gravity on a phone.
-registerPileTable(nestedTable as Record<string, number[]>);
 
 type Props = {
   entryCount: number;

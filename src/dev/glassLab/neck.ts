@@ -1,6 +1,6 @@
 // Glass-jar lab (dev only): one parameter model for the cork and the jar mouth, drawn by both the SVG study and the 3D study.
 // Units are V10 SVG px (viewBox 320×330); the V10 neck is x 126–194 (outer radius 34) with the rim at y 91.
-import { jarMarkup } from '../../graphics/rediscover-motion.mjs';
+import { jarMarkup, type JarLayout } from '../../graphics/rediscover-motion.mjs';
 
 export type Cork = {
   height: number;      // visible height above the rim
@@ -154,8 +154,8 @@ const V10_WALL = /<path d="M130 103 Q160 110 190 103"[^>]*\/>\s*<path d="M130 11
 const LID = '<g class="jar-lid"', FRONT = '<g class="jar-body" fill="none">';
 
 /** V10 jar with the cork and mouth swapped for the study's parts; everything else (notes, body, motion hooks) is V10's own. */
-export function improvedJarMarkup(count: number, pick: number, prefix: string, c: Cork, r: Rim) {
-  const v10 = jarMarkup(count, pick, prefix), gid = (x: string) => 'jar' + prefix.replace(/[^a-zA-Z0-9_-]/g, '') + '-' + x;
+export function improvedJarMarkup(count: number, pick: number, prefix: string, c: Cork, r: Rim, layout?: JarLayout) {
+  const v10 = jarMarkup(count, pick, prefix, layout), gid = (x: string) => 'jar' + prefix.replace(/[^a-zA-Z0-9_-]/g, '') + '-' + x;
   const lid = v10.indexOf(LID), frontAt = v10.lastIndexOf(FRONT);
   if (!V10_RIM.test(v10) || !V10_WALL.test(v10) || lid < 0 || frontAt < lid) throw new Error('V10 jar markup changed; update the glass lab markers');
   const parts = neckSvg(gid, c, r);

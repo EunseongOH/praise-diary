@@ -3,6 +3,11 @@ import type { ReactNode, RefObject } from 'react';
 import { DRAW_DURATION, applyJarFrame, jarMarkup, stackCount } from '../graphics/rediscover-motion.mjs';
 import { CORKS, RIMS, improvedJarMarkup, seg } from '../dev/glassLab/neck';
 import { JOURNEY_NO_GPU } from '../data/journeyReview';
+import { chosenExposedRoll, pileFor, registerPileTable, svgPile } from '../dev/glassLab/pile';
+import nestedTable from '../dev/glassLab/pile-nested-table.json';
+
+// Only the precomputed B positions are shipped (3D and its SVG fallback). Do not simulate 15-note gravity on a phone.
+registerPileTable(nestedTable as Record<string, number[]>);
 
 /**
  * WebGL is deliberately opt-in until real iOS/Android Toss WebView verification.
@@ -27,15 +32,25 @@ export type JarProps = {
   handoffRoot?: RefObject<HTMLDivElement | null>;
 };
 type SvgProps = JarProps & { improved?: boolean; hidden?: boolean };
+/** The 3D bright palette (scene.ts PALETTES.bright) as SVG paper [shade, paper, ink], toned to how the lit 3D paper
+ * reads inside the glass. scene.ts is not imported here: it pulls in three.js. */
+const BRIGHT_PAPER = ['#e4d8f5', '#f4ecdc', '#f8e1c6', '#d2e4ef'].map(hex => [0.86, 1, 0.62].map(k =>
+  '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('')));
 
 /** Existing V10 draw/reader handoff remains the fallback and reduced-motion path. */
 function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, preview, handoffRoot, improved = false, hidden = false }: SvgProps) {
   const id = useId(), root = useRef<HTMLDivElement>(null), overlay = useRef<HTMLDivElement | null>(null), done = useRef(onComplete);
   done.current = onComplete;
   const count = stackCount(entryCount), drawing = pick >= 0 && pick < count;
+  // The chosen design draws the 3D B pile from the same camera, and lifts the same exposed roll as 3D does.
+  const { layout, lifted } = useMemo(() => {
+    if (!improved || !count) return { layout: undefined, lifted: pick };
+    const lifted = drawing ? chosenExposedRoll(pileFor('nested', count, 3.5), pick) : -1;
+    return { layout: { ...svgPile(count, lifted, 3.5, RIMS.chosen!.p.persp), colors: BRIGHT_PAPER }, lifted };
+  }, [improved, count, pick, drawing]);
   const markup = useMemo(() => ({ __html: improved
-    ? improvedJarMarkup(count, pick, id, CORKS.artisan!.p, RIMS.chosen!.p)
-    : jarMarkup(count, pick, id) }), [count, pick, id, improved]);
+    ? improvedJarMarkup(count, lifted, id, CORKS.artisan!.p, RIMS.chosen!.p, layout)
+    : jarMarkup(count, pick, id) }), [count, pick, lifted, layout, id, improved]);
   useEffect(() => {
     if (!drawing || !root.current) return;
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -50,7 +65,7 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
       if (!active || !root.current) return;
       start ??= now;
       const elapsed = Math.min(DRAW_DURATION, now - start);
-      applyJarFrame(root.current, handoffRoot?.current ?? overlay.current, count, pick, elapsed);
+      applyJarFrame(root.current, handoffRoot?.current ?? overlay.current, count, lifted, elapsed, layout);
       if (improved) root.current.querySelectorAll<SVGElement>('.contact-shadow')
         .forEach(shadow => { shadow.style.opacity = String(1 - seg(elapsed, 50, 220)); });
       if (elapsed >= DRAW_DURATION) finish();
@@ -61,7 +76,7 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
       active = false; cancelAnimationFrame(raf); media.removeEventListener('change', change);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [count, pick, drawing, reducedMotion]);
+  }, [count, pick, lifted, layout, drawing, reducedMotion]);
   return <>
     <div ref={root} className={`rediscover-jar ${hidden ? 'rediscover-jar--inactive' : ''}`}
       data-engine={improved ? 'svg-chosen' : 'svg-v10'} data-note-count={count} data-phase={drawing ? 'select' : 'closed'}

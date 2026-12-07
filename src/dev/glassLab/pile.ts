@@ -405,6 +405,26 @@ export function chosenExposedRoll(rests: readonly (Rest | null)[], drawIndex: nu
   return choices[((drawIndex % choices.length) + choices.length) % choices.length]!;
 }
 
+/** The B pile as the 3D camera sees it, in the V10 SVG frame (viewBox 320×330, world y = 165 − svgY), so the SVG
+ * fallback draws the same pile as the 3D jar. lift: the roll taken out; the others then settle into the table's pile
+ * without it, as in 3D. persp: the chosen rim's ellipse ratio, i.e. the 3D camera elevation (scene.ts frameCamera). */
+export function svgPile(n: number, lift = -1, t = 3.5, persp = 0.16) {
+  const D = 1500, e = Math.asin(Math.min(0.5, Math.max(0.05, persp))), ce = Math.cos(e), se = Math.sin(e);
+  const view = (p: number[]) => { const s = D / (D - (p[1]! * se + p[2]! * ce)); return [160 + p[0]! * s, 165 - (p[1]! * ce - p[2]! * se) * s]; };
+  const pose = (r: Rest) => {
+    const a = view(r.center.map((c, k) => c - r.axis[k]! * CORE)), b = view(r.center.map((c, k) => c + r.axis[k]! * CORE)), m = view(r.center);
+    let rot = (Math.atan2(b[1]! - a[1]!, b[0]! - a[0]!) * 180) / Math.PI;
+    if (rot > 90) rot -= 180; else if (rot <= -90) rot += 180;
+    return [m[0]!, m[1]!, rot];
+  };
+  const all = pileFor('nested', n, t), left = lift >= 0 ? pileFor('nested', n, t, lift) : all;
+  const positions = all.map(r => pose(r!)), after = left.map((r, i) => (r ? pose(r) : positions[i]!));
+  const depth = (r: Rest) => r.center[1] * se + r.center[2] * ce; // towards the camera: drawn later
+  const order = all.map((_, i) => i).sort((i, j) => depth(all[i]!) - depth(all[j]!));
+  const settle = (i: number, ms: number) => { const k = Math.min(1, Math.max(0, (ms - 300) / 550)), s = k * k * (3 - 2 * k); return positions[i]!.map((v, c) => v + (after[i]![c]! - v) * s); };
+  return { positions, order, settle };
+}
+
 /** For checks: per note, the support parameters and whether they straddle its centre of mass. */
 export function support(rests: Rest[], t: number) {
   const bodies = rests.map((r, i) => fromRest(r, i)), f = fieldFor(t);
