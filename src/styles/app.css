@@ -328,6 +328,10 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .snowflake-wait__retry:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:2px}
 .snowflake-artwork-frame>.snowflake-wait{position:absolute;inset:auto 0 0;z-index:1;min-height:0;aspect-ratio:auto;padding:var(--space-2);background:var(--background)}
 .snowflake-wait__sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.snowflake-wait--suspense>span{animation:snowflake-wait-appear .2s .35s both}
+@keyframes snowflake-wait-appear{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.snowflake-wait--suspense>span{animation:none}}
+
 .month-visual .gesture-artwork-viewer { width: 100%; height: 100%; }
 
 
