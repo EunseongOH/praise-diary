@@ -1,13 +1,14 @@
 import type { DiaryEntry, DiaryReflection, MonthId, PrototypeState } from './types';
 import { currentPreviewTime, monthOf, todayAndYesterday } from '../lib/date';
 import { reviewEntries } from '../graphics/snowflake/reviewScenario';
+import { JOURNEY, journeyState, journeyStorageKey } from './journeyReview';
 
 /** Explicit local-only scenario, never enabled by release builds or used with a backend.
  * It has its own session storage key so the user's existing diary remains intact. */
 export const FULL_FLOW_DEMO = import.meta.env.VITE_FULL_FLOW_DEMO === '1'
   && import.meta.env.VITE_BACKEND !== 'firebase'
   && new URLSearchParams(window.location.search).get('fullFlowDemo') === '1';
-const STORAGE_KEY = FULL_FLOW_DEMO ? 'praise-diary:full-flow-fixture:v1' : 'praise-diary:prototype:v1';
+const STORAGE_KEY = JOURNEY ? journeyStorageKey : FULL_FLOW_DEMO ? 'praise-diary:full-flow-fixture:v1' : 'praise-diary:prototype:v1';
 
 function fullFlowFixture(): DiaryEntry[] {
   const today = todayAndYesterday(currentPreviewTime(), 0).today;
@@ -93,6 +94,11 @@ export function loadState(): PrototypeState {
     }
   } catch {
     // 시연 데이터 파손 시 조용히 복구. 실제 사용자 데이터 저장에는 사용할 수 없다.
+  }
+  if (JOURNEY) {
+    const start = reconcileRediscoveryUnlock(journeyState(initialState(), todayAndYesterday(currentPreviewTime(), 0).today));
+    saveState(start); // a reload keeps the scenario's own state, like a real device
+    return start;
   }
   return reconcileRediscoveryUnlock(FULL_FLOW_DEMO
     ? { ...initialState(), entries: fullFlowFixture() } : initialState());

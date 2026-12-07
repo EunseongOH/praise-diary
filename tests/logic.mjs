@@ -18,7 +18,7 @@ function load(file, injectedRequire=()=>{throw Error('unexpected require')}){
  return module.exports;
 }
 const dates=load('lib/date.ts');
-const store=load('data/store.ts',name=>name==='../lib/date'?dates:undefined);
+const store=load('data/store.ts',name=>name==='../lib/date'?dates:name==='./journeyReview'?{JOURNEY:null}:undefined); // release builds: no review scenario
 const art=load('graphics/progress.ts');
 const at=(s)=>new Date(s);
 assert.equal(dates.serviceDate(at('2027-01-01T01:00:00+09:00'),0),'2027-01-01','default midnight begins Jan 1');

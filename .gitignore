@@ -47,3 +47,7 @@ dist-glass-lab/
 
 # Opt-in 3D integration E2E is always rebuilt from source
 dist-glass-integration/
+
+# Whole-journey review build (npm run build:journey)
+dist-journey/
+artifacts/journey/
