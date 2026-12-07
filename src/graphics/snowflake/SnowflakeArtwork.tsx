@@ -15,6 +15,7 @@ import type { DiaryEntry } from '../../data/types';
 import { SNOWFLAKE_REVIEW, VISUAL_STAGE_DAYS } from './flags';
 import { distinctDays, toEngine } from './sourceAdapter';
 import { peekState, requestHistory, requestState, stateNow } from './snapshots';
+import { retainsUnchangedEntries } from './retention';
 import { SnowflakeStatic } from './SnowflakeStatic';
 import { SnowflakeEvent, newEventStats } from './SnowflakeEvent';
 import { EventTimeline } from './eventClock';
@@ -40,16 +41,6 @@ function useOsReduced() {
   const [v, setV] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => { const m = window.matchMedia?.('(prefers-reduced-motion: reduce)'); if (!m) return; const f = () => setV(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
   return v;
-}
-/** Keep an older drawing ONLY if every old diary still exists unchanged in this month's new input.
- * A deletion, edit, month switch, or reduced-motion change must never show stale private text. */
-function retainsUnchangedEntries(previous: Entry[], current: Entry[]) {
-  if (!previous.length || previous.length > current.length) return false;
-  const next = new Map(current.map(e => [e.id, e]));
-  return previous.every(old => {
-    const fresh = next.get(old.id);
-    return !!fresh && fresh.entryDate === old.entryDate && fresh.createdAt === old.createdAt && fresh.body === old.body;
-  });
 }
 type LoadedMonth = { input: Entry[]; still: boolean; snap: Snap };
 
