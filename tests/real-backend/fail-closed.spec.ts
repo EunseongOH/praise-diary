@@ -3,10 +3,24 @@ import { test, expect } from '@playwright/test';
 test('REAL-05: outside Toss the real build never shows a diary screen, never falls back to the demo and can retry', async ({ page }) => {
   const outside: string[] = [];
   await page.route(url => !url.href.startsWith('http://127.0.0.1:4179'), route => { outside.push(route.request().url()); return route.abort(); });
+  // The loading screen lasts only ~60 ms outside Toss, too short to poll for (it was missed once on CI), so every screen
+  // is recorded from the first paint instead.
+  await page.addInitScript(() => {
+    const screens: string[] = [];
+    Object.assign(window, { screens });
+    new MutationObserver(() => {
+      const root = document.querySelector('#root > main > *');
+      const now = root ? `${root.getAttribute('role')}:${root.textContent}` : '';
+      if (now && screens[screens.length - 1] !== now) screens.push(now);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
   await page.goto('/');
-  await expect(page.getByRole('status')).toContainText('기록을 불러오고 있어요.');
   const failed = page.getByRole('alert');
   await expect(failed).toContainText('연결하지 못했어요.', { timeout: 20_000 });
+  // First the loading screen, then the failure; nothing in between.
+  const screens = await page.evaluate(() => (window as unknown as { screens: string[] }).screens);
+  expect(screens.map(s => s.split(':')[0])).toEqual(['status', 'alert']);
+  expect(screens[0]).toContain('기록을 불러오고 있어요.');
   await expect(failed).toContainText('연결되기 전에는 칭찬을 저장하지 않아요.');
   for (const name of ['설정', '칭찬 하나 남기기', '내가 남긴 칭찬 보기']) await expect(page.getByRole('button', { name })).toHaveCount(0);
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).toBe('{}{}');
