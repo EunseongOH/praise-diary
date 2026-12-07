@@ -91,3 +91,21 @@ test('reduced motion skips the animation like V10', async ({ page }) => {
   expect(await page.evaluate(() => window.__glassLab.play())).toEqual({ reducedMotion: true });
   await expect(page.getByText('시간 2700ms')).toBeVisible();
 });
+
+test('settled piles A/B/C and contact shading render, play the whole extraction and change the picture', async ({ page }) => {
+  const errors: string[] = []; page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = () => page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('.lab-gl canvas')!; window.__glassLab.seek(0); const x = document.createElement('canvas'); x.width = c.width; x.height = c.height; const g = x.getContext('2d')!; g.drawImage(c, 0, 0); return Array.from(g.getImageData(0, 0, x.width, x.height).data.filter((_, i) => i % 4 !== 3)); });
+  const differs = (a: number[], b: number[]) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]!) > 12 ? 1 : 0), 0) / a.length;
+  await open(page, 'only=3d&notes=15&pile=v10&contact=none'); const v10 = await shot();
+  for (const pile of ['scatter', 'nested', 'settle']) {
+    await open(page, `only=3d&notes=15&pick=7&pile=${pile}&contact=none`); const flat = await shot();
+    expect(differs(flat, v10), `${pile} differs from the V10 pile`).toBeGreaterThan(0.01);
+    await open(page, `only=3d&notes=15&pick=7&pile=${pile}&contact=soft`); const soft = await shot();
+    expect(differs(soft, flat), `${pile}: contact shading shows`).toBeGreaterThan(0.002);
+    const total = await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('.lab-gl canvas')!; return c.width * c.height; });
+    await page.evaluate(() => window.__glassLab.play());
+    expect(await painted(page, 2700)).toBeLessThan(total * 0.002);
+  }
+  await open(page, 'only=3d&notes=15&pile=settle&contact=shadowmap'); await page.evaluate(() => window.__glassLab.play());
+  expect(errors).toEqual([]);
+});

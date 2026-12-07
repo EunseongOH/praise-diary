@@ -2,7 +2,7 @@
 // World units = V10 SVG px: world (x, y) = (svgX - 160, 165 - svgY); the camera frames the same 320×330 box.
 import * as THREE from 'three';
 import { notePositions, paperCurve } from '../../graphics/rediscover-motion.mjs';
-import { BODY, computePile, type Rest } from './pile';
+import { BODY, CORE, ROLL_R, jarInterior, pileFor, type Layout, type Rest } from './pile';
 import { CORKS, RIMS, CROPS, neckGeometry, corkColor, rand, seg, mix, type Cork, type Crop, type Rim } from './neck';
 
 export type Glass = { transmission: number; ior: number; roughness: number; thickness: number; tint: number; highlight: number; light: number; angle: number; dispersion: number; clarity: number };
@@ -26,8 +26,35 @@ export const PALETTES: Record<string, { label: string; note: string; colors: str
   v10: { label: 'V10 색', note: '운영 중인 라일락·그레이지 4색', colors: ['#c9bad5', '#d0c2b8', '#c1b2cc', '#c6b5d1'], lift: 0 },
   bright: { label: '밝은 4색', note: '라벤더·크림에 브랜드 살구·하늘 2색 추가, 한 톤 밝게', colors: ['#e4d8f5', '#f4ecdc', '#f8e1c6', '#d2e4ef'], lift: 0.28 },
 };
-export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; palette: string; count: number; pick: number; zoom: Crop; dpr: number; transmissionScale: number };
-export const defaultOptions = (): Options => ({ glass: { ...GLASSES.crisp!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.chosen!.p }, palette: 'bright', count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
+// Contact shading between notes and with the jar floor.
+export type Contact = 'none' | 'soft' | 'shadowmap';
+export const CONTACTS: Record<Contact, { label: string; note: string }> = {
+  none: { label: '없음 (현재)', note: '접촉 그림자 없음 — 운영 중인 상태' },
+  soft: { label: '접촉 음영', note: '쪽지 캡슐로 계산한 접촉 AO + 키 조명 방향의 부드러운 그림자 + 바닥에 닿는 면의 어두워짐 (추가 패스 없음)' },
+  shadowmap: { label: '섀도맵 (비교)', note: 'three.js 실제 그림자 맵(PCF Soft, 1024²): 깊이 패스 추가, 비교용' },
+};
+const MAX_NOTES = 15;
+// Capsules of all notes (a.xyz + radius, b.xyz + 0); each note skips itself. Floor height of the inner glass every 4 px of ρ.
+const CONTACT_GLSL = `uniform vec4 uCapA[${MAX_NOTES}]; uniform vec4 uCapB[${MAX_NOTES}]; uniform int uCapN; uniform float uContact; uniform vec3 uKeyDir; uniform float uFloorY[24];
+float floorAt(float rho){ float f = clamp(rho / 4., 0., 22.99); int i = int(f); return mix(uFloorY[i], uFloorY[i + 1], fract(f)); }
+// Occlusion of a capsule seen from p with normal n: sphere occlusion at its nearest point (cos × solid angle).
+float capOcc(vec3 p, vec3 n, vec3 a, vec3 b, float r){ vec3 ba = b - a; float h = clamp(dot(p - a, ba) / dot(ba, ba), 0., 1.); vec3 d = a + ba * h - p; float l = max(length(d), r * .5); return clamp(dot(n, d / l), 0., 1.) * clamp(r * r / (l * l), 0., 1.); }
+// Soft shadow of a capsule on the ray p + tL: closest approach between the ray and its core, penumbra widening with distance.
+float capShadow(vec3 p, vec3 L, vec3 a, vec3 b, float r){
+  vec3 ba = b - a, w = p - a; float bb = dot(ba, ba), bl = dot(L, ba), d = dot(L, w), e = dot(ba, w), den = bb - bl * bl;
+  float s = clamp(den > 1e-4 ? (e * 1. - bl * d) / den : e / bb, 0., 1.); vec3 q = a + ba * s; float t = dot(q - p, L);
+  if (t <= 0.) return 1.; float dist = length(p + L * t - q); return smoothstep(r * .7, r + .3 * t + 1.5, dist);
+}
+float contactShade(vec3 p, vec3 n, int self){
+  if (uContact <= 0.) return 1.; // off (the app today): no per-pixel cost
+  float occ = 0., sh = 1.;
+  for (int k = 0; k < ${MAX_NOTES}; k++) { if (k >= uCapN) break; if (k == self || uCapA[k].w <= 0.) continue;
+    occ += capOcc(p, n, uCapA[k].xyz, uCapB[k].xyz, uCapA[k].w); sh = min(sh, capShadow(p, uKeyDir, uCapA[k].xyz, uCapB[k].xyz, uCapA[k].w)); }
+  float rho = length(p.xz), h = p.y - floorAt(rho), fl = (1. - smoothstep(0., 9., h)) * (.45 + .55 * clamp(-n.y, 0., 1.));
+  return mix(1., (1. - .6 * clamp(occ * 1.2, 0., 1.)) * (.55 + .45 * sh) * (1. - .45 * fl), uContact);
+}`;
+export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; palette: string; pile: Layout; contact: Contact; count: number; pick: number; zoom: Crop; dpr: number; transmissionScale: number };
+export const defaultOptions = (): Options => ({ glass: { ...GLASSES.crisp!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.chosen!.p }, palette: 'bright', pile: 'v10', contact: 'none', count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
 
 const W = (x: number, y: number) => new THREE.Vector2(x - 160, 165 - y);
 const NOTE_BASE = 1.15 * 0.83; // V10 NOTE_SCALE × 0.83
@@ -212,6 +239,8 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
 
   const lid = new THREE.Group(), corkSide = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial()), corkTop = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
   lid.add(corkSide, corkTop); scene.add(lid);
+  const capA = Array.from({ length: MAX_NOTES }, () => new THREE.Vector4()), capB = Array.from({ length: MAX_NOTES }, () => new THREE.Vector4());
+  const contactU = { uCapA: { value: capA }, uCapB: { value: capB }, uCapN: { value: 0 }, uContact: { value: 0 }, uKeyDir: { value: new THREE.Vector3() }, uFloorY: { value: [] as number[] } };
   const paperU = { uGrain: { value: 0 }, uFiber: { value: 0 }, uEdge: { value: 0 }, uGlow: { value: 0 }, uDepth: { value: 0 }, uOutline: { value: 0 } }; // shared by every note
   const pal = () => PALETTES[o.palette] ?? PALETTES.v10!, tone = (i: number) => { const c = pal().colors; return c[i % c.length]!; };
   const paint = (m: THREE.MeshStandardMaterial, i: number, dark = 0) => { m.color.set(tone(i)); m.emissive.copy(m.color).multiplyScalar(pal().lift * (1 - dark)).lerp(DARK, dark); m.color.multiplyScalar(1 - dark); }; // dark: unlit --paper, so it meets the card exactly
@@ -219,13 +248,13 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     const m = new THREE.MeshStandardMaterial({ color: tone(i), roughness: 0.85, side: THREE.DoubleSide });
     m.userData.fade = { value: 0 }; m.userData.progress = { value: 0 }; // fade toward the backdrop inside the shader: stays opaque, so it still shows through the glass
     m.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, paperU, { uSeed: { value: i * 17.31 }, uFade: m.userData.fade, uProgress: m.userData.progress, uBackdrop: { value: BACKDROP } });
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 paperUv; attribute float paperConcave; varying vec2 vPaper; varying float vConcave;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaper = paperUv; vConcave = paperConcave;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAPER_GLSL)
+      Object.assign(sh.uniforms, paperU, contactU, { uSelf: { value: i }, uSeed: { value: i * 17.31 }, uFade: m.userData.fade, uProgress: m.userData.progress, uBackdrop: { value: BACKDROP } });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 paperUv; attribute float paperConcave; varying vec2 vPaper; varying float vConcave; varying vec3 vWorldP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaper = paperUv; vConcave = paperConcave; vWorldP = (modelMatrix * vec4(transformed, 1.)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAPER_GLSL + CONTACT_GLSL + '\nuniform int uSelf; varying vec3 vWorldP;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= paperTone(vPaper);')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (paperHeight(vPaper) - .5) * .3 * uGrain, 0., 1.);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = paperBump(normal, vViewPosition, (uGrain + uFiber) * .4);')
-        .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * uGlow * .22 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 1.4);\noutgoingLight = mix(outgoingLight, uBackdrop, uFade);\n#include <opaque_fragment>');
+        .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * uGlow * .22 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 1.4);\noutgoingLight *= contactShade(vWorldP, inverseTransformDirection(normal, viewMatrix), uSelf);\noutgoingLight = mix(outgoingLight, uBackdrop, uFade);\n#include <opaque_fragment>');
     };
     return m;
   };
@@ -242,9 +271,11 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
       specularIntensity: 0.6 + p.highlight * 0.6, // clarity: see onBeforeCompile
       clearcoat: p.highlight * 0.6, clearcoatRoughness: 0.08 });
     clarityU.value = p.clarity;
+    const jar = jarInterior(p.thickness); contactU.uFloorY.value = Array.from({ length: 24 }, (_, k) => jar.floor(k * 4));
     edgeMat.uniforms.uStrength!.value = p.highlight * 0.8; edgeMat.uniforms.uPower!.value = mix(4.5, 2.2, o.rim.highlight);
     scene.environmentIntensity = p.light; scene.environmentRotation.y = (p.angle * Math.PI) / 180;
     hemi.intensity = 1.3 * p.light; key.intensity = 1.8 * p.light; key.position.set(-300 * Math.cos((p.angle * Math.PI) / 180) , 300, 300);
+    contactU.uKeyDir.value.copy(key.position).normalize();
   }
   function buildCork() {
     const { side, cap, rimV } = corkProfiles(o.cork, o.rim), pivot = W(160, 91);
@@ -273,7 +304,7 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
   }
   // Coil centre of a rolled note in its own (unscaled) coordinates: the point a resting roll turns around.
   const coil = (() => { const g = noteGeometry(); shapeNote(g, 0); g.computeBoundingBox(); const c = new THREE.Vector3(); g.boundingBox!.getCenter(c); g.dispose(); c.x = 0; return c; })();
-  const piles: { key: string; all: (Rest | null)[]; left: (Rest | null)[] } = { key: '', all: [], left: [] };
+  const piles: { key: string; all: (Rest | null)[]; left: (Rest | null)[]; lift: number } = { key: '', all: [], left: [], lift: -1 };
   const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), tmpM = new THREE.Matrix4();
   /** Rest pose → root transform (position, quaternion) for a note whose coil centre must sit on rest.center. */
   function restPose(r: Rest) {
@@ -298,10 +329,16 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
     // Fully faded glass still writes depth: once the note turns transparent (2070 ms+) it would cut a jar-shaped hole in it.
     for (const m of [glass, edge, lid, shadow]) m.visible = fade < 1;
-    const key = [o.count, o.glass.thickness, o.pick].join(':');
-    if (piles.key !== key) { piles.key = key; piles.all = computePile(o.count, o.glass.thickness); piles.left = picked ? computePile(o.count, o.glass.thickness, o.pick) : piles.all; }
+    const key = [o.pile, o.count, o.glass.thickness, o.pick].join(':');
+    if (piles.key !== key) {
+      piles.key = key; piles.all = pileFor(o.pile, o.count, o.glass.thickness);
+      // Settled piles: a hand takes the roll on top, whichever diary was drawn (the draw decides the text, not which roll moves).
+      // V10 keeps lifting the drawn note, as the SVG fallback does.
+      piles.lift = !picked ? -1 : o.pile === 'v10' ? o.pick : piles.all.reduce((m, r, i) => (r!.center[1] > piles.all[m]!.center[1] ? i : m), 0);
+      piles.left = picked ? pileFor(o.pile, o.count, o.glass.thickness, piles.lift) : piles.all;
+    }
     for (const n of notes) {
-      const isPicked = picked && n.i === o.pick;
+      const isPicked = picked && n.i === piles.lift;
       if (isPicked && v) {
         // V10 path (SVG translate/rotate + a yaw that opens up as it rises), blended from the physical rest pose while V10 "shifts" it.
         const path = { pos: new THREE.Vector3(v.px - 160, 165 - v.py, 0), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, n.yawAt * (1 - v.shift), -(v.angle * Math.PI) / 180, 'ZYX')) };
@@ -321,6 +358,13 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
         paint(n.mesh.material, n.i); n.mesh.material.userData.fade.value = fade; n.mesh.material.userData.progress.value = 0; n.mesh.visible = fade < 1;
       }
     }
+    // Capsules for contact shading, from the posed notes (an unrolling note no longer is one).
+    contactU.uCapN.value = notes.length; contactU.uContact.value = o.contact === 'soft' ? 1 : 0;
+    notes.forEach((n, k) => {
+      const sc = n.root.scale.x / NOTE_BASE, c = coil.clone().multiplyScalar(n.root.scale.x).applyQuaternion(n.root.quaternion).add(n.root.position), ax = X.clone().applyQuaternion(n.root.quaternion).multiplyScalar(CORE * sc);
+      const r = (picked && n.i === piles.lift && (v?.progress ?? 0) > 0) || !n.mesh.visible ? 0 : ROLL_R * sc;
+      capA[k]!.set(c.x - ax.x, c.y - ax.y, c.z - ax.z, r); capB[k]!.set(c.x + ax.x, c.y + ax.y, c.z + ax.z, 0);
+    });
   }
   const stats = { frames: [] as number[], renderMs: [] as number[] };
   function render() {
@@ -338,6 +382,13 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     if (prev.glass !== o.glass || prev.rim.wall !== o.rim.wall || prev.rim.bead !== o.rim.bead || prev.rim.height !== o.rim.height || prev.rim.round !== o.rim.round || prev.rim.highlight !== o.rim.highlight || !glass.geometry.attributes.position) buildGlass();
     if (prev.cork !== o.cork || prev.rim !== o.rim || !corkSide.geometry.attributes.position) buildCork();
     if (prev.count !== o.count || !notes.length) buildNotes();
+    const maps = o.contact === 'shadowmap';
+    if (renderer.shadowMap.enabled !== maps || prev.count !== o.count) {
+      renderer.shadowMap.enabled = maps; renderer.shadowMap.type = THREE.PCFSoftShadowMap; key.castShadow = maps;
+      Object.assign(key.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1200 }); key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.002; key.shadow.camera.updateProjectionMatrix();
+      notes.forEach(n => { n.mesh.castShadow = n.mesh.receiveShadow = maps; });
+      scene.traverse(obj => { const m = (obj as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); // shadow maps change every lit program
+    }
     paperU.uGrain.value = o.paper.grain; paperU.uFiber.value = o.paper.fiber; paperU.uEdge.value = o.paper.edge; paperU.uGlow.value = o.paper.glow; paperU.uDepth.value = o.paper.depth; paperU.uOutline.value = o.paper.outline;
     frameCamera(); resize(); pose(time); render();
   }
@@ -352,7 +403,7 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     frame(t: number) { pose(t); render(); },
     /** Screen rect (CSS px) of the picked note, for the hand-off to the reading card. */
     noteRect() {
-      const n = notes.find(m => m.i === o.pick); if (!n || o.zoom) return null;
+      const n = notes.find(m => m.i === piles.lift); if (!n || o.zoom) return null;
       const b = new THREE.Box3().setFromObject(n.mesh, true), r = canvas.getBoundingClientRect(), xs: number[] = [], ys: number[] = [];
       for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const v = new THREE.Vector3(x, y, z).project(camera); xs.push(r.left + ((v.x + 1) / 2) * r.width); ys.push(r.top + ((1 - v.y) / 2) * r.height); }
       return new DOMRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
