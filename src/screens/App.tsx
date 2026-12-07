@@ -387,7 +387,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
   const back = () => {
-    if (savingRef.current) return;
+    if (savingRef.current || (page.screen === 'boundary' && boundarySavingRef.current)) return;
     if (page.screen === 'write' && (writerBody.trim() || writerTitle.trim()) && !draftSaved) { setLeaveWriting(true); return; }
     setPage(stack.at(-1) ?? { screen: 'home' });
     setStack(previous => previous.slice(0, -1));
