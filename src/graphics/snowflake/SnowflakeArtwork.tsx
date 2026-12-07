@@ -58,6 +58,10 @@ function useMonthState(E: Entry[], still: boolean) {
     if (!E.length) { setLoaded(null); return; }
     const hit = peekState(E, still);
     if (hit) { setLoaded({ input: E, still, snap: hit }); return; }
+    // If a diary was edited/deleted (or the month changed), release the old
+    // snapshot immediately instead of retaining its previous body in React state.
+    setLoaded(previous => previous && (previous.still !== still ||
+      !retainsUnchangedEntries(previous.input, E)) ? null : previous);
     void requestState(E, still).then(snap => {
       if (alive) { setLoaded({ input: E, still, snap }); setFailedFor(null); }
     }).catch(() => { if (alive) setFailedFor(E); });
