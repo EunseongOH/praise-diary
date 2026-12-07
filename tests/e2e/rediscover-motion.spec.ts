@@ -54,3 +54,17 @@ test('downloadable real React review opens from file with sample diaries',async(
  await page.getByRole('button',{name:'남기기',exact:true}).click();
  await expect(page.getByText('검수용 마음',{exact:true})).toBeVisible();
 });
+
+test('a crowded jar stops at fifteen visible notes without losing access to all diaries', async({page}) => {
+ await page.setViewportSize({width:320,height:720});
+ const many=Array.from({length:75},(_,i)=>({...entries[i%entries.length]!,id:'e-large-'+i,title:'75기록 '+i,body:'쌓인 칭찬 '+i}));
+ await seed(page,{...fixture,entries:many});
+ const jar=page.locator('.rediscover-jar');
+ await expect(jar).toHaveAttribute('data-note-count','15');
+ await expect(jar.locator('.pile-interior .note-pos')).toHaveCount(15);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true}).click();
+ await expect(page.getByRole('button',{name:'닫기',exact:true})).toBeVisible({timeout:9000});
+ await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase','ready');
+ await expect(page.locator('.diary-original')).toContainText('쌓인 칭찬');
+});
