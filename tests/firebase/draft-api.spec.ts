@@ -441,14 +441,14 @@ test('AUTH-GEN: after the retention, a returning user is simply new; a generatio
   await adminDb.doc(`users/${base}/preferences/current`).set({ ownerId: base, reducedMotion: true });
   const again = await tossSignIn();
   await again.gateway.rejoin();
-  clock.now += 184 * 24 * HOUR;
+  clock.now += 91 * 24 * HOUR;
   expect(await sweep()).toMatchObject({ accounts: 1, events: 1 });
   expect((await adminDb.collection('users').doc(base).listCollections()).length).toBe(0);
   expect((await adminDb.collection('authGenerations').doc(base).get()).exists).toBe(true); // generation 1 is in use
   expect((await tossSignIn()).uid).toBe(`${base}_g1`);
 
   await again.gateway.withdraw(EPOCHS);
-  clock.now += 184 * 24 * HOUR;
+  clock.now += 91 * 24 * HOUR;
   expect(await sweep()).toMatchObject({ accounts: 1 });
   expect((await adminDb.collection('authGenerations').doc(base).get()).exists).toBe(false);
   const later = await tossSignIn();
@@ -937,7 +937,7 @@ test('WD-09/11/13/14, DEL-03: closing the account stops every write, keeps only 
   await withdraw({ reasonCode: 'other', reasonDetail: '  가상의 이유  ' });
   const closed = (await account().get()).data()!;
   expect(closed).toMatchObject({ status: 'withdrawn', dataDeleted: true });
-  expect(closed.retentionUntil.toMillis() - closed.withdrawnAt.toMillis()).toBe(183 * 24 * HOUR);
+  expect(closed.retentionUntil.toMillis() - closed.withdrawnAt.toMillis()).toBe(90 * 24 * HOUR);
   expect((await user().listCollections()).length).toBe(0);
   expect(await code(adminAuth.getUser('A'))).toBe('auth/user-not-found');
   const events = (await adminDb.collection('withdrawalEvents').get()).docs.map(d => d.data());
@@ -1028,7 +1028,7 @@ test('TRASH-05/07: a diary with 600 reflections is deleted, restored, purged and
 test('WD-11: a withdrawal that stopped part way is finished by the cleanup, and withdrawal records go after their retention', async () => {
   const phone = await device('A');
   await saveNew(phone.gateway, 'one', TODAY, '지우다 멈춘 가상 칭찬');
-  const retentionUntil = new Date(clock.now + 183 * 24 * HOUR);
+  const retentionUntil = new Date(clock.now + 90 * 24 * HOUR);
   await account().update({ status: 'withdrawn', withdrawnAt: new Date(clock.now), dataDeleted: false, retentionUntil });
   await adminDb.collection('withdrawalEvents').doc('e1').set({ withdrawnOn: TODAY, reasonCode: 'skipped', reasonPolicyVersion: WITHDRAW_REASON_VERSION, retentionUntil });
   const sweep = () => sweepExpired({ db: adminDb, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), now: () => clock.now });

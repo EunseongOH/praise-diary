@@ -39,9 +39,10 @@ initializeApp();
 /** The privacy notice users confirm before their first save. ponytail: a draft version until the real terms and privacy
  * policy are published; changing it asks every user to confirm again before their next save. */
 const NOTICE_VERSION = '2026-12-draft';
-/** How long a withdrawal record (reason, date) is kept. ponytail: the initial proposal of 6 months, until the privacy
- * policy review sets it; a change applies to withdrawals from then on. */
-const WITHDRAWAL_RETENTION_DAYS = 183;
+/** Limited retention for closed-account safety records and optional exit feedback.
+ * 90 days; old records retain their original retentionUntil until separately migrated.
+ * Keep the privacy notice in sync before any deployment. */
+const WITHDRAWAL_RETENTION_DAYS = 90;
 const deleteAuthUser = uid => getAuth().deleteUser(uid);
 const origins = () => ALLOWED_ORIGINS.value().split(',').map(origin => origin.trim()).filter(Boolean);
 

@@ -11,6 +11,19 @@ function SettingsSection({ title, children }: { title: string; children: ReactNo
   </section>;
 }
 
+/** Quiet, readable service metadata: legal links are not primary settings actions. */
+function ServiceFooter({ onLegal }: { onLegal: (kind: 'terms' | 'privacy') => void }) {
+  return <footer className="settings-service-footer" aria-label="다정록 서비스 정보">
+    <p className="settings-service-footer__brand">다정록</p>
+    <p className="settings-service-footer__owner">운영자 오은성</p>
+    <nav className="settings-service-footer__links" aria-label="약관 및 개인정보 안내">
+      <button type="button" onClick={() => onLegal('terms')}>이용약관</button>
+      <button type="button" className="settings-service-footer__privacy" onClick={() => onLegal('privacy')}>개인정보 처리방침</button>
+    </nav>
+    <p className="settings-service-footer__contact">문의는 토스 앱의 다정록 고객센터를 이용해 주세요.</p>
+  </footer>;
+}
+
 export function formatBoundaryHour(hour: number): string {
   return hour === 0 ? '자정' : `오전 ${hour}:00`;
 }
@@ -37,9 +50,8 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
     </SettingsSection>
     <SettingsSection title="서비스">
       <SettingRow title="이용 안내" onClick={onInformation}/>
-      <SettingRow title="이용약관" onClick={() => onLegal('terms')}/>
-      <SettingRow title="개인정보 처리방침" onClick={() => onLegal('privacy')}/>
     </SettingsSection>
+    <ServiceFooter onLegal={onLegal}/>
   </div>;
 }
 

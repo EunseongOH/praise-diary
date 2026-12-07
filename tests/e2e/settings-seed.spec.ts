@@ -128,3 +128,30 @@ test('back without saving discards selection even after changing it twice', asyn
   await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
   await expect(page.getByRole('button', { name: '저장하기' })).toBeDisabled();
 });
+
+test('settings footer stays readable, links work and no placeholder is misrepresented', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await openSettings(page);
+  const footer = page.locator('.settings-service-footer');
+  await expect(footer).toBeVisible();
+  await expect(footer.getByText('다정록', { exact: true })).toBeVisible();
+  await expect(footer.getByText('운영자 오은성')).toBeVisible();
+  await expect(footer.getByText('문의는 토스 앱의 다정록 고객센터를 이용해 주세요.')).toBeVisible();
+  const terms = footer.getByRole('button', { name: '이용약관', exact: true });
+  const privacy = footer.getByRole('button', { name: '개인정보 처리방침', exact: true });
+  for (const link of [terms, privacy]) {
+    const height = await link.evaluate(el => el.getBoundingClientRect().height);
+    expect(height).toBeGreaterThanOrEqual(44);
+  }
+  await privacy.focus();
+  expect(await privacy.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('2px');
+  await privacy.click();
+  await expect(page.getByRole('heading', { name: '개인정보 처리방침', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '뒤로가기' }).click();
+  await terms.click();
+  await expect(page.getByRole('heading', { name: '이용약관', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '뒤로가기' }).click();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  await expect(footer).toBeVisible();
+});

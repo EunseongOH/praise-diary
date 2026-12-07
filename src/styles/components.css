@@ -321,6 +321,18 @@
 .settings-screen{display:grid;gap:var(--gap-section);min-width:0}
 .settings-section{display:grid;gap:var(--gap-controls);min-width:0}
 .settings-section__heading{margin:0;padding-inline:var(--space-3);color:var(--muted);font:500 var(--type-meta)/1.5 var(--font-body)}
+
+/* The settings footer is scroll content, never a sticky bar over the monthly artwork.
+   SEED-inspired hierarchy, Dajeongrok semantic tokens, 44px minimum link targets. */
+.settings-service-footer{display:grid;gap:var(--gap-text);min-width:0;padding:var(--gap-component) var(--space-3) var(--space-4);border-top:1px solid var(--divider)}
+.settings-service-footer p{margin:0;overflow-wrap:anywhere}
+.settings-service-footer__brand{color:var(--ink);font:400 var(--type-body)/1.5 var(--font-artwork)}
+.settings-service-footer__owner,.settings-service-footer__contact{color:var(--muted);font:400 var(--type-meta)/var(--leading-supporting) var(--font-body)}
+.settings-service-footer__links{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--gap-component);row-gap:0;min-width:0}
+.settings-service-footer__links button{display:inline-flex;align-items:center;min-height:var(--touch);max-width:100%;padding:var(--gap-text) 0;border:0;background:transparent;color:var(--muted);font:500 var(--type-supporting)/var(--leading-supporting) var(--font-body);text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.settings-service-footer__links .settings-service-footer__privacy{color:var(--ink)}
+.settings-service-footer__links button:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:var(--gap-text);border-radius:var(--space-1)}
+@media(hover:hover){.settings-service-footer__links button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:var(--space-1)}}
 .settings-list{display:grid;min-width:0}
 .setting-row,.setting-switch-row,.radio-row{display:flex;align-items:center;gap:var(--setting-row-gap);min-width:0;min-height:var(--touch-comfort);padding:var(--setting-row-padding);border:0;border-bottom:1px solid var(--divider);border-radius:0;font:500 var(--type-body)/1.5 var(--font-body);overflow-wrap:anywhere}
 .setting-row,.setting-switch-row{width:100%;background:transparent;color:var(--ink)}

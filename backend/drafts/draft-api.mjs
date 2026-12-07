@@ -41,9 +41,9 @@ const MAX_BODY_BYTES = 128 * 1024;
 const SERVICE_START = '2026-12-01';
 const TRASH_MS = 7 * 24 * HOUR;
 const TRASH_PAGE = 100;
-/** 6 months is only the initial proposal for keeping a withdrawal record (makeDraftApi's retentionDays). The privacy
- * policy review sets the final period; nothing that identifies a user is kept longer than it. */
-const RETENTION_DAYS = 183;
+/** Review policy: retain closure safety metadata and optional withdrawal reason for 90 days.
+ * Old events retain their stored retentionUntil until an approved cleanup/migration. */
+const RETENTION_DAYS = 90;
 /** Writes in one batch, below Firestore's 500. */
 const BATCH = 400;
 /** Archive search (POST /archive/search). Firestore has no substring search, so the server reads the diaries in the
