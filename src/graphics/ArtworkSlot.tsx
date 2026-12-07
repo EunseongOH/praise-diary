@@ -27,7 +27,7 @@ export function ArtworkSlot({ theme, writtenDays, small = false, entries, reduce
   if (Renderer && artwork) {
     const label = `${theme!.title}, ${writtenDays}일의 칭찬으로 자란 작품.`;
     return <div className={`artwork-slot artwork-slot--${artwork.kind} ${small ? 'artwork-slot--small' : ''}`}
-      role="img" aria-label={label} data-written-days={writtenDays} data-artwork-id={artwork.id}>
+      role={artwork.kind === 'snowflake' ? 'group' : 'img'} aria-label={label} data-written-days={writtenDays} data-artwork-id={artwork.id}>
       <Suspense fallback={null}>
         <Renderer entries={entries ?? []} reducedMotion={reducedMotion} variant={small ? 'tile' : variant}
           playback={playback} onPlaybackState={onPlaybackState} label={label} />
