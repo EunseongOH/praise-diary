@@ -105,7 +105,8 @@ const body = (page: Page) => page.getByRole('textbox', { name: '나에게 남길
 const save = (page: Page) => page.getByRole('button', { name: '칭찬 남기기', exact: true });
 const popup = (page: Page) => page.getByRole('alertdialog');
 const choose = (page: Page, name: string) => popup(page).getByRole('button', { name }).click();
-const savedScreen = (page: Page) => page.getByRole('button', { name: '홈으로 돌아가기', exact: true }); // only on the saved screen
+// Save success is shown on the home screen (since 3d9cc29) and only after the server confirmed the save.
+const savedScreen = (page: Page) => page.locator('.home-save-feedback__message');
 const storage = (page: Page) => page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
 const slot = (page: Page, name = 'new-current', user = 'A') =>
   page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), `dajeongrok:draft:v2:uid:${user}:${name}`);
@@ -132,7 +133,6 @@ async function writeDiary(page: Page, text: string) {
   await body(page).fill(text);
   await save(page).click();
   await expect(savedScreen(page)).toBeVisible();
-  await page.getByRole('button', { name: '홈으로 돌아가기' }).click();
 }
 async function openDiary(page: Page, text: string) {
   await page.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
@@ -229,7 +229,6 @@ test('DD-13: after a lost save response, the diary exists once; text changed bef
   await save(phone).click();
   await expect(savedScreen(phone)).toBeVisible(); // confirmed by asking the server for the result
   expect(await entries()).toHaveLength(1);
-  await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
 
   await phone.route(API + '/entries/operations/**', route => route.abort());
   await openWriter(phone);
@@ -452,20 +451,22 @@ test('DD-10/11/19, FREEZE-06: a draft started on New Year\'s Eve is restored aft
   await choose(phone, '이어서 작성하기');
   await expect(body(phone)).toHaveValue('한 해의 마지막 글');
   await save(phone).click();
-  await expect(savedScreen(phone)).toBeVisible();
-  await expect(phone.getByText('2026년 12월 31일')).toBeVisible();
-  await expect(phone.locator('.artwork-slot')).toHaveCount(0);
+  // Success is shown on the home of the record's month (since 3d9cc29); December is closed, so it does not grow.
+  await expect(savedScreen(phone)).toHaveText('12월 31일의 칭찬으로 기록했어요.');
+  await expect(phone.getByText('마감된 작품에는 반영되지 않아요.', { exact: true })).toBeVisible();
   expect((await entries()).map(e => e.entryDate)).toEqual(['2026-12-31']);
   expect((await collection('entryIndex').get()).docs.map(d => d.data().entryDate)).toEqual(['2026-12-31']);
 
   // It is a December record, but it is in neither December's nor January's artwork.
-  await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
   const month = phone.getByRole('combobox', { name: '작품 월 선택' });
-  await expect(month).toContainText('2027년 1월');
+  await expect(month).toContainText('2026년 12월');
+  await expect(phone.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
+  await expect(phone.locator('.home-artwork-stage .artwork-slot')).toHaveAttribute('data-written-days', '0');
+  await month.click();
+  await phone.getByRole('option', { name: '2027년 1월' }).click();
   await expect(phone.getByText('1일의 칭찬')).toHaveCount(0);
   await month.click();
   await phone.getByRole('option', { name: '2026년 12월' }).click();
-  await expect(phone.locator('.home-artwork-count')).toHaveText('0일의 칭찬');
   await calendar(phone);
   await expect(phone.locator('.home-calendar-day.has-entry')).toHaveAttribute('data-date', '2026-12-31');
   await phone.getByRole('button', { name: '작품으로 보기' }).click();
@@ -560,7 +561,7 @@ test('DATEWIN-04/07/12/13/14: a past date from the calendar, changed in the writ
   await expect(body(tablet)).toHaveValue('그대로인 본문');
   await save(tablet).click();
   await expect(savedScreen(tablet)).toBeVisible();
-  await expect(tablet.getByText('2027년 1월 15일')).toBeVisible();
+  await expect(savedScreen(tablet)).toHaveText('1월 15일의 칭찬으로 기록했어요.'); // the draft's date, a closed month
   expect((await entries()).map(e => [e.id, e.entryDate, e.body])).toEqual([[draftId, '2027-01-15', '그대로인 본문']]);
   expect((await collection('entryIndex').get()).docs.map(d => d.data().entryDate)).toEqual(['2027-01-15']);
 
@@ -616,11 +617,11 @@ test('FREEZE-06/07/08/12, CLOSE-B: after December closes, a new record never red
   await phone.keyboard.press('Escape');
   await body(phone).fill('1월에 쓴 12월 글');
   await save(phone).click();
-  await expect(savedScreen(phone)).toBeVisible();
-  await expect(phone.getByRole('heading', { name: '12월 27일의 칭찬으로 기록했어요.' })).toBeVisible();
+  // Shown on December's home: the closed artwork stays as it was (same pixels, same days, no growth motion).
+  await expect(savedScreen(phone)).toHaveText('12월 27일의 칭찬으로 기록했어요.');
   await expect(phone.getByText('마감된 작품에는 반영되지 않아요.', { exact: true })).toBeVisible();
-  await expect(phone.locator('.artwork-slot, canvas')).toHaveCount(0);
-  await phone.getByRole('button', { name: '홈으로 돌아가기' }).click();
+  await expect(phone.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
+  await calendar(phone); // the home opens on the artwork after a save
   await expect(phone.locator('.home-calendar-day.has-entry')).toHaveCount(2);
   expect(await artwork() === before).toBe(true);
 
@@ -1499,6 +1500,7 @@ test('the day boundary is saved on the server before it is used', async ({ brows
   await phone.getByRole('button', { name: '설정' }).click();
   await phone.getByRole('button', { name: /하루가 바뀌는 시간/ }).click();
   await phone.getByText('오전 3:00').click();
+  await phone.getByRole('button', { name: '저장하기' }).click(); // applied only when saved (settings boundary sheet)
   await expect(phone.getByText('하루가 바뀌는 시간을 변경했어요.')).toBeVisible();
   expect((await collection('preferences').doc('current').get()).data()!.boundaryHour).toBe(3);
   expect((await lifecycle().get()).data()!.artworkClosedBefore).toBe('2026-12'); // through the server, which closes months
@@ -1507,7 +1509,6 @@ test('the day boundary is saved on the server before it is used', async ({ brows
   await body(phone).fill('새벽에 쓴 글');
   await save(phone).click();
   await expect(savedScreen(phone)).toBeVisible();
-  await expect(phone.getByText('2026년 12월 9일')).toBeVisible();
   expect((await entries()).map(e => e.entryDate)).toEqual(['2026-12-09']);
 });
 
