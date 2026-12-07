@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { SettingRow, Toggle } from '../components/ui';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Button, SettingRow, Toggle } from '../components/ui';
 import { COPY } from '../content/copy';
 
 /** SEED's list-header/item/switch composition adapted to Dajeongrok's existing design tokens.
@@ -43,9 +43,14 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
   </div>;
 }
 
-export function BoundarySettingsScreen({ hour, saving, error, onSelect }: {
-  hour: number; saving: boolean; error: boolean; onSelect: (hour: number) => void;
+export function BoundarySettingsScreen({ hour, saving, error, onSave, onCancel }: {
+  hour: number; saving: boolean; error: boolean; onSave: (hour: number) => void; onCancel: () => void;
 }) {
+  // Changing the radio is a local preview. It must never call the server until
+  // the user explicitly presses Save; leaving the screen discards this selection.
+  const [selectedHour, setSelectedHour] = useState(hour);
+  useEffect(() => setSelectedHour(hour), [hour]);
+  const changed = selectedHour !== hour;
   return <div className="settings-screen settings-screen--detail">
     <div className="page-intro">
       <h1 className="page-title">하루를 언제 마무리할까요?</h1>
@@ -53,16 +58,24 @@ export function BoundarySettingsScreen({ hour, saving, error, onSelect }: {
     </div>
     <div className="settings-choice-list" role="radiogroup" aria-label={COPY.settings.boundary} aria-busy={saving}>
       {[0,1,2,3,4].map(value => <label className="radio-row settings-choice-row" key={value}>
-        <input type="radio" name="boundary" checked={hour===value} disabled={saving}
-          onChange={() => onSelect(value)}/>
+        <input type="radio" name="boundary" checked={selectedHour===value} disabled={saving}
+          onChange={() => setSelectedHour(value)}/>
         {value===0?'자정 (오전 12:00)':formatBoundaryHour(value)}
       </label>)}
     </div>
-    {saving && <p className="settings-feedback" role="status">시간을 변경하고 있어요.</p>}
-    {error && <p className="settings-feedback settings-feedback--error" role="alert">
-      변경하지 못했어요. 다시 선택해 주세요.
-    </p>}
     <p className="small-caption settings-help">{COPY.settings.boundarySaved}</p>
+    {changed && <p className="settings-feedback" role="status">
+      {formatBoundaryHour(selectedHour)}부터 새로운 하루로 기록할게요. 저장하기를 눌러야 적용돼요.
+    </p>}
+    {saving && <p className="settings-feedback" role="status">시간을 저장하고 있어요.</p>}
+    {error && <p className="settings-feedback settings-feedback--error" role="alert">
+      저장하지 못했어요. 선택한 시간은 그대로 두었으니 다시 시도해 주세요.
+    </p>}
+    <div className="settings-boundary-actions">
+      <Button className="ui-button--full" disabled={saving || !changed}
+        onClick={() => onSave(selectedHour)}>{saving ? '저장 중…' : '저장하기'}</Button>
+      <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onCancel}>취소</Button>
+    </div>
   </div>;
 }
 
