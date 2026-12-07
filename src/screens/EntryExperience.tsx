@@ -55,13 +55,17 @@ export function EntryExperience({ scenario, reducedMotion, theme, onFinish }: {
   const callback = useRef(onFinish);
   callback.current = onFinish;
   const skipRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const finish = () => callback.current(!short && supportedArtwork);
   const finishRef = useRef(finish);
   finishRef.current = finish;
   useEffect(() => {
     const original = document.querySelector<HTMLElement>('.app-shell');
     if (original) original.inert = true;
-    skipRef.current?.focus({ preventScroll: true });
+    // The skip control is hidden during the moving brand scene, where focusing it fails silently. Focus the dialog
+    // itself then (no visible ring), so assistive technology starts inside it and Tab reaches the skip control next.
+    const skip = skipRef.current;
+    (skip && getComputedStyle(skip).visibility !== 'hidden' ? skip : dialogRef.current)?.focus({ preventScroll: true });
     return () => { if (original) original.inert = false; };
   }, []);
   useEffect(() => {
@@ -97,7 +101,7 @@ export function EntryExperience({ scenario, reducedMotion, theme, onFinish }: {
   const showMonthly = !short && phase !== 'brand' && phase !== 'intro';
   const isArtworkVisible = phase === 'gather' || phase === 'hold' || phase === 'fade';
   const title = theme?.title ?? '이번 달의 작품';
-  return createPortal(<section className="entry-experience" role="dialog" aria-modal="true"
+  return createPortal(<section ref={dialogRef} tabIndex={-1} className="entry-experience" role="dialog" aria-modal="true"
     aria-label="다정록 첫 만남" data-entry-scenario={scenario} data-entry-phase={phase}
     data-motion={reducedMotion ? 'off' : 'on'} data-brand-art={showBrand ? 'window' : 'none'}
     data-artwork-supported={supportedArtwork ? 'true' : 'false'}>
