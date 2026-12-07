@@ -209,13 +209,16 @@ function SnowflakeSaveEvent({ id, before, after, complete, kind, label, fallback
     return () => { tl.pause(); tl.clock.pause(); };
   }, [startable]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => registerEvent(id, () => ({ kind: complete ? 'complete' : kind, phase: phaseOf(tl.e, w), e: tl.e, len: w.len, playing: tl.playing, leaks: stats.leaks, frameMs: [...tl.frameMs], frameE: [...tl.frameE], maxText: stats.maxText, maxFrost: stats.maxFrost, rewardFrames: stats.rewardFrames })), [id, tl, w, stats, complete, kind]);
+  // Saved screen is newly mounted: its older, already verified B snapshot is the
+  // safe fallback even when useMonthState has not resolved the just-saved month yet.
+  const safeFallback = B ?? fallback;
   if (replayFailed) return <div className="snowflake-artwork-frame" data-snowflake="replay-failed">
-    {fallback && <SnowflakeStatic snap={fallback} live={false} label={label} />}
+    {safeFallback && <SnowflakeStatic snap={safeFallback} live={false} label={label} />}
     <SnowflakeWait failed retry={() => { setReplayFailed(false); setReplayAttempt(n => n + 1); }} />
   </div>;
-  if (!startable || !B) return fallback
+  if (!startable || !B) return safeFallback
     ? <div className="snowflake-artwork-frame" data-snowflake="replay-pending">
-        <SnowflakeStatic snap={B ?? fallback} live={false} label={label} />
+        <SnowflakeStatic snap={safeFallback} live={false} label={label} />
         <span className="snowflake-wait__sr" role="status">눈꽃을 이어 그리고 있어요.</span>
       </div>
     : <SnowflakeWait failed={false} retry={() => setReplayAttempt(n => n + 1)} />;
