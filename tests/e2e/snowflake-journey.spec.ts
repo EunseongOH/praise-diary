@@ -76,9 +76,12 @@ test('add, edit and delete keep home, saved screen, collection and detail on the
     await page.getByRole('textbox', { name: '나에게 남길 칭찬' }).fill(body);
     await page.locator('button.ui-button--full', { hasText: '칭찬 남기기' }).click();
     await expect(page.getByText('칭찬을 잘 남겼어요.')).toBeVisible();
-    const saved = await sources(page, days), newest = (await stored(page)).entries.at(-1) as Entry;
+    const newest = (await stored(page)).entries.at(-1) as Entry;
     expect(newest.entryDate).toBe(day(20));
-    expect(ids(saved)).toContain(newest.id);
+    // New day count may already match while a newly added same-day glyph is still
+    // being calculated. Wait for the *actual new source*, not just the old day count.
+    await expect.poll(async () => ids(await sources(page, days)), { timeout: 30_000 }).toContain(newest.id);
+    const saved = await sources(page, days);
     await button(page, '홈으로 돌아가기').click();
     expect(await sameEverywhere(page, days)).toEqual(saved);
   }
