@@ -417,13 +417,16 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
     info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
       programs: renderer.info.programs?.length ?? 0, drawingBuffer: [renderer.domElement.width, renderer.domElement.height],
       gpu: (() => { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'unknown'; })() }),
-    dispose() {
+    /** keepContext: skip forceContextLoss(), which blocked the main thread 5.2 s on software GL (SwiftShader) right as
+     * the drawn diary should open. The app's canvas is removed and never restored, so GC reclaims its context. The lab
+     * keeps the forced loss: it rebuilds scenes rapidly and restores lost contexts. */
+    dispose(keepContext = false) {
       if (disposed) return; disposed = true; live--;
       scene.traverse(obj => {
         const m = obj as THREE.Mesh; m.geometry?.dispose();
         for (const mat of ([] as THREE.Material[]).concat(m.material ?? [])) { for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose(); mat.dispose(); }
       });
-      scene.environment?.dispose(); renderer.dispose(); renderer.forceContextLoss();
+      scene.environment?.dispose(); renderer.dispose(); if (!keepContext) renderer.forceContextLoss();
     },
   };
 }

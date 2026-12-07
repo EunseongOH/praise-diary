@@ -95,7 +95,7 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, handoffRoo
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestore);
       if (sceneRef.current === scene) sceneRef.current = null;
-      try { scene?.dispose(); } catch { /* GPU resources may have been lost */ }
+      try { scene?.dispose(true); } catch { /* GPU resources may have been lost */ }
       canvas.remove();
     };
   }, [generation]);
