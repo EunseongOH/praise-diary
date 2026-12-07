@@ -176,13 +176,20 @@ function SnowflakeSaveEvent({ id, before, after, complete, kind, label, fallback
   const [B, setB] = useState<Snap | null>(() => (before.length ? peekState(before, false) ?? null : null));
   const [final, setFinal] = useState<Snap | null>(() => peekState(after, false) ?? null);
   const [hist, setHist] = useState<Snap[] | null>(null);
+  const [replayFailed, setReplayFailed] = useState(false);
+  const [replayAttempt, setReplayAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    if (!B) { if (before.length) void requestState(before, false).then(s => { if (alive) setB(s); }); }
-    if (!final) void requestState(after, false).then(s => { if (alive) setFinal(s); });
-    if (complete) void requestHistory(after, false).then(s => { if (alive) setHist(s); });
+    setReplayFailed(false);
+    const fail = () => { if (alive) setReplayFailed(true); };
+    if (!B && before.length) void requestState(before, false).then(s => { if (alive) setB(s); }).catch(fail);
+    if (!final) void requestState(after, false).then(s => { if (alive) setFinal(s); }).catch(fail);
+    if (complete && !hist) void requestHistory(after, false).then(s => { if (alive) setHist(s); }).catch(fail);
     return () => { alive = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [replayAttempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (replayFailed) onPlaybackState?.('settled'); // A failed animation cannot block the saved diary.
+  }, [replayFailed, onPlaybackState]);
   const n = complete ? new Set(after.map(e => e.entryDate)).size : 2;
   const w = useMemo(() => (complete ? windows(7, n) : dayWindows()), [complete, n]);
   // the replay may only start when its first state exists (complete: B + S(1); day: B + after)
@@ -211,7 +218,16 @@ function SnowflakeSaveEvent({ id, before, after, complete, kind, label, fallback
     return () => { tl.pause(); tl.clock.pause(); };
   }, [startable]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => registerEvent(id, () => ({ kind: complete ? 'complete' : kind, phase: phaseOf(tl.e, w), e: tl.e, len: w.len, playing: tl.playing, leaks: stats.leaks, frameMs: [...tl.frameMs], frameE: [...tl.frameE], maxText: stats.maxText, maxFrost: stats.maxFrost, rewardFrames: stats.rewardFrames })), [id, tl, w, stats, complete, kind]);
-  if (!startable || !B) return fallback ? <SnowflakeStatic snap={B ?? fallback} live={false} label={label} /> : <div className="snowflake-artwork" data-snowflake="pending" aria-hidden="true" />;
+  if (replayFailed) return <div className="snowflake-artwork-frame" data-snowflake="replay-failed">
+    {fallback && <SnowflakeStatic snap={fallback} live={false} label={label} />}
+    <SnowflakeWait failed retry={() => { setReplayFailed(false); setReplayAttempt(n => n + 1); }} />
+  </div>;
+  if (!startable || !B) return fallback
+    ? <div className="snowflake-artwork-frame" data-snowflake="replay-pending">
+        <SnowflakeStatic snap={B ?? fallback} live={false} label={label} />
+        <span className="snowflake-wait__sr" role="status">눈꽃을 이어 그리고 있어요.</span>
+      </div>
+    : <SnowflakeWait failed={false} retry={() => setReplayAttempt(n => n + 1)} />;
   return <SnowflakeEvent B={B} final={final} plan={plan} w={w} reward={reward} tl={tl} mountAt={w.mountD15} label={label} stats={stats} />;
 }
 function prefix(E: Entry[], k: number) { const d = [...new Set(E.map(e => e.entryDate))].sort(); return E.filter(e => e.entryDate <= d[k - 1]!); }
