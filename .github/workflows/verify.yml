@@ -6,7 +6,7 @@ on:
     branches: [main, feat/mvp-integration, feat/brand-splash-window, feat/entry-actual-artwork-preview]
     types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
-    branches: [main, feat/design-system-prototype, feat/mvp-integration, feat/archive-f, feat/snowflake-service-integration, feat/entry-actual-artwork-preview, feat/artwork-registry-backend-design, feat/provider-neutral-data-auth-contract, feat/ait-launch-readiness-audit, feat/ait-sdk3-review-bundle, feat/ait-snowflake-qa-and-copy, fix/ait-snowflake-motion-full-qa, docs/claude-code-full-audit-backend-handoff-20261201, feat/full-audit-firebase-20261201, feat/draft-recovery-12h-expiry-20261201, 'feat/dual-draft-*', 'feat/entry-date-window-*', 'feat/first-visit-onboarding-*', 'feat/real-firebase-*', 'feat/firebase-live-*', 'feat/withdraw-*', 'feat/firebase-live-readiness-*', 'feat/archive-server-search-*', 'feat/ux-flow-*', 'feat/rediscover-3d-*', 'feat/settings-boundary-*']
+    branches: [main, feat/design-system-prototype, feat/mvp-integration, feat/archive-f, feat/snowflake-service-integration, feat/entry-actual-artwork-preview, feat/artwork-registry-backend-design, feat/provider-neutral-data-auth-contract, feat/ait-launch-readiness-audit, feat/ait-sdk3-review-bundle, feat/ait-snowflake-qa-and-copy, fix/ait-snowflake-motion-full-qa, docs/claude-code-full-audit-backend-handoff-20261201, feat/full-audit-firebase-20261201, feat/draft-recovery-12h-expiry-20261201, 'feat/dual-draft-*', 'feat/entry-date-window-*', 'feat/first-visit-onboarding-*', 'feat/real-firebase-*', 'feat/firebase-live-*', 'feat/withdraw-*', 'feat/firebase-live-readiness-*', 'feat/archive-server-search-*', 'feat/ux-flow-*', 'feat/rediscover-3d-*', 'feat/settings-boundary-*', 'feat/rediscover-note-stages-*']
 
 jobs:
   check:
@@ -23,6 +23,8 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Check 15-note jar thresholds and physical overlap
+        run: node --experimental-strip-types --test tests/glass-lab/note-stages.test.ts
       - name: Validate D1 schema and relational privacy constraints (no live database)
         run: python3 -m unittest discover -s backend/tests -p 'test_*.py' -v
       - name: Verify portable diary repository and Toss auth-code boundary

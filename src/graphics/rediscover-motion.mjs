@@ -3,17 +3,51 @@
 const NOTE_SCALE=1.15;
 const pileStyle='side',curlDirection='inside',materialMode='softglass',corkMode='natural',rollStyle='soft';
 export const DRAW_DURATION=2700;
-export const stackCount=n=>n===0?0:n<3?1:n<10?3:5;
+// Visual density only; this is NOT the number of diary records retained or drawn from.
+ // Keep one policy table so future operating data can change thresholds safely.
+export const NOTE_STAGES=Object.freeze([
+  {minEntries:1, visibleNotes:1},
+  {minEntries:3, visibleNotes:3},
+  {minEntries:6, visibleNotes:5},
+  {minEntries:10,visibleNotes:7},
+  {minEntries:15,visibleNotes:9},
+  {minEntries:25,visibleNotes:11},
+  {minEntries:40,visibleNotes:13},
+  {minEntries:60,visibleNotes:15}
+]);
+export const stackCount=n=>{
+  if(!Number.isFinite(n)||n<=0)return 0;
+  for(let i=NOTE_STAGES.length-1;i>=0;i--)
+    if(n>=NOTE_STAGES[i].minEntries)return NOTE_STAGES[i].visibleNotes;
+  return 0;
+};
 const PILES={overlap:{label:"A · 포개진 구도",notes:[[143,290,-5],[185,282,16],[156,270,-13]],order:[2,1,0]},side:{label:"B · 나란히 쌓인 구도",notes:[[132,290,7],[190,286,-8],[161,272,-16]],order:[2,1,0]},lean:{label:"C · 병벽에 기대는 구도",notes:[[160,292,-2],[121,273,-39],[196,272,39]],order:[1,2,0]}};
-const notePositions=(n)=>n===0?[]:n===1?[[160,290,-5]]:n===5?[...PILES[pileStyle].notes,[124,266,-23],[195,263,19]]:PILES[pileStyle].notes;
-const pileOrder=n=>n===0?[]:n===1?[0]:n===5?[3,4,...PILES[pileStyle].order]:PILES[pileStyle].order;
+// For 1/3/5 notes preserve the approved V10 coordinates exactly.
+ // Additional pairs nest into the bottle's widening shoulders; the note geometry
+ // never grows outside the bottle, even at the 15-note cap.
+const BASE_FIVE=[...PILES[pileStyle].notes,[124,266,-23],[195,263,19]];
+const notePositions=n=>{
+  if(n===0)return [];
+  if(n===1)return [[160,290,-5]];
+  if(n===3)return PILES[pileStyle].notes;
+  if(n===5)return BASE_FIVE;
+  if(n<5 || n>15 || n%2===0)return [];
+  const extra=Array.from({length:n-5},(_,i)=>{
+    const level=Math.floor(i/2),left=i%2===0;
+    return [left?132+(level%2)*5:188-(level%2)*5,248-level*15,
+      left?-22+level*2:19-level*2];
+  });
+  return [...BASE_FIVE,...extra];
+};
+const pileOrder=n=>n===0?[]:n===1?[0]:n===3?PILES[pileStyle].order
+  :n>=5?[...Array.from({length:Math.max(0,n-5)},(_,i)=>n-1-i),3,4,...PILES[pileStyle].order]:[];
 const SUPPORT_SETTLE={
  3:{0:[[2,-22,16,13,330,690]],1:[[2,20,13,8,330,690]],2:[]},
  5:{0:[[2,-24,16,13,330,700],[3,9,17,18,405,805],[4,-9,9,-7,470,850]],1:[[2,24,13,9,330,700],[4,-9,17,-20,405,805],[3,9,8,8,470,850]],2:[[3,16,9,13,360,745],[4,-15,11,-19,390,785]],3:[],4:[]}
 };
 function settlePose(n,pick,i,t){const base=notePositions(n)[i];let rule;
  if(pileStyle==='side')rule=SUPPORT_SETTLE[n]?.[pick]?.find(r=>r[0]===i);
- else if(n>1&&base[1]<notePositions(n)[pick][1]-8&&Math.abs(base[0]-notePositions(n)[pick][0])<75){const p=notePositions(n)[pick];rule=[i,Math.max(-24,Math.min(24,(p[0]-base[0])*.55)),Math.min(18,p[1]-base[1]-2),base[2]>0?-12:12,350,780]}
+ else if((pileStyle!=='side'||n>5)&&n>1&&base[1]<notePositions(n)[pick][1]-8&&Math.abs(base[0]-notePositions(n)[pick][0])<75){const p=notePositions(n)[pick];rule=[i,Math.max(-24,Math.min(24,(p[0]-base[0])*.55)),Math.min(18,p[1]-base[1]-2),base[2]>0?-12:12,350,780]}
  if(!rule)return base;
  const [,dx,dy,dr,start,end]=rule,u=clamp((t-start)/(end-start)),fall=u*u,rest=seg(t,end,end+170),bounce=t>end?Math.sin(Math.PI*rest)*2:0;
  return [base[0]+dx*fall,base[1]+dy*fall-bounce,base[2]+dr*fall+(t>end?Math.sin(Math.PI*rest)*1.7:0)];
@@ -99,7 +133,7 @@ function corkV7(gid,l,r,y,variant=corkMode){
 export {notePositions,pileOrder,settlePose,paperCurve,paperSurface,seg,mix};
 
 export function jarMarkup(count,pick,prefix){
- const n=[0,1,3,5].includes(count)?count:0;
+ const n=Number.isInteger(count)&&count>=0&&count<=15&&(count===0||count%2===1)?count:0;
  const selected=Number.isInteger(pick)&&pick>=0&&pick<n?pick:-1;
  const gid=x=>'jar'+String(prefix).replace(/[^a-zA-Z0-9_-]/g,'')+'-'+x;
  const d=designs.round,[l,r,y]=d.neck,w=r-l,positions=notePositions(n);
