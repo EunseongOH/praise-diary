@@ -1015,7 +1015,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         {/* Only the published document. Until it exists, nothing here can be taken for terms the user agreed to. */}
         {link.url?.startsWith('https://') ? <a className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
           : <p className="description">{COPY.notice.notReady}</p>}</div>)(LEGAL_LINKS.find(item => item.id === page.legal) ?? LEGAL_LINKS[0])}
-      {page.screen === 'information' && <UsageGuideScreen/>}
+      {page.screen === 'information' && <UsageGuideScreen hasBackend={Boolean(backend)}/>} 
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
       className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}
