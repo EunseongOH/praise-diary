@@ -68,17 +68,19 @@ function GlJar({ opts, clock, enabled, fallback, onScene }: { opts: Options; clo
     // A fresh canvas per scene: dispose() forces the old context lost, so it can never be reused.
     const cv = document.createElement('canvas'); cv.className = 'lab-jar'; cv.setAttribute('aria-hidden', 'true'); cv.dataset.zoom = String(!!optsRef.current.zoom);
     wrap.current!.prepend(cv); cvRef.current = cv;
-    let scene: JarScene;
+    let scene: JarScene, restoredNow = false;
     try { scene = createJarScene(cv, optsRef.current); } catch { cv.remove(); setState('none'); return; }
     sceneRef.current = scene; onScene(scene); setState('ok');
     const lost = (e: Event) => { e.preventDefault(); setState('lost'); };
-    const restored = () => setGeneration(g => g + 1); // rebuild everything on a fresh context
+    // Rebuild everything on a fresh canvas. Forcing the just-restored context lost again blocked the main thread for
+    // seconds on SwiftShader (the same loseContext() stall the app avoids), so that one dispose keeps it.
+    const restored = () => { restoredNow = true; setGeneration(g => g + 1); };
     cv.addEventListener('webglcontextlost', lost); cv.addEventListener('webglcontextrestored', restored);
     const ro = new ResizeObserver(() => { scene.resize(); scene.frame(clock.t); }); ro.observe(cv);
     setDraw(() => (t: number) => { scene.frame(t); handoff(card.current, scene.noteRect(), t); });
     return () => {
       ro.disconnect(); cv.removeEventListener('webglcontextlost', lost); cv.removeEventListener('webglcontextrestored', restored);
-      setDraw(null); scene.dispose(); cv.remove(); sceneRef.current = null; cvRef.current = null; onScene(null);
+      setDraw(null); scene.dispose(restoredNow); cv.remove(); sceneRef.current = null; cvRef.current = null; onScene(null);
     };
   }, [enabled, generation, clock, onScene]);
   useEffect(() => { if (cvRef.current) cvRef.current.dataset.zoom = String(!!opts.zoom); sceneRef.current?.update(opts); sceneRef.current?.frame(clock.t); }, [opts, clock]);
