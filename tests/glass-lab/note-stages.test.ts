@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NOTE_STAGES, stackCount, notePositions, pileOrder, jarMarkup } from '../../src/graphics/rediscover-motion.mjs';
-import { computePile, gap, ROLL_R } from '../../src/dev/glassLab/pile.ts';
+import { computePile, gap, jarInterior, ROLL_L, ROLL_R } from '../../src/dev/glassLab/pile.ts';
 
 const stages: [number,number,number][] = [
   [0,0,0],[1,2,1],[3,5,3],[6,9,5],
@@ -40,9 +40,20 @@ test('higher-density 3D arrangements are finite, and preserve each selected-note
       const poses=computePile(n,3.5,removed);
       assert.equal(poses.length,n);
       assert.equal(poses.filter(Boolean).length,n-(removed===-1?0:1));
+      const inner = jarInterior(3.5);
       for(const pos of poses.filter(Boolean)){
         assert.ok(pos!.center.every(Number.isFinite));
         assert.ok(pos!.axis.every(Number.isFinite));
+        for (const u of [-ROLL_L / 2, 0, ROLL_L / 2]) {
+          const x=pos!.center[0]+pos!.axis[0]*u;
+          const y=pos!.center[1]+pos!.axis[1]*u;
+          const z=pos!.center[2]+pos!.axis[2]*u;
+          const rho=Math.hypot(x,z);
+          assert.ok(y - ROLL_R >= inner.floor(rho) - 1.5,
+            `roll below floor n=${n}, pick=${removed}`);
+          assert.ok(rho + ROLL_R <= inner.wall(y) + 1,
+            `roll outside bottle n=${n}, pick=${removed}`);
+        }
       }
       // Roll-to-roll collisions would create distracting clipping in the glass.
       const rests=poses.filter((x): x is NonNullable<typeof x>=>x!==null);
