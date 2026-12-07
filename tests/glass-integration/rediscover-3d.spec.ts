@@ -39,6 +39,8 @@ test('three.js stays out of home, then loads only on the rediscovery screen', as
   await expect(page.locator('.rediscover-jar--three[data-ready=true][data-active=true]')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('.rediscover-jar__canvas')).toHaveCount(1);
   await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', '3d');
+  await expect(page.locator('.rediscover-jar--three')).toHaveAttribute('data-pile-layout', 'nested');
+  await expect(page.locator('.rediscover-jar--three')).toHaveAttribute('data-contact-shading', 'soft');
   await page.screenshot({ path: info.outputPath('glass-integrated-idle.png'), fullPage: true });
 
   await readButton(page).click();
