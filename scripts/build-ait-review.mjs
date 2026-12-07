@@ -16,6 +16,7 @@ const env = {
   VITE_AIT_REVIEW_BUILD: live ? '' : '1',
   VITE_AIT_NATIVE_NAV: '1',
   VITE_SNOWFLAKE_ARTWORK: '1',
+  VITE_GLASS_3D: '1', // B pile + contact shading, SVG fallback on unsupported devices
   // Do not allow test URLs or fake diary entries from a caller's local env.
   VITE_DEMO_DATE: '',
   VITE_SNOWFLAKE_COMPLETION_REPLAY: '',
