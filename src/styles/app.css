@@ -318,6 +318,20 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .artwork-slot--snowflake { display: block; }
 .snowflake-artwork { width: 100%; aspect-ratio: 1 / 1; --flake-bg: transparent; }
 .snowflake-artwork canvas { display: block; width: 100%; }
+/* Artwork is never replaced by an empty region on a delayed worker response.
+   This is a renderer status, not a service or server-data loading state. */
+.snowflake-artwork-frame{position:relative;width:100%;min-width:0}
+.snowflake-wait{display:grid;place-items:center;width:100%;min-height:180px;aspect-ratio:1/1;padding:var(--gap-component);text-align:center;color:var(--muted)}
+.snowflake-wait__copy{display:grid;justify-items:center;gap:var(--gap-controls);max-width:100%}
+.snowflake-wait__copy p{margin:0;font:400 var(--type-supporting)/var(--leading-supporting) var(--font-body);overflow-wrap:anywhere}
+.snowflake-wait__retry{min-height:var(--touch);padding:var(--gap-text) var(--space-3);border:1px solid var(--divider);border-radius:var(--radius-sm);background:transparent;color:var(--ink);font:500 var(--type-supporting)/1.5 var(--font-body);cursor:pointer}
+.snowflake-wait__retry:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:2px}
+.snowflake-artwork-frame>.snowflake-wait{position:absolute;inset:auto 0 0;z-index:1;min-height:0;aspect-ratio:auto;padding:var(--space-2);background:var(--background)}
+.snowflake-wait__sr{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.snowflake-wait--suspense>span{animation:snowflake-wait-appear .2s .35s both}
+@keyframes snowflake-wait-appear{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.snowflake-wait--suspense>span{animation:none}}
+
 .month-visual .gesture-artwork-viewer { width: 100%; height: 100%; }
 
 

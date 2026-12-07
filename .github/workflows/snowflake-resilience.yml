@@ -1,0 +1,39 @@
+name: Snowflake worker resilience QA
+
+on:
+  push:
+    branches:
+      - 'fix/snowflake-worker-*'
+  workflow_dispatch:
+
+jobs:
+  resilience:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Use Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Validate product without deploying
+        run: npm run check
+      - name: Install test Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Simulate failed and stalled workers in the real React app
+        run: npx playwright test -c playwright.config.ts --project=snowflake tests/e2e/snowflake-worker-recovery.spec.ts
+      - name: Upload recovery screenshots and traces on failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snowflake-worker-recovery-failures
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

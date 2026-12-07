@@ -15,6 +15,7 @@ import type { DiaryEntry } from '../../data/types';
 import { SNOWFLAKE_REVIEW, VISUAL_STAGE_DAYS } from './flags';
 import { distinctDays, toEngine } from './sourceAdapter';
 import { peekState, requestHistory, requestState, stateNow } from './snapshots';
+import { retainsUnchangedEntries } from './retention';
 import { SnowflakeStatic } from './SnowflakeStatic';
 import { SnowflakeEvent, newEventStats } from './SnowflakeEvent';
 import { EventTimeline } from './eventClock';
@@ -41,18 +42,60 @@ function useOsReduced() {
   useEffect(() => { const m = window.matchMedia?.('(prefers-reduced-motion: reduce)'); if (!m) return; const f = () => setV(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
   return v;
 }
-/** the month state, built in the worker when it is not cached yet */
-function useMonthState(E: Entry[], still: boolean): Snap | null {
-  const [s, setS] = useState<Snap | null>(() => peekState(E, still) ?? null);
+type LoadedMonth = { input: Entry[]; still: boolean; snap: Snap };
+
+/** Retryable month state. Keep a verified unchanged earlier snapshot while an added diary is being drawn. */
+function useMonthState(E: Entry[], still: boolean) {
+  const [loaded, setLoaded] = useState<LoadedMonth | null>(() => {
+    const hit = peekState(E, still);
+    return hit ? { input: E, still, snap: hit } : null;
+  });
+  const [failedFor, setFailedFor] = useState<Entry[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
+    setFailedFor(null);
+    if (!E.length) { setLoaded(null); return; }
     const hit = peekState(E, still);
-    if (hit) { setS(hit); return; }
-    setS(null);
-    if (E.length) void requestState(E, still).then(x => { if (alive) setS(x); });
+    if (hit) { setLoaded({ input: E, still, snap: hit }); return; }
+    // If a diary was edited/deleted (or the month changed), release the old
+    // snapshot immediately instead of retaining its previous body in React state.
+    setLoaded(previous => previous && (previous.still !== still ||
+      !retainsUnchangedEntries(previous.input, E)) ? null : previous);
+    void requestState(E, still).then(snap => {
+      if (alive) { setLoaded({ input: E, still, snap }); setFailedFor(null); }
+    }).catch(() => { if (alive) setFailedFor(E); });
     return () => { alive = false; };
-  }, [E, still]);
-  return s && E.length ? s : null;
+  }, [E, still, attempt]);
+
+  const safe = !!loaded && loaded.still === still && retainsUnchangedEntries(loaded.input, E);
+  const exact = safe && loaded!.input.length === E.length;
+  return {
+    state: E.length && safe ? loaded!.snap : null,
+    fresh: exact,
+    failed: failedFor === E,
+    retry: () => { setFailedFor(null); setAttempt(n => n + 1); },
+  };
+}
+
+/** Delayed status avoids a distracting flash on fast devices; retry is only an action on non-tile screens. */
+function SnowflakeWait({ failed, retry, interactive = true }: {
+  failed: boolean; retry: () => void; interactive?: boolean;
+}) {
+  const [visible, setVisible] = useState(failed);
+  useEffect(() => {
+    if (failed) { setVisible(true); return; }
+    setVisible(false);
+    const timer = window.setTimeout(() => setVisible(true), 350);
+    return () => window.clearTimeout(timer);
+  }, [failed]);
+  return <div className="snowflake-wait" data-snowflake={failed ? 'failed' : 'pending'}
+    role={failed ? 'alert' : 'status'} aria-live="polite">
+    {visible && <div className="snowflake-wait__copy">
+      <p>{failed ? '눈꽃을 보여드리지 못했어요.' : '눈꽃을 그리고 있어요.'}</p>
+      {failed && interactive && <button type="button" className="snowflake-wait__retry" onClick={retry}>다시 그리기</button>}
+    </div>}
+  </div>;
 }
 
 export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, label, onPlaybackState }: Props) {
@@ -60,7 +103,8 @@ export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, la
   const still = reducedMotion || osReduced;
   const sig = entries.map(e => `${e.id}\u0000${e.entryDate}\u0000${e.createdAt}\u0000${e.body}`).join('\u0001');
   const E = useMemo(() => toEngine(entries), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
-  const state = useMonthState(E, still);
+  const { state, fresh, failed, retry } = useMonthState(E, still);
+  const interactive = variant !== 'tile' && variant !== 'preview';
   const event = useMemo(() => {
     if (variant !== 'saved' || !playback || still || alreadyPlayed(playback.eventId)) return null;
     const before = E.filter(e => e.id !== playback.eventId);
@@ -70,19 +114,22 @@ export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, la
     return { id: playback.eventId, before, complete: kind === 'complete' && dA >= 2 && before.length > 0, kind };
   }, [variant, playback?.eventId, playback?.kind, still, E]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (variant === 'saved' && !event) onPlaybackState?.('settled');
-  }, [variant, event, onPlaybackState]);
+    // A failed initial snapshot must not hold a successful save in "preparing" forever.
+    if (variant === 'saved' && (!event || failed)) onPlaybackState?.('settled');
+  }, [variant, event, failed, onPlaybackState]);
   if (!E.length) return null;
-  // First-ever praise: no "before" snapshot exists. The previous event pipeline
-  // required B and therefore waited forever, leaving the save experience stuck.
-  // Reveal the actual first-day Canvas from its centre instead, then keep its I3 idle motion.
+  // First-ever praise needs the real first snapshot, never fictional day-zero artwork.
   if (event && event.before.length === 0) {
-    if (!state) return <div className="snowflake-artwork" data-snowflake="pending" aria-hidden="true" />;
+    if (!state || !fresh) return <SnowflakeWait failed={failed} retry={retry} interactive={interactive} />;
     return <SnowflakeFirstGrowth key={event.id} id={event.id} snap={state} label={label} onPlaybackState={onPlaybackState} />;
   }
   if (event) return <SnowflakeSaveEvent key={event.id} id={event.id} before={event.before} after={E} complete={event.complete} kind={event.kind} label={label} fallback={state} onPlaybackState={onPlaybackState} />;
-  if (!state) return <div className="snowflake-artwork" data-snowflake="pending" aria-hidden="true" />;
-  return <SnowflakeStatic key={still ? 'still' : 'live'} snap={state} live={!still && variant !== 'tile' && variant !== 'preview'} label={label} />;
+  if (!state) return <SnowflakeWait failed={failed} retry={retry} interactive={interactive} />;
+  return <div className="snowflake-artwork-frame" data-snowflake={fresh ? 'ready' : failed ? 'previous-failed' : 'previous-pending'}>
+    <SnowflakeStatic key={still ? 'still' : 'live'} snap={state} live={!still && variant !== 'tile' && variant !== 'preview'} label={label} />
+    {!fresh && (failed ? <SnowflakeWait failed retry={retry} interactive={interactive} />
+      : <span className="snowflake-wait__sr" role="status">눈꽃을 이어 그리고 있어요.</span>)}
+  </div>;
 }
 
 /** One real first-day growth, without requiring a fictitious day-zero artwork. */
@@ -125,13 +172,20 @@ function SnowflakeSaveEvent({ id, before, after, complete, kind, label, fallback
   const [B, setB] = useState<Snap | null>(() => (before.length ? peekState(before, false) ?? null : null));
   const [final, setFinal] = useState<Snap | null>(() => peekState(after, false) ?? null);
   const [hist, setHist] = useState<Snap[] | null>(null);
+  const [replayFailed, setReplayFailed] = useState(false);
+  const [replayAttempt, setReplayAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    if (!B) { if (before.length) void requestState(before, false).then(s => { if (alive) setB(s); }); }
-    if (!final) void requestState(after, false).then(s => { if (alive) setFinal(s); });
-    if (complete) void requestHistory(after, false).then(s => { if (alive) setHist(s); });
+    setReplayFailed(false);
+    const fail = () => { if (alive) setReplayFailed(true); };
+    if (!B && before.length) void requestState(before, false).then(s => { if (alive) setB(s); }).catch(fail);
+    if (!final) void requestState(after, false).then(s => { if (alive) setFinal(s); }).catch(fail);
+    if (complete && !hist) void requestHistory(after, false).then(s => { if (alive) setHist(s); }).catch(fail);
     return () => { alive = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [replayAttempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (replayFailed) onPlaybackState?.('settled'); // A failed animation cannot block the saved diary.
+  }, [replayFailed, onPlaybackState]);
   const n = complete ? new Set(after.map(e => e.entryDate)).size : 2;
   const w = useMemo(() => (complete ? windows(7, n) : dayWindows()), [complete, n]);
   // the replay may only start when its first state exists (complete: B + S(1); day: B + after)
@@ -160,7 +214,19 @@ function SnowflakeSaveEvent({ id, before, after, complete, kind, label, fallback
     return () => { tl.pause(); tl.clock.pause(); };
   }, [startable]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => registerEvent(id, () => ({ kind: complete ? 'complete' : kind, phase: phaseOf(tl.e, w), e: tl.e, len: w.len, playing: tl.playing, leaks: stats.leaks, frameMs: [...tl.frameMs], frameE: [...tl.frameE], maxText: stats.maxText, maxFrost: stats.maxFrost, rewardFrames: stats.rewardFrames })), [id, tl, w, stats, complete, kind]);
-  if (!startable || !B) return fallback ? <SnowflakeStatic snap={B ?? fallback} live={false} label={label} /> : <div className="snowflake-artwork" data-snowflake="pending" aria-hidden="true" />;
+  // Saved screen is newly mounted: its older, already verified B snapshot is the
+  // safe fallback even when useMonthState has not resolved the just-saved month yet.
+  const safeFallback = B ?? fallback;
+  if (replayFailed) return <div className="snowflake-artwork-frame" data-snowflake="replay-failed">
+    {safeFallback && <SnowflakeStatic snap={safeFallback} live={false} label={label} />}
+    <SnowflakeWait failed retry={() => { setReplayFailed(false); setReplayAttempt(n => n + 1); }} />
+  </div>;
+  if (!startable || !B) return safeFallback
+    ? <div className="snowflake-artwork-frame" data-snowflake="replay-pending">
+        <SnowflakeStatic snap={safeFallback} live={false} label={label} />
+        <span className="snowflake-wait__sr" role="status">눈꽃을 이어 그리고 있어요.</span>
+      </div>
+    : <SnowflakeWait failed={false} retry={() => setReplayAttempt(n => n + 1)} />;
   return <SnowflakeEvent B={B} final={final} plan={plan} w={w} reward={reward} tl={tl} mountAt={w.mountD15} label={label} stats={stats} />;
 }
 function prefix(E: Entry[], k: number) { const d = [...new Set(E.map(e => e.entryDate))].sort(); return E.filter(e => e.entryDate <= d[k - 1]!); }
