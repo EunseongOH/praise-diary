@@ -2,7 +2,7 @@
 // World units = V10 SVG px: world (x, y) = (svgX - 160, 165 - svgY); the camera frames the same 320×330 box.
 import * as THREE from 'three';
 import { notePositions, paperCurve } from '../../graphics/rediscover-motion.mjs';
-import { BODY, CORE, ROLL_R, jarInterior, pileFor, type Layout, type Rest } from './pile';
+import { BODY, CORE, ROLL_R, jarInterior, pileFor, chosenExposedRoll, type Layout, type Rest } from './pile';
 import { CORKS, RIMS, CROPS, neckGeometry, corkColor, rand, seg, mix, type Cork, type Crop, type Rim } from './neck';
 
 export type Glass = { transmission: number; ior: number; roughness: number; thickness: number; tint: number; highlight: number; light: number; angle: number; dispersion: number; clarity: number };
@@ -54,7 +54,7 @@ float contactShade(vec3 p, vec3 n, int self){
   return mix(1., (1. - .6 * clamp(occ * 1.2, 0., 1.)) * (.55 + .45 * sh) * (1. - .45 * fl), uContact);
 }`;
 export type Options = { glass: Glass; cork: Cork; rim: Rim; paper: Paper; palette: string; pile: Layout; contact: Contact; count: number; pick: number; zoom: Crop; dpr: number; transmissionScale: number };
-export const defaultOptions = (): Options => ({ glass: { ...GLASSES.crisp!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.chosen!.p }, palette: 'bright', pile: 'v10', contact: 'none', count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
+export const defaultOptions = (): Options => ({ glass: { ...GLASSES.crisp!.p }, cork: { ...CORKS.artisan!.p }, rim: { ...RIMS.chosen!.p }, paper: { ...PAPERS.chosen!.p }, palette: 'bright', pile: 'nested', contact: 'soft', count: 5, pick: 0, zoom: false, dpr: 2, transmissionScale: 1 });
 
 const W = (x: number, y: number) => new THREE.Vector2(x - 160, 165 - y);
 const NOTE_BASE = 1.15 * 0.83; // V10 NOTE_SCALE × 0.83
@@ -321,29 +321,34 @@ export function createJarScene(canvas: HTMLCanvasElement, initial: Options) {
   }
   function pose(t: number) {
     time = t;
-    const picked = o.pick >= 0 && o.pick < o.count, v = picked ? v10Pose(o.count, o.pick, t) : null;
-    const fade = v?.fade ?? 0;
-    lid.position.set(v?.lidX ?? 0, 165 - 91 - (v?.lidY ?? 0), 0); // SVG translate → world (y flipped)
-    lid.rotation.z = -((v?.lidRot ?? 0) * Math.PI) / 180;
-    for (const m of [corkSide.material, corkTop.material, glassMat]) fadeTo(m, 1 - fade);
-    edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
-    // Fully faded glass still writes depth: once the note turns transparent (2070 ms+) it would cut a jar-shaped hole in it.
-    for (const m of [glass, edge, lid, shadow]) m.visible = fade < 1;
+    const picked = o.pick >= 0 && o.pick < o.count;
     const key = [o.pile, o.count, o.glass.thickness, o.pick].join(':');
     if (piles.key !== key) {
       piles.key = key; piles.all = pileFor(o.pile, o.count, o.glass.thickness);
-      // Settled piles: a hand takes the roll on top, whichever diary was drawn (the draw decides the text, not which roll moves).
-      // V10 keeps lifting the drawn note, as the SVG fallback does.
-      piles.lift = !picked ? -1 : o.pile === 'v10' ? o.pick : piles.all.reduce((m, r, i) => (r!.center[1] > piles.all[m]!.center[1] ? i : m), 0);
+      // Keep the randomly chosen diary independent from the representative 3D roll.
+      // On B pick an exposed upper/side roll. The same selected diary opens even in SVG fallback.
+      piles.lift = !picked ? -1 : o.pile === 'v10' ? o.pick : chosenExposedRoll(piles.all, o.pick);
       piles.left = picked ? pileFor(o.pile, o.count, o.glass.thickness, piles.lift) : piles.all;
     }
+    const v = picked ? v10Pose(o.count, piles.lift, t) : null;
+    const fade = v?.fade ?? 0;
+    lid.position.set(v?.lidX ?? 0, 165 - 91 - (v?.lidY ?? 0), 0);
+    lid.rotation.z = -((v?.lidRot ?? 0) * Math.PI) / 180;
+    for (const m of [corkSide.material, corkTop.material, glassMat]) fadeTo(m, 1 - fade);
+    edgeMat.uniforms.uOpacity!.value = 1 - fade; shadowMat.opacity = 1 - fade;
+    for (const m of [glass, edge, lid, shadow]) m.visible = fade < 1;
     for (const n of notes) {
       const isPicked = picked && n.i === piles.lift;
       if (isPicked && v) {
         // V10 path (SVG translate/rotate + a yaw that opens up as it rises), blended from the physical rest pose while V10 "shifts" it.
         const path = { pos: new THREE.Vector3(v.px - 160, 165 - v.py, 0), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, n.yawAt * (1 - v.shift), -(v.angle * Math.PI) / 180, 'ZYX')) };
         const rest = restPose(piles.all[n.i]!), w = t < 640 ? v.shift : 1;
-        n.root.position.lerpVectors(rest.pos, path.pos, w); n.root.quaternion.slerpQuaternions(rest.q, path.q, w); n.root.scale.setScalar(v.scale);
+        n.root.position.lerpVectors(rest.pos, path.pos, w);
+        // Raise the selected exposed roll before drawing it toward the neck.
+        // Avoid sweeping it sideways through the rest of the loose pile.
+        const lift = Math.min(1, Math.max(0, t / 170)) * 9 * (1 - w);
+        n.root.position.y += lift;
+        n.root.quaternion.slerpQuaternions(rest.q, path.q, w); n.root.scale.setScalar(v.scale);
         n.yaw.rotation.y = 0; n.mesh.visible = true;
         shapeNote(n.mesh.geometry, v.progress); n.mesh.material.userData.progress.value = v.progress;
         paint(n.mesh.material, n.i, v.dark);
