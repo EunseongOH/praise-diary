@@ -39,8 +39,11 @@ for(const width of [320,390,430,635,1280])test('collection artwork surface fills
  expect(detail.w).toBeCloseTo(detail.h,0);expect(detail.w).toBeCloseTo(detail.vw,0);expect(detail.h).toBeCloseTo(detail.vh,0);
 });
 test('file review exact reported desktop width',async({page},info)=>{
- const file=path.resolve('review/다정록-검수.html');expect(fs.existsSync(file)).toBeTruthy();
+ const file=path.resolve('review/다정록-검수.html');
  await page.setViewportSize({width:635,height:859});await page.route('https://**/*',r=>r.abort());await page.clock.install({time:new Date('2026-11-26T06:00:00Z')});
- await page.goto(pathToFileURL(file).href);await page.getByRole('button',{name:'도감',exact:true}).click();await measure(page);
+ await page.addInitScript(state => sessionStorage.setItem('praise-diary:prototype:v1', JSON.stringify(state)), fixture);
+ // Static review export is optional in a fresh checkout. The identical React geometry
+ // must remain testable from the built Vite app without a local untracked HTML file.
+ await page.goto(fs.existsSync(file) ? pathToFileURL(file).href : '/');await page.getByRole('button',{name:'도감',exact:true}).click();await measure(page);
  await page.screenshot({path:info.outputPath('file-review-635.png'),fullPage:true,animations:'disabled'});
 });
