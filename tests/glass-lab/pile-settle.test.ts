@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { CORE, ROLL_R, screenLength, checkPile, computePile, pileFor, registerPileTable, settledPile, settledWithout, type Layout, type Rest } from '../../src/dev/glassLab/pile.ts';
+import { CORE, ROLL_R, screenLength, checkPile, computePile, pileFor, registerPileTable, reachableRolls, chosenExposedRoll, settledPile, settledWithout, type Layout, type Rest } from '../../src/dev/glassLab/pile.ts';
 
 // Settled piles A/B/C (glass-jar lab): the precomputed table the lab ships, checked note by note.
 const T = 3.5, COUNTS = [1, 3, 5, 7, 9, 11, 13, 15], LAYOUTS = ['scatter', 'nested', 'settle'] as Exclude<Layout, 'v10'>[];
@@ -61,6 +61,20 @@ test('rolls do not all point one way, and many notes spread out instead of stack
       assert.ok(rs.every(r => Math.abs(r.axis[1]) <= 0.82), `${L} n${n}: no roll stands steeper than 55°`);
       const endOn = rs.filter(r => screenLength(r) < 0.45).length / rs.length; // rolls pointing at the camera read as stubs
       assert.ok(endOn <= (L === 'nested' ? 0 : 0.2), `${L} n${n}: ${(endOn * 100).toFixed(0)}% of rolls point at the camera`);
+    }
+  }
+});
+
+test('B pile picks multiple reachable upper-layer notes, never only the single highest note', () => {
+  for (const n of COUNTS) {
+    const pile = pileFor('nested', n, T), picks = reachableRolls(pile);
+    assert.ok(picks.length >= Math.min(n, 2), 'B has at least two accessible rolls where possible');
+    assert.ok(picks.length <= 4);
+    const choices = new Set(Array.from({ length: n * 2 }, (_, seed) => chosenExposedRoll(pile, seed)));
+    assert.deepEqual([...choices].sort((a, b) => a - b), picks);
+    for (const p of choices) {
+      assert.ok(p >= 0 && p < n);
+      assert.deepEqual(checkPile(rests(pileFor('nested', n, T, p)), T), [], 'after any exposed roll is removed the rest remain stable');
     }
   }
 });
