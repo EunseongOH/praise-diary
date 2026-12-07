@@ -218,3 +218,23 @@ test('one real local diary shows a real first-day December snowflake, not the un
   await expect.poll(async () => (await snowflakeInk(page)).pixels, { timeout: 30000 }).toBeGreaterThan(30);
   await expect(page.getByText('작품을 준비하고 있어요.')).toHaveCount(0);
 });
+
+test('fifteen 3D notes remain drawable from a large private diary history', async ({ page }, info) => {
+  test.setTimeout(70_000);
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const many = Array.from({length:75},(_,i)=>({
+    ...entries[i % entries.length]!,id:'many-note-'+i,
+    body:'오늘도 나를 위한 좋은 말을 남겼어. '+i,
+  }));
+  await open(page,{...fixture,entries:many});
+  await rediscover(page);
+  const full = page.locator('.rediscover-jar--three[data-note-count="15"][data-ready=true]');
+  await expect(full).toBeVisible({timeout:25000});
+  await page.locator('.rediscover-visual-host').screenshot({path:info.outputPath('jar-15-notes.png')});
+  await readButton(page).click();
+  await expect(reader(page)).toBeVisible({timeout:13000});
+  await expect(reader(page).locator('.diary-original')).toContainText('오늘도 나를 위한 좋은 말을');
+  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase','ready');
+  expect(errors).toEqual([]);
+});
