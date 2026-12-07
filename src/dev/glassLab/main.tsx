@@ -3,7 +3,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createRoot } from 'react-dom/client';
 import { applyJarFrame, jarMarkup, stackCount, DRAW_DURATION } from '../../graphics/rediscover-motion.mjs';
 import { CORKS, RIMS, CROPS, improvedJarMarkup, seg, mix, type Cork, type Crop, type Rim } from './neck';
-import { GLASSES, PAPERS, PALETTES, createJarScene, liveScenes, defaultOptions, v10Pose, type Glass, type JarScene, type Options, type Paper } from './scene';
+import { LAYOUTS, registerPileTable, type Layout } from './pile';
+import pileTable from './pile-table.json';
+// Settled piles A/B/C, precomputed (scripts/gen-pile-table.ts). Only the lab loads them: the app keeps the V10 pile until a layout is chosen.
+registerPileTable(pileTable as Record<string, number[]>);
+import { GLASSES, PAPERS, PALETTES, CONTACTS, type Contact, createJarScene, liveScenes, defaultOptions, v10Pose, type Glass, type JarScene, type Options, type Paper } from './scene';
 import '../../styles/tokens.css';
 import './lab.css';
 
@@ -109,9 +113,9 @@ function Lab() {
   const [glassKey, setGlassKey] = useState(pickKey(GLASSES, 'glass', 'crisp')), [glass, setGlass] = useState<Glass>({ ...GLASSES[glassKey]!.p });
   const [corkKey, setCorkKey] = useState(pickKey(CORKS, 'cork', 'artisan')), [cork, setCork] = useState<Cork>({ ...CORKS[corkKey]!.p });
   const [rimKey, setRimKey] = useState(pickKey(RIMS, 'rim', 'chosen')), [rim, setRim] = useState<Rim>({ ...RIMS[rimKey]!.p });
-  const [paletteKey, setPaletteKey] = useState(pickKey(PALETTES, 'palette', 'bright'));
+  const [paletteKey, setPaletteKey] = useState(pickKey(PALETTES, 'palette', 'bright')), [pile, setPile] = useState(pickKey(LAYOUTS, 'pile', 'v10') as Layout), [contact, setContact] = useState(pickKey(CONTACTS, 'contact', 'soft') as Contact);
   const [paperKey, setPaperKey] = useState(pickKey(PAPERS, 'paper', 'chosen')), [paper, setPaper] = useState<Paper>({ ...PAPERS[paperKey]!.p });
-  const [count, setCount] = useState(stackCount(num('entries', 10))), [pick, setPick] = useState(num('pick', 0));
+  const [count, setCount] = useState(q.has('notes') ? num('notes', 5) : stackCount(num('entries', 10))), [pick, setPick] = useState(num('pick', 0));
   const [zoom, setZoom] = useState<Crop>(q.get('view') === 'zoom' ? 'neck' : q.get('view') === 'notes' ? 'notes' : false), [t, setT] = useState(clock.t), [webgl, setWebgl] = useState(q.get('webgl') !== '0');
   const systemReduce = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)'), []);
   const [reduce, setReduce] = useState(q.get('reduce') === '1' || systemReduce.matches), [dpr, setDpr] = useState(num('dpr', 2)), [tScale, setTScale] = useState(num('tscale', 1));
@@ -119,7 +123,7 @@ function Lab() {
   const only = q.get('only'); // captures: show one panel
   useEffect(() => { const f = () => setReduce(systemReduce.matches); systemReduce.addEventListener('change', f); return () => systemReduce.removeEventListener('change', f); }, [systemReduce]);
   const seek = useCallback((v: number) => { clock.t = v; setT(v); clock.drawers.forEach(d => d(v)); }, [clock]);
-  const opts = useMemo<Options>(() => ({ ...defaultOptions(), glass, cork, rim, paper, palette: paletteKey, count, pick, zoom, dpr, transmissionScale: tScale }), [glass, cork, rim, paper, paletteKey, count, pick, zoom, dpr, tScale]);
+  const opts = useMemo<Options>(() => ({ ...defaultOptions(), glass, cork, rim, paper, palette: paletteKey, pile, contact, count, pick, zoom, dpr, transmissionScale: tScale }), [glass, cork, rim, paper, paletteKey, pile, contact, count, pick, zoom, dpr, tScale]);
   const onScene = useCallback((s: JarScene | null) => { scene.current = s; }, []);
   const play = useCallback(() => new Promise<Record<string, unknown>>(resolve => {
     cancelAnimationFrame(raf.current);
@@ -155,6 +159,8 @@ function Lab() {
     <section className="lab-toolbar" aria-label="보기와 재생">
       <div className="lab-row" role="radiogroup" aria-label="보기"><button type="button" role="radio" aria-checked={!zoom} onClick={() => setZoom(false)}>전체 병</button><button type="button" role="radio" aria-checked={zoom === 'neck'} onClick={() => setZoom('neck')}>상단 확대</button><button type="button" role="radio" aria-checked={zoom === 'notes'} onClick={() => setZoom('notes')}>쪽지 확대</button></div>
       <div className="lab-row" role="radiogroup" aria-label="쪽지 색 (3D)">{Object.entries(PALETTES).map(([k, p]) => <button key={k} type="button" role="radio" aria-checked={k === paletteKey} onClick={() => setPaletteKey(k)}><span className="lab-swatches">{p.colors.map(c => <i key={c} style={{ background: c }}/>)}</span>{p.label}</button>)}</div>
+      <div className="lab-row" role="radiogroup" aria-label="쪽지 쌓임 (3D)">{Object.entries(LAYOUTS).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={k === pile} onClick={() => setPile(k as Layout)}>{l.label}</button>)}</div>
+      <div className="lab-row" role="radiogroup" aria-label="접촉 그림자 (3D)">{Object.entries(CONTACTS).map(([k, c]) => <button key={k} type="button" role="radio" aria-checked={k === contact} onClick={() => setContact(k as Contact)}>{c.label}</button>)}</div>
       <div className="lab-row" role="radiogroup" aria-label="쪽지 수">{[1, 3, 5, 7, 9, 11, 13, 15].map(n => <button key={n} type="button" role="radio" aria-checked={n === count} onClick={() => { setCount(n); setPick(0); }}>쪽지 {n}</button>)}</div>
       <div className="lab-row" role="radiogroup" aria-label="꺼낼 쪽지">{Array.from({ length: count }, (_, i) => <button key={i} type="button" role="radio" aria-checked={i === pick} onClick={() => setPick(i)}>{i + 1}번</button>)}</div>
       <button type="button" className="lab-primary" onClick={() => { seek(0); void play(); }}>꺼내기 재생</button>

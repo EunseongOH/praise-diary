@@ -47,7 +47,9 @@ async function measure(browser: Browser, profile: 'desktop' | 'mobile-emulation'
   const ctx = await browser.newContext(mobile ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } : { viewport: { width: 1180, height: 900 }, deviceScaleFactor: 2 });
   const page = await ctx.newPage(), cdp = await ctx.newCDPSession(page);
   if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  for (const [name, query] of [['v10', 'only=v10'], ['svg', 'only=svg'], ...GLASS.map(g => [`3d-${g}`, `only=3d&glass=${g}`]), ['3d-clear-lowpower', 'only=3d&glass=clear&dpr=1.5&tscale=0.5']]) {
+  for (const [name, query] of [['v10', 'only=v10'], ['svg', 'only=svg'], ...GLASS.map(g => [`3d-${g}`, `only=3d&glass=${g}`]), ['3d-clear-lowpower', 'only=3d&glass=clear&dpr=1.5&tscale=0.5'],
+    // 12/08 pile study: 15 notes, every layout × contact mode (entries=10 below is overridden by notes=15)
+    ...['v10', 'scatter', 'nested', 'settle'].flatMap(pile => ['none', 'soft', 'shadowmap'].map(c => [`15-${pile}-${c}`, `only=3d&notes=15&pick=7&pile=${pile}&contact=${c}`]))]) {
     await open(page, query + '&entries=10');
     const runs = [] as Record<string, number>[];
     for (let i = 0; i < 3; i++) { await page.evaluate(() => window.__glassLab.seek(0)); runs.push(await page.evaluate(() => window.__glassLab.play()) as Record<string, number>); }
@@ -59,6 +61,35 @@ async function measure(browser: Browser, profile: 'desktop' | 'mobile-emulation'
   return rows;
 }
 test('@review performance', async ({ browser }) => {
+  test.setTimeout(20 * 60_000); // 18 rows × 3 runs × 2 profiles
   const result = { at: new Date().toISOString(), desktop: await measure(browser, 'desktop'), mobileEmulation: await measure(browser, 'mobile-emulation') };
   fs.writeFileSync(`${OUT}/perf.json`, JSON.stringify(result, null, 1));
+});
+
+// 12/08 pile study → artifacts/glass-lab/piles/: real three.js renders of every layout and count, contact modes, picks, phone widths, videos.
+const PILES = ['v10', 'scatter', 'nested', 'settle'], contactOf = (pile: string) => (pile === 'v10' ? 'none' : 'soft');
+test('@review piles', async ({ browser }) => {
+  const dir = `${OUT}/piles`; fs.mkdirSync(dir + '/video', { recursive: true });
+  const page = await browser.newPage({ viewport: { width: 900, height: 1100 }, deviceScaleFactor: 2 });
+  for (const pile of PILES) for (const n of [3, 5, 7, 9, 11, 13, 15]) { await open(page, `only=3d&notes=${n}&pile=${pile}&contact=${contactOf(pile)}`); await page.locator('.lab-gl canvas').screenshot({ path: `${dir}/count-${pile}-${n}.png` }); }
+  for (const pile of PILES) for (const c of ['none', 'soft', 'shadowmap']) { await open(page, `only=3d&notes=15&pile=${pile}&contact=${c}&view=notes`); await page.locator('.lab-gl canvas').screenshot({ path: `${dir}/contact-${pile}-${c}.png` }); }
+  for (const pile of PILES) { // others settle into the gap (V10 timing 330–800 ms)
+    await open(page, `only=3d&notes=15&pick=7&pile=${pile}&contact=${contactOf(pile)}&view=notes`);
+    for (const t of [0, 1000]) { await page.evaluate(t => window.__glassLab.seek(t), t); await page.locator('.lab-gl canvas').screenshot({ path: `${dir}/pick-${pile}-${t}.png` }); }
+  }
+  await page.close();
+  for (const w of [320, 390, 430]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 760 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }), pg = await ctx.newPage();
+    for (const pile of PILES) { await open(pg, `only=3d&notes=15&pile=${pile}&contact=${contactOf(pile)}`); await pg.locator('.lab-gl canvas').screenshot({ path: `${dir}/w${w}-${pile}.png` }); }
+    await ctx.close();
+  }
+});
+test('@review pile videos', async ({ browser }) => {
+  const dir = `${OUT}/piles/video`; fs.mkdirSync(dir, { recursive: true });
+  for (const pile of PILES) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 520 }, deviceScaleFactor: 2, recordVideo: { dir, size: { width: 390, height: 520 } } }), page = await ctx.newPage();
+    await open(page, `only=3d&notes=15&pick=7&pile=${pile}&contact=${contactOf(pile)}`); await page.evaluate(() => window.scrollTo(0, 120)); await page.waitForTimeout(800);
+    await page.evaluate(() => window.__glassLab.play()); await page.waitForTimeout(600);
+    const video = page.video()!; await ctx.close(); fs.renameSync(await video.path(), `${dir}/pile-${pile}.webm`);
+  }
 });

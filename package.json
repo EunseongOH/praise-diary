@@ -35,7 +35,7 @@
     "test:draw:perf": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.draft-sync.config.ts --grep @perf\"",
     "test:firebase": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.firebase.config.ts\"",
     "build:glass-lab": "vite build -c vite.glass-lab.config.ts",
-    "test:glass-lab": "node --experimental-strip-types --test tests/glass-lab/neck.test.ts tests/glass-lab/pile.test.ts tests/glass-lab/note-stages.test.ts && playwright test -c playwright.glass-lab.config.ts",
+    "test:glass-lab": "node --experimental-strip-types --test tests/glass-lab/neck.test.ts tests/glass-lab/pile.test.ts tests/glass-lab/pile-settle.test.ts tests/glass-lab/note-stages.test.ts && playwright test -c playwright.glass-lab.config.ts",
     "review:glass-lab": "playwright test -c playwright.glass-lab.config.ts --grep @review",
     "dev:full-flow": "node scripts/dev-full-flow.mjs",
     "dev:journey": "node scripts/dev-journey.mjs",
