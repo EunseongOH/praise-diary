@@ -16,10 +16,31 @@ export const optsOf = (still: boolean): SnapOpts => ({ still, seed: 'v1' });
 const whole = (E: Entry[]) => { const d = historyDates(E); return { P: E, k: d.length, date: d[d.length - 1] ?? '' }; };
 /** worker request with a main-thread fallback after WORKER_TIMEOUT_MS */
 function viaWorker(s: SnapshotStore, P: Entry[], k: number, date: string, o: SnapOpts): Promise<Snap> {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     let done = false;
-    const timer = setTimeout(() => { if (!done) { done = true; fallbacks++; resolve(s.get(P, k, date, o)); } }, WORKER_TIMEOUT_MS);
-    void s.request(P, k, date, o).then(s => { if (!done) { done = true; clearTimeout(timer); resolve(s); } });
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (snap: Snap) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(snap);
+    };
+    const fallback = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      fallbacks++;
+      // A failed main-thread calculation must reject, not throw inside setTimeout
+      // and leave the React screen waiting forever.
+      try { resolve(s.get(P, k, date, o)); } catch (error) { reject(error); }
+    };
+    timer = setTimeout(() => {
+      // Do not leave a timed-out worker and its unresolved queue alive:
+      // later diary saves would otherwise wait another six seconds each.
+      s.disableWorker();
+      fallback();
+    }, WORKER_TIMEOUT_MS);
+    void s.request(P, k, date, o).then(finish, fallback);
   });
 }
 let fallbacks = 0;

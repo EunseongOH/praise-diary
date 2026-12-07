@@ -13,7 +13,7 @@ export type StoreStats = { workerBuilds: number; syncBuilds: number; workerMs: n
 export class SnapshotStore {
   private memo = new Map<string, Snap>();
   private waiting = new Map<string, Promise<Snap>>();
-  private done = new Map<number, (s: Snap) => void>();
+  private done = new Map<number, { resolve: (s: Snap) => void; reject: (reason: Error) => void }>();
   private worker: Worker | null = null;
   private seq = 0;
   stats: StoreStats = { workerBuilds: 0, syncBuilds: 0, workerMs: [], syncMs: [] };
@@ -24,18 +24,41 @@ export class SnapshotStore {
     try {
       this.worker = new Worker(new URL('./snapshotWorker.ts', import.meta.url), { type: 'module' });
       this.worker.onmessage = (ev: MessageEvent<{ id: number; snap: Snap; ms: number }>) => {
+        if (!ev.data?.snap?.sig || !Number.isSafeInteger(ev.data.id)) { this.disableWorker(); return; }
         const { id, ms } = ev.data;
-        const snap = this.memo.get(ev.data.snap.sig) ?? ev.data.snap; // a sync fallback may have built it meanwhile: keep ONE object
+        const pending = this.done.get(id);
+        if (!pending) return; // A timed-out or cancelled worker must not repopulate a cleared cache.
+        const snap = this.memo.get(ev.data.snap.sig) ?? ev.data.snap;
         this.memo.set(snap.sig, snap);
         this.stats.workerBuilds++; this.stats.workerMs.push(ms);
-        this.done.get(id)?.(snap);
         this.done.delete(id);
+        pending.resolve(snap);
         if (this.closing && !this.done.size) this.dispose();
       };
-    } catch { this.worker = null; this.useWorker = false; }
+      // Failed module imports and worker exceptions can occur without sending a reply.
+      this.worker.onerror = () => this.disableWorker();
+      this.worker.onmessageerror = () => this.disableWorker();
+    } catch { this.disableWorker(); }
     return this.worker;
   }
   private closing = false;
+  /** Stop a failed or stalled worker and reject every pending request immediately.
+   * The caller retries the exact same calculation on the main thread. */
+  disableWorker() {
+    this.useWorker = false;
+    const worker = this.worker;
+    this.worker = null;
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.onmessageerror = null;
+      worker.terminate();
+    }
+    const pending = [...this.done.values()];
+    this.done.clear();
+    this.waiting.clear();
+    for (const p of pending) p.reject(new Error('snowflake_worker_unavailable'));
+  }
   get alive() { return !!this.worker; }
   closeWhenIdle() { this.closing = true; if (!this.done.size) this.dispose(); }
   peek(P: Entry[], o: SnapOpts) { return this.memo.get(sigOf(P, o)); }
@@ -59,11 +82,31 @@ export class SnapshotStore {
     this.closing = false;
     const wk = this.ensure();
     const p = wk
-      ? new Promise<Snap>(res => { const id = ++this.seq; this.done.set(id, res); wk.postMessage({ id, k, date, P, o } satisfies SnapRequest); })
-      : new Promise<Snap>(res => setTimeout(() => res(this.get(P, k, date, o)), 0));
+      ? new Promise<Snap>((resolve, reject) => {
+          const id = ++this.seq;
+          this.done.set(id, { resolve, reject });
+          try { wk.postMessage({ id, k, date, P, o } satisfies SnapRequest); }
+          catch { this.disableWorker(); }
+        })
+      : new Promise<Snap>((resolve, reject) => setTimeout(() => {
+          try { resolve(this.get(P, k, date, o)); } catch (error) { reject(error); }
+        }, 0));
     this.waiting.set(sig, p);
-    void p.then(() => this.waiting.delete(sig));
+    // Rejected requests must not poison later retries.
+    void p.then(() => { if (this.waiting.get(sig) === p) this.waiting.delete(sig); },
+      () => { if (this.waiting.get(sig) === p) this.waiting.delete(sig); });
     return p;
   }
-  dispose() { this.worker?.terminate(); this.worker = null; this.done.clear(); this.closing = false; }
+  dispose() {
+    const worker = this.worker;
+    this.worker = null;
+    worker?.terminate();
+    if (this.done.size) {
+      const pending = [...this.done.values()];
+      this.done.clear();
+      this.waiting.clear();
+      for (const p of pending) p.reject(new Error('snowflake_worker_disposed'));
+    }
+    this.closing = false;
+  }
 }
