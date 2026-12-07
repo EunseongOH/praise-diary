@@ -53,8 +53,18 @@ for (const width of [320, 390, 430]) {
     const three = page.getByRole('radio', { name: '오전 3:00' });
     await three.check();
     await expect(three).toBeChecked();
-    await page.getByRole('button', { name: '뒤로가기' }).click();
+    // Selecting alone never mutates saved settings, even after leaving.
+    await expect(page.getByRole('button', { name: '저장하기' })).toBeEnabled();
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('praise-diary:prototype:v1')!).boundaryHour)).toBe(0);
+    await page.getByRole('button', { name: '취소' }).click();
+    await expect(page.locator('.setting-row__value').first()).toContainText('자정');
+    await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
+    await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
+    await expect(page.getByRole('button', { name: '저장하기' })).toBeDisabled();
+    await three.check();
+    await page.getByRole('button', { name: '저장하기' }).click();
     await expect(page.locator('.setting-row__value').first()).toContainText('오전 3:00');
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('praise-diary:prototype:v1')!).boundaryHour)).toBe(3);
 
     await page.getByRole('button', { name: '기록 관리', exact: true }).click();
     await expect(page.getByRole('heading', { name: '데이터와 계정' })).toBeVisible();
@@ -85,9 +95,13 @@ test('failed local preference saves retain original values and display persisten
   await expect(page.locator('.settings-feedback--error')).toContainText('변경하지 못했어요');
 
   await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
-  await page.getByRole('radio', { name: '오전 1:00' }).locator('..').click(); // On rejection, a controlled radio rightly reverts; .check() assumes success.
-  await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
-  await expect(page.getByRole('alert')).toContainText('변경하지 못했어요');
+  await page.getByRole('radio', { name: '오전 1:00' }).check();
+  await expect(page.getByRole('radio', { name: '오전 1:00' })).toBeChecked();
+  await page.getByRole('button', { name: '저장하기' }).click();
+  await expect(page.getByRole('alert')).toContainText('저장하지 못했어요');
+  await expect(page.getByRole('radio', { name: '오전 1:00' })).toBeChecked();
+  await page.getByRole('button', { name: '취소' }).click();
+  await expect(page.locator('.setting-row__value').first()).toContainText('자정');
 });
 
 test('settings information presents user-facing guidance, not release checklists', async ({ page }) => {
