@@ -77,6 +77,18 @@ export function computePile(n: number, thickness: number, without = -1): (Rest |
     }
     const len = Math.hypot(1, line.slope), axis: [number, number, number] = [dir[0]! / len, line.slope / len, dir[2]! / len];
     const rest: Rest = { center: [cx, line.y, cz], axis, spin: rand(i, 23) * Math.PI * 2 };
+    if (n > 5) {
+      // Larger visual piles sometimes cross between the support-line samples.
+      // Lift the later roll just enough to clear earlier rolls. Do not rescale
+      // the approved paper geometry or change the old 1/3/5-note poses.
+      const clearance = 2 * ROLL_R - 0.25;
+      for (let attempt = 0; attempt < 12 && placed.length; attempt++) {
+        let nearest = Infinity;
+        for (const lower of placed) nearest = Math.min(nearest, gap(rest, lower));
+        if (nearest >= clearance) break;
+        rest.center[1] += Math.max(0.25, clearance - nearest + 0.2);
+      }
+    }
     placed.push(rest); out[i] = rest;
   }
   return out;
