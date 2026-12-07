@@ -160,7 +160,8 @@ export default function ShaderJarArtwork({ entryCount, pick, preview, handoffRoo
   return <>
     <div ref={host} className="rediscover-jar rediscover-jar--three"
       data-engine="shader-3d" data-ready={ready} data-active={active}
-      data-note-count={count} aria-hidden="true"/>
+      data-note-count={count} data-pile-layout={opts.current.pile}
+      data-contact-shading={opts.current.contact} aria-hidden="true"/>
     {drawing && preview && <div ref={element => { overlay.current = element; element?.setAttribute('inert', ''); }}
       className="rediscover-handoff" aria-hidden="true">{preview}</div>}
   </>;
