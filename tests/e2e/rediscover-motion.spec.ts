@@ -9,12 +9,18 @@ async function seed(page:import('@playwright/test').Page,state=fixture){await pa
 test('V10 real-time extraction, lower-note support settling, closed return and repeat',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'no-preference'});await seed(page);
  const jar=page.locator('.rediscover-jar');await expect(jar).toHaveAttribute('data-note-count','7');
- const initial=await jar.locator('[data-note-index="0"]').getAttribute('style');
+ const initial = await jar.locator('.pile-interior .note-pos').evaluateAll(
+   els => Object.fromEntries(els.map(el => [el.getAttribute('data-note-index'), el.getAttribute('style')])));
  await page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true}).click();
  await expect(page.getByRole('button',{name:'칭찬 하나 꺼내보기',exact:true})).toBeDisabled();
  await expect(jar.locator('.extraction-layer .picked')).toHaveCount(1,{timeout:3500});
- // The chosen note must move. A specific lower note need not settle when it did not support the pick.
- expect(await jar.locator('[data-note-index="0"]').getAttribute('style')).not.toBe(initial);
+ // The *actual picked note* must have moved from its initial pose. It need not be
+ // a hard-coded index or cause a separate, non-supporting note to move.
+ const picked = jar.locator('.extraction-layer .picked');
+ await expect.poll(async () => {
+   const index = await picked.getAttribute('data-note-index');
+   return index !== null && (await picked.getAttribute('style')) !== initial[index];
+ }, { timeout: 4000 }).toBe(true);
  await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('inert','');
  await page.locator('.rediscover-reader-bridge .diary-paper').evaluate(el => {el.dataset.handoffIdentity = 'stable';});
  await expect(page.locator('.rediscover-reader-bridge .diary-reader')).toHaveCount(1);
