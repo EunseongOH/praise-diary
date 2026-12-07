@@ -22,6 +22,7 @@ import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot 
 import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
 import { SettingsScreen, BoundarySettingsScreen, RecordsSettingsScreen } from './SettingsScreen';
+import { UsageGuideScreen } from './UsageGuideScreen';
 import { TrashScreen } from './TrashScreen';
 import { WithdrawScreen } from './WithdrawScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
@@ -995,7 +996,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
 
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
-        motionSaving={motionSaving} motionError={motionError} onBoundary={() => navigate({screen:'boundary'})}
+        motionSaving={motionSaving} motionError={motionError} onBoundary={() => { setBoundaryError(false); navigate({screen:'boundary'}); }}
         onReducedMotion={checked => void saveReducedMotion(checked)}
         onRecords={() => navigate({screen:'records'})} onInformation={() => navigate({screen:'information'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
@@ -1014,7 +1015,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         {/* Only the published document. Until it exists, nothing here can be taken for terms the user agreed to. */}
         {link.url?.startsWith('https://') ? <a className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
           : <p className="description">{COPY.notice.notReady}</p>}</div>)(LEGAL_LINKS.find(item => item.id === page.legal) ?? LEGAL_LINKS[0])}
-      {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><LegalLinks/></div>}
+      {page.screen === 'information' && <UsageGuideScreen/>}
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
       className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}
