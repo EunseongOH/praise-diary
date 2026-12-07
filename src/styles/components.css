@@ -350,6 +350,9 @@
 .settings-choice-list{display:grid}
 .settings-choice-list .settings-choice-row{min-height:var(--cta-height);border-radius:0}
 .settings-choice-list .settings-choice-row:last-child{border-bottom:0}
+.settings-boundary-actions{display:grid;gap:var(--gap-controls);padding-inline:var(--space-3);min-width:0}
+.settings-boundary-actions .ui-button{width:100%}
+
 .settings-record-count{display:flex;align-items:center;justify-content:space-between;gap:var(--gap-controls);padding:var(--setting-row-padding);min-height:var(--touch-comfort);color:var(--muted);font:400 var(--type-body)/1.5 var(--font-body)}
 .settings-record-count strong{font:500 var(--type-body)/1.5 var(--font-body);color:var(--ink)}
 .settings-danger-action{display:flex;align-items:center;width:100%;min-height:var(--touch-comfort);padding:var(--setting-row-padding);border:0;border-bottom:1px solid var(--divider);border-radius:0;background:transparent;color:var(--danger);font:500 var(--type-body)/1.5 var(--font-body);text-align:start;cursor:pointer}
