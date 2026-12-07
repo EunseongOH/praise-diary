@@ -22,6 +22,7 @@ import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot 
 import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
 import { SettingsScreen, BoundarySettingsScreen, RecordsSettingsScreen } from './SettingsScreen';
+import { UsageGuideScreen } from './UsageGuideScreen';
 import { TrashScreen } from './TrashScreen';
 import { WithdrawScreen } from './WithdrawScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
@@ -386,7 +387,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
   const back = () => {
-    if (savingRef.current) return;
+    if (savingRef.current || (page.screen === 'boundary' && boundarySavingRef.current)) return;
     if (page.screen === 'write' && (writerBody.trim() || writerTitle.trim()) && !draftSaved) { setLeaveWriting(true); return; }
     setPage(stack.at(-1) ?? { screen: 'home' });
     setStack(previous => previous.slice(0, -1));
@@ -751,8 +752,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       setMotionSaving(false);
     }
   };
-  const saveBoundary = async (hour: number) => {
-    if (boundarySavingRef.current || hour === state.boundaryHour) return;
+  const saveBoundary = async (hour: number): Promise<boolean> => {
+    if (boundarySavingRef.current || hour === state.boundaryHour) return false;
     boundarySavingRef.current = true;
     setBoundarySaving(true);
     setBoundaryError(false);
@@ -766,12 +767,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         const closedBefore = monthOf(serviceDate(readClock(), state.boundaryHour));
         if (!persist({ ...state, boundaryHour: hour, artworkClosedBefore: closedBefore > (state.artworkClosedBefore ?? '') ? closedBefore : state.artworkClosedBefore })) {
           setBoundaryError(true);
-          return;
+          return false;
         }
       }
       setToast('하루가 바뀌는 시간을 변경했어요.');
+      return true;
     } catch {
       setBoundaryError(true);
+      return false;
     } finally {
       boundarySavingRef.current = false;
       setBoundarySaving(false);
@@ -993,12 +996,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
 
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
-        motionSaving={motionSaving} motionError={motionError} onBoundary={() => navigate({screen:'boundary'})}
+        motionSaving={motionSaving} motionError={motionError} onBoundary={() => { setBoundaryError(false); navigate({screen:'boundary'}); }}
         onReducedMotion={checked => void saveReducedMotion(checked)}
         onRecords={() => navigate({screen:'records'})} onInformation={() => navigate({screen:'information'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
       {page.screen === 'boundary' && <BoundarySettingsScreen hour={state.boundaryHour}
-        saving={boundarySaving} error={boundaryError} onSelect={hour => void saveBoundary(hour)}/>}
+        saving={boundarySaving} error={boundaryError}
+        onSave={hour => { void saveBoundary(hour).then(saved => { if (saved) back(); }); }}
+        onCancel={back}/>}
       {page.screen === 'records' && <RecordsSettingsScreen count={total} unlocked={isUnlocked} hasBackend={Boolean(backend)}
         onTrash={() => navigate({screen:'trash'})}
         onDeleteAll={() => {setDeleteAllStage(1);setDeletePhrase('');}}
@@ -1010,7 +1015,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         {/* Only the published document. Until it exists, nothing here can be taken for terms the user agreed to. */}
         {link.url?.startsWith('https://') ? <a className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
           : <p className="description">{COPY.notice.notReady}</p>}</div>)(LEGAL_LINKS.find(item => item.id === page.legal) ?? LEGAL_LINKS[0])}
-      {page.screen === 'information' && <div className="space-stack"><h1 className="page-title">칭찬일기 이용 안내</h1><p className="description">나에게 남기는 작은 칭찬이 월간 그래픽을 채워요.</p><p>새 일기는 2026년 12월 1일 이후, 가입한 달의 1일부터 오늘까지의 날짜로 남길 수 있어요. 하루가 바뀌는 시간은 설정에서 변경할 수 있어요.</p><p>꺼내보기는 일기가 10개 쌓이면 열리고, 그 뒤에는 삭제해도 다시 잠기지 않아요.</p><LegalLinks/></div>}
+      {page.screen === 'information' && <UsageGuideScreen hasBackend={Boolean(backend)}/>} 
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
       className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}

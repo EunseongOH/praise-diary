@@ -53,8 +53,18 @@ for (const width of [320, 390, 430]) {
     const three = page.getByRole('radio', { name: '오전 3:00' });
     await three.check();
     await expect(three).toBeChecked();
-    await page.getByRole('button', { name: '뒤로가기' }).click();
+    // Selecting alone never mutates saved settings, even after leaving.
+    await expect(page.getByRole('button', { name: '저장하기' })).toBeEnabled();
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('praise-diary:prototype:v1')!).boundaryHour)).toBe(0);
+    await page.getByRole('button', { name: '취소' }).click();
+    await expect(page.locator('.setting-row__value').first()).toContainText('자정');
+    await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
+    await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
+    await expect(page.getByRole('button', { name: '저장하기' })).toBeDisabled();
+    await three.check();
+    await page.getByRole('button', { name: '저장하기' }).click();
     await expect(page.locator('.setting-row__value').first()).toContainText('오전 3:00');
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('praise-diary:prototype:v1')!).boundaryHour)).toBe(3);
 
     await page.getByRole('button', { name: '기록 관리', exact: true }).click();
     await expect(page.getByRole('heading', { name: '데이터와 계정' })).toBeVisible();
@@ -85,14 +95,36 @@ test('failed local preference saves retain original values and display persisten
   await expect(page.locator('.settings-feedback--error')).toContainText('변경하지 못했어요');
 
   await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
-  await page.getByRole('radio', { name: '오전 1:00' }).locator('..').click(); // On rejection, a controlled radio rightly reverts; .check() assumes success.
-  await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
-  await expect(page.getByRole('alert')).toContainText('변경하지 못했어요');
+  await page.getByRole('radio', { name: '오전 1:00' }).check();
+  await expect(page.getByRole('radio', { name: '오전 1:00' })).toBeChecked();
+  await page.getByRole('button', { name: '저장하기' }).click();
+  await expect(page.getByRole('alert')).toContainText('저장하지 못했어요');
+  await expect(page.getByRole('radio', { name: '오전 1:00' })).toBeChecked();
+  await page.getByRole('button', { name: '취소' }).click();
+  await expect(page.locator('.setting-row__value').first()).toContainText('자정');
 });
 
 test('settings information presents user-facing guidance, not release checklists', async ({ page }) => {
   await openSettings(page);
   await page.getByRole('button', { name: '이용 안내', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '칭찬일기 이용 안내' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '다정록 이용 안내' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '칭찬 남기기' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '날짜와 하루가 바뀌는 시간' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '꺼내보기와 오늘의 마음' })).toBeVisible();
+  await expect(page.getByText('초안의 보관 시간은 마지막 수정 후 12시간', { exact: false })).toBeVisible();
+  await expect(page.getByText('현재 화면에서는 삭제한 일기를 되살릴 수 없어요.', { exact: false })).toBeVisible();
   await expect(page.getByText('운영자 문의 경로는 실제 출시 전에')).toHaveCount(0);
+});
+
+test('back without saving discards selection even after changing it twice', async ({ page }) => {
+  await openSettings(page);
+  await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
+  await page.getByRole('radio', { name: '오전 2:00' }).check();
+  await page.getByRole('radio', { name: '오전 4:00' }).check();
+  await expect(page.getByRole('button', { name: '저장하기' })).toBeEnabled();
+  await page.getByRole('button', { name: '뒤로가기' }).click();
+  await expect(page.locator('.setting-row__value').first()).toContainText('자정');
+  await page.getByRole('button', { name: '하루가 바뀌는 시간' }).click();
+  await expect(page.getByRole('radio', { name: '자정 (오전 12:00)' })).toBeChecked();
+  await expect(page.getByRole('button', { name: '저장하기' })).toBeDisabled();
 });
