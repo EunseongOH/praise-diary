@@ -384,6 +384,27 @@ export function pileFor(layout: Layout, n: number, t: number, without = -1): (Re
   return without >= 0 && without < n ? settledWithout(layout, n, t, without) : settledPile(layout, n, t); // lab only (e.g. another glass thickness)
 }
 
+/** A hand can choose from several EXPOSED upper-layer rolls, not always the single highest.
+ * Only the visible note is representational: the randomly selected diary is chosen separately.
+ * Limit candidates to the upper 12 world units and never try to pull a deep, buried roll.
+ */
+export function reachableRolls(rests: readonly (Rest | null)[]): number[] {
+  const visible = rests.flatMap((r, i) => r ? [{
+    i, top: r.center[1] + Math.abs(r.axis[1]) * CORE + ROLL_R,
+  }] : []).sort((a, b) => b.top - a.top || a.i - b.i);
+  if (!visible.length) return [];
+  const ceiling = visible[0]!.top;
+  let choices = visible.filter(p => p.top >= ceiling - 12).slice(0, 4);
+  // Two visibly accessible candidates make the first few rediscoveries less repetitive.
+  if (choices.length < Math.min(2, visible.length)) choices = visible.slice(0, Math.min(2, visible.length));
+  return choices.map(p => p.i).sort((a, b) => a - b);
+}
+export function chosenExposedRoll(rests: readonly (Rest | null)[], drawIndex: number): number {
+  const choices = reachableRolls(rests);
+  if (!choices.length) return -1;
+  return choices[((drawIndex % choices.length) + choices.length) % choices.length]!;
+}
+
 /** For checks: per note, the support parameters and whether they straddle its centre of mass. */
 export function support(rests: Rest[], t: number) {
   const bodies = rests.map((r, i) => fromRest(r, i)), f = fieldFor(t);
