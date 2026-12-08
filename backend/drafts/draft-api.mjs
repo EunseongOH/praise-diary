@@ -810,7 +810,7 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
   async function submitSupport(ref, raw) {
     const input = parse(raw, SCHEMAS.support);
     const message = input.message.trim();
-    if (message.length < 10 || /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/.test(message)) throw invalid();
+    if (message.length < 10 || [...message].some(ch => ch.charCodeAt(0) < 32 && ch.charCodeAt(0) !== 9 && ch.charCodeAt(0) !== 10 && ch.charCodeAt(0) !== 13)) throw invalid();
     const at = now(), today = kstDate(at);
     if (input.kind === 'artwork'
       ? (!input.month || input.month <= today.slice(0, 7))
