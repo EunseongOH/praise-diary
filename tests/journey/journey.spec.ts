@@ -141,12 +141,12 @@ test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈
   await page.getByRole('button', { name: '뒤로가기' }).first().click();
   await expect(page.locator('.collection-screen')).toBeVisible();
 
-  // Settings: boundary with confirm, guide, footer and legal pages
+  // Settings: boundary with confirm, inquiries, footer and legal pages
   await page.getByRole('button', { name: '홈' }).click();
   await page.getByRole('button', { name: '설정' }).click();
   const footer = page.locator('footer.settings-service-footer');
   await expect(footer).toContainText('운영자 오은성');
-  await expect(footer).toContainText('문의는 토스 앱의 다정록 고객센터를 이용해 주세요.');
+  await expect(footer).toContainText("서비스 관련 질문은 설정의 '문의하기'에서 남길 수 있어요.");
   await shot(page, '14-settings');
   await page.getByRole('button', { name: /하루가 바뀌는 시간/ }).click();
   await expect(page.getByRole('button', { name: '저장하기' })).toBeDisabled();
@@ -154,8 +154,9 @@ test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈
   await shot(page, '15-boundary');
   await page.getByRole('button', { name: '저장하기' }).click();
   await expect(page.getByText('하루가 바뀌는 시간을 변경했어요.')).toBeVisible();
-  await page.getByRole('button', { name: /이용 안내/ }).click();
-  await shot(page, '16-guide');
+  await page.getByRole('button', { name: /문의하기/ }).click();
+  await expect(page.getByRole('heading', { name: '문의하기' })).toBeVisible();
+  await shot(page, '16-support');
   await page.getByRole('button', { name: '뒤로가기' }).first().click();
   await footer.getByRole('button', { name: '개인정보 처리방침' }).click();
   await expect(page.getByRole('heading', { name: '개인정보 처리방침' })).toBeVisible();

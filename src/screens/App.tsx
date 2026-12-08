@@ -23,7 +23,8 @@ import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot 
 import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
 import { SettingsScreen, BoundarySettingsScreen, RecordsSettingsScreen } from './SettingsScreen';
-import { UsageGuideScreen } from './UsageGuideScreen';
+import { SupportScreen } from './SupportScreen';
+import { LegalDraftScreen } from './LegalDraftScreen';
 import { TrashScreen } from './TrashScreen';
 import { WithdrawScreen } from './WithdrawScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
@@ -38,7 +39,7 @@ import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
-type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'information' | 'legal';
+type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string; legal?: 'terms' | 'privacy' };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
@@ -238,6 +239,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [drawnId, setDrawnId] = useState<string | null>(null);
   const [pendingDraw, setPendingDraw] = useState<{id:string;pick:number}|null>(null);
   const [monthIdea, setMonthIdea] = useState('');
+  const [ideaRequestId, setIdeaRequestId] = useState(makeId);
+  const [ideaSaving, setIdeaSaving] = useState(false);
+  const [ideaError, setIdeaError] = useState(false);
   const [writerDate, setWriterDate] = useState('');
   const [dateOpen, setDateOpen] = useState(false);
   /** The calendar date chosen when a write button was last pressed. Without one, today when the writer opens.
@@ -790,11 +794,21 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       setBoundarySaving(false);
     }
   };
-  const saveIdeas = () => {
-    if (!monthIdea.trim() || !page.month) return;
-    if (backend) { setToast(COPY.draft.notConnected); return; }
-    if (!persist({ ...state, ideas: [...state.ideas, { id: makeId(), month: page.month!, text: monthIdea.trim(), createdAt: new Date().toISOString() }] })) return;
-    setMonthIdea(''); setToast('시연용으로 의견을 보관했어요.'); back();
+  const saveIdeas = async () => {
+    if (monthIdea.trim().length < 10 || !page.month || ideaSaving) return;
+    if (backend) {
+      if (backend.notice.required && backend.notice.confirmed !== backend.notice.required) { setNoticeOpen(true); return; }
+      if (!backend.submitSupport) { setIdeaError(true); return; }
+      setIdeaSaving(true); setIdeaError(false);
+      try {
+        await backend.submitSupport({ requestId: ideaRequestId, kind: 'artwork', month: page.month, message: monthIdea.trim() });
+        setMonthIdea(''); setIdeaRequestId(makeId()); setToast('그래픽 의견을 남겼어요.'); back();
+      } catch { setIdeaError(true); }
+      finally { setIdeaSaving(false); }
+      return;
+    }
+    if (!persist({ ...state, ideas: [...state.ideas, { id: makeId(), month: page.month, text: monthIdea.trim(), createdAt: new Date().toISOString() }] })) return;
+    setMonthIdea(''); setToast('테스트용으로 의견을 보관했어요.'); back();
   };
 
   const pageTitle: Record<Screen, string> = {
@@ -803,7 +817,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     month: formatMonth(currentMonth), graphic: formatMonth(currentMonth), list: page.day ? `${formatDay(page.day)}의 칭찬` : page.month ? `${formatMonth(page.month)}의 칭찬` : '내가 남긴 칭찬',
     detail: '칭찬일기', write: page.editId ? '칭찬 수정하기' : COPY.write.title, saved: '칭찬 남기기',
     settings: '설정', boundary: '하루가 바뀌는 시간', 'locked-month': formatMonth(currentMonth),
-    idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, information: '서비스 정보', legal: page.legal === 'privacy' ? '개인정보 처리방침' : '이용약관',
+    idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, support: '문의하기', legal: page.legal === 'privacy' ? '개인정보 처리방침' : '이용약관',
   };
   const isTabPage = mainScreens.includes(page.screen);
   const showBack = !isTabPage;
@@ -958,7 +972,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
         onAllEntries={() => navigate({screen:'list'})}
         onArt={() => navigate({screen:'graphic',month:viewMonth})}
-        onIdea={backend ? undefined : () => navigate({screen:'idea',month:viewMonth})}/>}
+        onIdea={() => {setMonthIdea(''); setIdeaError(false); navigate({screen:'idea',month:viewMonth});}}/>}
 
       {page.screen === 'write' && <WriterLayout saving={saving} saveError={writeSaveError} editing={Boolean(page.editId)} date={writerDate} today={today} window={entryWindow} dateOpen={dateOpen} onDateOpen={setDateOpen} onDate={value=>{setWriteSaveError(null);setWriterDate(value);setPromptDay(relativeDay(value,today));}}
         title={writerTitle} titleOpen={writerTitleOpen} onTitle={value=>{setWriteSaveError(null);setWriterTitle(value);}} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={value=>{setWriteSaveError(null);setWriterBody(value);}}
@@ -1001,13 +1015,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       </Stack>}
       {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
       {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
-      {page.screen === 'locked-month' && <LockedMonthDetail onIdea={backend ? undefined : ()=>{setMonthIdea('');navigate({screen:'idea',month:currentMonth})}}/>}
-      {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={setMonthIdea} onSave={saveIdeas}/>}
+      {page.screen === 'locked-month' && <LockedMonthDetail month={currentMonth} onIdea={()=>{setMonthIdea('');setIdeaError(false);navigate({screen:'idea',month:currentMonth})}}/>}
+      {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={value=>{setIdeaError(false);setIdeaRequestId(makeId());setMonthIdea(value);}}
+        onSave={()=>void saveIdeas()} saving={ideaSaving} error={ideaError} live={Boolean(backend)}/>}
 
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
         motionSaving={motionSaving} motionError={motionError} onBoundary={() => { setBoundaryError(false); navigate({screen:'boundary'}); }}
         onReducedMotion={checked => void saveReducedMotion(checked)}
-        onRecords={() => navigate({screen:'records'})} onInformation={() => navigate({screen:'information'})}
+        onRecords={() => navigate({screen:'records'})} onSupport={() => navigate({screen:'support'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
       {page.screen === 'boundary' && <BoundarySettingsScreen hour={state.boundaryHour}
         saving={boundarySaving} error={boundaryError}
@@ -1020,11 +1035,11 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'withdraw' && backend && <WithdrawScreen onWithdraw={withdraw} onKeep={back} />}
       {page.screen === 'trash' && backend && <TrashScreen load={backend.listTrash} now={backend.now}
         onRestore={item => restoreOne(item.entryId)} onPurge={item => backend.purgeTrashed(item.entryId)} />}
-      {page.screen === 'legal' && (link => <div className="space-stack"><h1 className="page-title">{link.title}</h1>
-        {/* Only the published document. Until it exists, nothing here can be taken for terms the user agreed to. */}
-        {link.url?.startsWith('https://') ? <a className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
-          : <p className="description">{COPY.notice.notReady}</p>}</div>)(LEGAL_LINKS.find(item => item.id === page.legal) ?? LEGAL_LINKS[0])}
-      {page.screen === 'information' && <UsageGuideScreen hasBackend={Boolean(backend)}/>} 
+      {page.screen === 'support' && <SupportScreen onSend={backend?.submitSupport} onLoad={backend?.listSupport}
+        noticeRequired={Boolean(backend?.notice.required && backend.notice.confirmed !== backend.notice.required)}
+        onNotice={() => setNoticeOpen(true)}/>}
+      {page.screen === 'legal' && <LegalDraftScreen kind={page.legal ?? 'terms'}
+        publishedUrl={LEGAL_LINKS.find(item => item.id === page.legal)?.url}/>} 
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
       className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}

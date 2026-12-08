@@ -38,9 +38,10 @@ export function MonthlyGraphicDetail({month,entries,reducedMotion,onList}:{
   <Button className="ui-button--full" onClick={onList}>{COPY.collection.monthEntries}</Button>
  </section>;
 }
-export function LockedMonthDetail({onIdea}:{onIdea?:()=>void}){
- return <section className="collection-locked"><MonthVisual state="locked"/><Stack gap="component"><h2>{COPY.collection.locked}</h2><p>어떤 그래픽이 등장할지 기대해 주세요.</p></Stack>{onIdea && <TextAction onClick={onIdea}>{COPY.collection.suggest}</TextAction>}</section>;
+export function LockedMonthDetail({month,onIdea}:{month:MonthId;onIdea?:()=>void}){
+ const hasTheme = Boolean(themeFor(month));
+ return <section className="collection-locked"><MonthVisual state="locked"/><Stack gap="component"><h2>{hasTheme?'아직 공개되지 않은 작품이에요':'아직 정해지지 않은 작품이에요'}</h2><p>{hasTheme?'이달이 찾아오면 작품을 만나볼 수 있어요.':'어떤 그래픽이 등장하면 좋을지 들려주세요.'}</p></Stack>{!hasTheme && onIdea && <TextAction onClick={onIdea}>{COPY.collection.suggest}</TextAction>}</section>;
 }
-export function GraphicIdeaForm({month,value,onChange,onSave}:{month:MonthId;value:string;onChange:(s:string)=>void;onSave:()=>void}){
- return <section className="collection-idea"><Stack gap="section"><Stack gap="controls"><h2>어떤 그래픽을 보고 싶나요?</h2><p>{formatMonth(month)}에 만나고 싶은 모양이나 장면을 남겨 주세요.</p></Stack><Stack gap="field-actions"><Textarea id="graphic-idea" aria-label="그래픽 아이디어" variant="outline" placeholder="예: 글자로 자라는 벚꽃나무" value={value} onChange={e=>onChange(e.target.value)}/><Button className="ui-button--full" disabled={!value.trim()} onClick={onSave}>의견 남기기</Button><p className="collection-idea-note">검수판에서는 의견이 이 브라우저 세션에만 저장돼요.</p></Stack></Stack></section>;
+export function GraphicIdeaForm({month,value,onChange,onSave,saving=false,error=false,live=false}:{month:MonthId;value:string;onChange:(s:string)=>void;onSave:()=>void;saving?:boolean;error?:boolean;live?:boolean}){
+ return <section className="collection-idea"><Stack gap="section"><Stack gap="controls"><h2>어떤 그래픽을 보고 싶나요?</h2><p>{formatMonth(month)}에 만나고 싶은 모양이나 장면을 남겨 주세요.</p></Stack><Stack gap="field-actions"><Textarea id="graphic-idea" aria-label="그래픽 아이디어" variant="outline" placeholder="예: 글자로 자라는 벚꽃나무" value={value} onChange={e=>onChange(e.target.value.slice(0,1000))}/><Button className="ui-button--full" disabled={saving||value.trim().length<10} onClick={onSave}>{saving?'전송 중…':'의견 남기기'}</Button><p className="collection-idea-note">{live?'제안은 다정록에 안전하게 전달돼요. 개인정보는 적지 말아 주세요.':'테스트판에서는 의견이 실제로 전송되지 않아요.'}</p>{error&&<p className="settings-feedback settings-feedback--error" role="alert">의견을 전송하지 못했어요. 내용을 유지했으니 다시 시도해 주세요.</p>}</Stack></Stack></section>;
 }

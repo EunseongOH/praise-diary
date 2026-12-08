@@ -20,7 +20,7 @@ export function MonthTile({ month, theme, writtenDays, entries, entriesData = []
   hasRecords: boolean;
 }) {
  const state:MonthVisualState=locked?'locked':!theme?'preparing':writtenDays===0?'empty':'recorded';
- const name=locked?'아직 공개되지 않았어요':state==='empty'?(hasRecords?COPY.collection.recordsOnly:'아직 남긴 칭찬이 없어요'):theme?.title??'작품 준비 중';
+ const name=locked?(!theme?'아직 정해지지 않은 작품이에요':'아직 공개되지 않았어요'):state==='empty'?(hasRecords?COPY.collection.recordsOnly:'아직 남긴 칭찬이 없어요'):theme?.title??'작품 준비 중';
  const meta=locked?'':state==='empty'?theme?.title??'':writtenDays+'일의 칭찬';
  return <button type="button" data-month={month} className="month-tile" data-state={state} onClick={onClick}>
   <div className="month-tile__art"><MonthVisual state={state}>
