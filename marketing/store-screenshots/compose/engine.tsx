@@ -33,7 +33,7 @@ let cached: Snap | null = null;
 /** The December month state of the fixture: 15 distinct dates, the app's own still (reduced-motion / tile) state. */
 export function monthSnap(): Snap {
   if (cached) return cached;
-  const E = toEngine(storeEntries());
+  const E = toEngine(storeEntries().filter(e => e.entryDate.startsWith('2026-12'))); // the app's month artwork: December only
   const dates = [...new Set(E.map(e => e.entryDate))].sort();
   cached = buildSnap(E, dates.length, dates.at(-1)!, { still: true, seed: 'v1' });
   return cached;

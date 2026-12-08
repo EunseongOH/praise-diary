@@ -4,7 +4,7 @@ import { FloatingMemories } from './floatingMemories';
 import { FromWordsToArt } from './fromWordsToArt';
 import { Conservative } from './conservative';
 
-export type Params = { concept: string; pair: '12' | '34'; font: 'serif' | 'sans'; season: 'rose' | 'winter'; variant: string };
+export type Params = { concept: string; pair: '12' | '34'; font: 'serif' | 'sans'; variant: string };
 export const CONCEPTS: Record<string, ComponentType<Params>> = {
   'quiet-editorial': QuietEditorial,
   'floating-memories': FloatingMemories,

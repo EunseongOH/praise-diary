@@ -17,7 +17,7 @@ function Slot({ k, shot }: { k: 1 | 2 | 3 | 4; shot: string }) {
 export function Conservative(p: Params) {
   return <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(180deg, #2B2836 0%, ${C.bg} 60%)` }}>
     {p.pair === '12' ? <><Slot k={1} shot="home" /><Slot k={2} shot="writer" /></>
-      : <><Slot k={3} shot="rediscover-draw-0900" /><Slot k={4} shot={'reader-' + p.season} /></>}
+      : <><Slot k={3} shot="rediscover-draw-0900" /><Slot k={4} shot="reader" /></>}
     <Grain opacity={0.16} id="cons" />
   </div>;
 }

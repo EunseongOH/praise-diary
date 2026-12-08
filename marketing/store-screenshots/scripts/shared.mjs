@@ -3,17 +3,17 @@ import { storeEntries, READING_REFLECTION } from '../fixtures/diaries.mjs';
 /** Real GPU (not SwiftShader): the 3D jar and its transmission pass need it, and frame timing becomes meaningful. */
 export const GPU_ARGS = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--font-render-hinting=none'];
 
-/** Review-only markers (journey badge) are not product UI; they never appear in a store image. */
-export const HIDE_REVIEW_UI = '.journey-review-badge{display:none!important}';
+/** Review-only markers (journey badge, devtools panel) are not product UI; they never appear in a store image. */
+export const HIDE_REVIEW_UI = '.journey-review-badge,.ait-panel-root{display:none!important}'; // + the dev-only devtools panel
 
 const SCENARIO = 'return';
 /**
  * Init script for the journey review build: the scenario's state key holds the store fixture, and the device visit
  * markers say "already seen the introduction", exactly what a returning user's device holds.
  */
-export function seedScript({ season = 'rose', withoutWriter = false, reflections = true } = {}) {
+export function seedScript({ withoutWriter = false, reflections = true } = {}) {
   const prefix = `praise-diary:journey:${SCENARIO}:`;
-  const entries = storeEntries({ season, withoutWriter });
+  const entries = storeEntries({ withoutWriter });
   const state = { entries, reflections: reflections ? [READING_REFLECTION] : [], letterDrawUnlockedAt: '2026-12-15T20:30:00+09:00',
     postGoalCopyCounter: 0, boundaryHour: 0, reducedMotion: false, ideas: [] };
   const items = {

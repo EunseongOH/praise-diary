@@ -51,7 +51,7 @@ function Pair12() {
   </Page>;
 }
 
-function Pair34({ season }: { season: Params['season'] }) {
+function Pair34() {
   return <Page>
     {/* 03 — the jar plate at the moment the cork is off and a note rises */}
     <Headline lines={COPY[3]} x={48} y={68} size={54} color={C.inkDark} />
@@ -60,11 +60,11 @@ function Pair34({ season }: { season: Params['season'] }) {
     </div>
     {/* 04 — the same apricot note, opened: the reader behind it */}
     <Headline lines={COPY[4]} x={636 + 48} y={68} size={54} color={C.inkDark} />
-    <Phone src={appShot('reader-' + season)} x={636 + 56} y={560} w={300} rotate={-5} crop={600} />
+    <Phone src={appShot('reader')} x={636 + 56} y={560} w={300} rotate={-5} crop={600} />
     <Scroll x={636 + 84} y={290} w={512} h={318} rotate={2.5} padding={44} curl={12}>
       <KeySentence size={29} />
     </Scroll>
   </Page>;
 }
 
-export function QuietEditorial(p: Params) { return p.pair === '12' ? <Pair12 /> : <Pair34 season={p.season} />; }
+export function QuietEditorial(p: Params) { return p.pair === '12' ? <Pair12 /> : <Pair34 />; }

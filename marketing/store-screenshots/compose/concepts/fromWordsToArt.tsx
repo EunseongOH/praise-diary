@@ -61,7 +61,7 @@ function Pair12() {
   </Evening>;
 }
 
-function Pair34({ season }: { season: Params['season'] }) {
+function Pair34() {
   return <Evening>
     {/* 03 — the drawn note leaves the screen as a roll */}
     <Headline lines={COPY[3]} x={48} y={60} size={54} />
@@ -70,7 +70,7 @@ function Pair34({ season }: { season: Params['season'] }) {
 
     {/* 04 — it opens into the sentence; the reader keeps the whole day */}
     <Headline lines={COPY[4]} x={636 + 48} y={60} size={54} />
-    <Phone src={appShot('reader-' + season)} x={636 + 286} y={596} w={300} rotate={-3} crop={600} />
+    <Phone src={appShot('reader')} x={636 + 286} y={596} w={300} rotate={-3} crop={600} />
     {/* one note across the seam: still rolled in 03, open in 04 */}
     <Scroll x={470} y={300} w={770} h={330} ends="lr" curl={15} curlStart={26} padding={56} rotate={-3} bodyLeft={140}>
       <KeySentence size={32} />
@@ -78,4 +78,4 @@ function Pair34({ season }: { season: Params['season'] }) {
   </Evening>;
 }
 
-export function FromWordsToArt(p: Params) { return p.pair === '12' ? <Pair12 /> : <Pair34 season={p.season} />; }
+export function FromWordsToArt(p: Params) { return p.pair === '12' ? <Pair12 /> : <Pair34 />; }

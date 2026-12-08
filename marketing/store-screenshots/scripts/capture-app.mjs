@@ -1,5 +1,5 @@
 // Step 1 of the pipeline: screenshots of the REAL app (journey review build, fake fixture, no backend) at 3× density.
-// Output: marketing/store-screenshots/shared/app/<shot>[-<season>].png (390 × 844 CSS px → 1170 × 2532 px).
+// Output: marketing/store-screenshots/shared/app/<shot>.png (390 × 844 CSS px → 1170 × 2532 px).
 // Usage: node marketing/store-screenshots/scripts/capture-app.mjs [shot ...]
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -56,8 +56,8 @@ const SHOTS = {
     await page.screenshot({ path: OUT + 'writer.png' });
     await ctx.close();
   },
-  async rediscover(browser, season = 'rose') {
-    const { ctx, page } = await open(browser, { season });
+  async rediscover(browser) {
+    const { ctx, page } = await open(browser, {});
     await page.getByRole('button', { name: '꺼내보기' }).click();
     await page.waitForSelector('.rediscover-jar[data-ready="true"]', { timeout: 20000 });
     await settle(page);
@@ -73,16 +73,16 @@ const SHOTS = {
     await page.clock.runFor(2500);
     await page.waitForSelector('.diary-reader-header', { timeout: 10000 });
     await page.clock.runFor(800);
-    await page.screenshot({ path: OUT + `reader-random-${season}.png` });
+    await page.screenshot({ path: OUT + 'reader-random.png' });
     await ctx.close();
   },
-  async reader(browser, season = 'rose') {
-    const { ctx, page } = await open(browser, { season });
+  async reader(browser) {
+    const { ctx, page } = await open(browser, {});
     await page.getByRole('button', { name: '내가 남긴 칭찬 보기' }).click();
     await page.getByText('나에게 맞는 속도').first().click();
     await page.waitForSelector('.diary-reader-header');
     await settle(page);
-    await page.screenshot({ path: OUT + `reader-${season}.png` });
+    await page.screenshot({ path: OUT + 'reader.png' });
     await ctx.close();
   },
 };
@@ -96,6 +96,5 @@ try {
     if (want.length && !want.includes(name)) continue;
     console.log('capture', name);
     await shot(browser);
-    if (name === 'rediscover' || name === 'reader') await shot(browser, 'winter');
   }
 } finally { await browser.close(); server.stop(); }
