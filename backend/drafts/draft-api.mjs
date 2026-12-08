@@ -816,7 +816,7 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       ? (!input.month || input.month <= today.slice(0, 7))
       : input.month !== undefined) throw invalid();
     const ticket = ref.support(input.requestId);
-    return db.runTransaction(async tx => {
+    const result = await db.runTransaction(async tx => {
       const [accountDoc, existing] = await tx.getAll(ref.account, ticket);
       const account = readAccount(accountDoc.data());
       if (existing.exists) {
@@ -837,6 +837,9 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       tx.update(ref.account, { supportDay: today, supportCount: used + 1 });
       return { id: input.requestId, duplicate: false, serverNow: at };
     });
+    // The operator's new-inquiry alert is a log-based metric on this line: the kind only, never the user or the message.
+    if (!result.duplicate) console.log('support_received', input.kind);
+    return result;
   }
   async function listSupport(ref) {
     const account = await ref.account.get();
