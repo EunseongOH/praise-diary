@@ -111,7 +111,7 @@ test('settings information presents user-facing guidance, not release checklists
   await expect(page.getByRole('heading', { name: '칭찬 남기기' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '날짜와 하루가 바뀌는 시간' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '꺼내보기와 오늘의 마음' })).toBeVisible();
-  await expect(page.getByText('초안의 보관 시간은 마지막 수정 후 12시간', { exact: false })).toBeVisible();
+  await expect(page.getByText('초안을 이어 쓸 수 있는 시간은 마지막 수정 후 12시간', { exact: false })).toBeVisible();
   await expect(page.getByText('현재 화면에서는 삭제한 일기를 되살릴 수 없어요.', { exact: false })).toBeVisible();
   await expect(page.getByText('운영자 문의 경로는 실제 출시 전에')).toHaveCount(0);
 });
