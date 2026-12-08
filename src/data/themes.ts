@@ -29,6 +29,7 @@ export function shiftMonth(month:MonthId,offset:number):MonthId {
 export function collectionGroups(months:MonthId[],current:MonthId,recorded:ReadonlySet<MonthId>,layout:CollectionLayout){
  const past=collectionMonths(months,current).filter(m=>m<=current);
  const archived=layout==='A'?past.filter(m=>m===current||recorded.has(m)):past;
- const upcoming=Array.from({length:layout==='A'?1:2},(_,i)=>shiftMonth(current,i+1));
+ const next=Array.from({length:layout==='A'?1:2},(_,i)=>shiftMonth(current,i+1));
+ const upcoming=layout==='B'?[...new Set([...next,...months.filter(m=>m>current)])].sort():next;
  return {archived,upcoming};
 }
