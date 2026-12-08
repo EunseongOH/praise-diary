@@ -918,7 +918,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     action={<Button onClick={() => { try { void closeView(); } catch { /* not inside Toss */ } }}>{COPY.withdraw.close}</Button>} /></div></main>;
   return <div className="app-shell" data-drawing={isDrawing} data-native-nav={nativeNav ? 'true' : 'false'}>
     {aitReview && <div className="ait-review-disclaimer" role="status">
-      <p>테스트용 앱이에요. 실제 일기·개인정보는 쓰지 마세요.</p>
+      <p>테스트용 앱 · 실제 일기나 개인정보를 입력하지 마세요.</p>
       {page.screen === 'home' && <button type="button" className="ait-review-snowflake-trigger"
         onClick={() => setSandboxSnowflakeOpen(true)} aria-label="테스트 도구: 12월 눈꽃 렌더링 테스트">테스트 도구</button>}
     </div>}
