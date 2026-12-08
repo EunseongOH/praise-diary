@@ -839,6 +839,9 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
     });
   }
   async function listSupport(ref) {
+    const account = await ref.account.get();
+    if (!account.exists) throw gone('account_missing');
+    readAccount(account.data()); // A withdrawn account must not read any residual tickets.
     const at = now();
     const docs = await ref.all('supportTickets').orderBy('createdAt', 'desc').limit(50).get();
     const items = docs.docs.filter(d => millis(d.data().expiresAt) > at).slice(0, 30).map(d => {
