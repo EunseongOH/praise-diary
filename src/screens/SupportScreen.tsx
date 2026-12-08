@@ -37,8 +37,9 @@ export function SupportScreen({ onSend, onLoad, noticeRequired, onNotice }: Prop
       setRequestId(makeId());
       setReceipt(true);
       if (onLoad) {
-        const result = await onLoad();
-        setItems(result); setStatus('ready');
+        // Sending succeeded. A failing inbox refresh must never claim the submission failed.
+        void onLoad().then(result => { setItems(result); setStatus('ready'); },
+          () => setStatus('error'));
       }
     } catch { setSendError(true); }
     finally { setSending(false); }
