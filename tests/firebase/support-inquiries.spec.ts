@@ -57,7 +57,7 @@ test('SUP-04: expiry hides and daily cleanup removes support text after 90 days'
   await gateway.submitSupport({ requestId: 'expire1', kind: 'question', message: '예전에 남긴 가상의 문의예요' });
   clock.now += 91 * 24 * HOUR;
   expect((await gateway.listSupport()).items).toHaveLength(0);
-  const report = await sweepExpired({ db: adminDb, deleteAuthUser: uid => adminAuth.deleteUser(uid), now: () => clock.now });
+  const report = await sweepExpired({ db: adminDb, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), now: () => clock.now });
   expect(report.support).toBe(1);
   expect((await adminDb.collection('users').doc('A').collection('supportTickets').doc('expire1').get()).exists).toBe(false);
 });
