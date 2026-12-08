@@ -4,7 +4,7 @@
  */
 import { useRef } from 'react';
 import { Flake, Jar, glyphPoints } from '../engine';
-import { C, Chars, Grain, Headline, LetterStream, Light, Paper, Phone, appShot, flightsFor } from '../kit';
+import { C, Chars, Grain, Headline, LetterSprinkle, Light, Paper, Phone, appShot } from '../kit';
 import { WRITER_ENTRY } from '../../fixtures/diaries.mjs';
 import { COPY } from './quietEditorial';
 import type { Params } from './index';
@@ -21,9 +21,8 @@ function Dusk({ children }: { children: React.ReactNode }) {
 function Pair12() {
   const slip = useRef<HTMLParagraphElement>(null);
   const flake = { x: 6, y: 206, size: 520 };
-  // Every character of the 12-26 diary the flake really drew, spread evenly along one stream (golden-ratio steps).
-  const drawn = [...new Set(glyphPoints().filter(p => p.entryId === WRITER_ENTRY.id).map(p => p.offset))].sort((a, b) => a - b);
-  const fl = flightsFor(WRITER_ENTRY.id, drawn, { x: 150, y: 150 }, (k, n) => 0.98 - 0.8 * k / (n - 1)); // text order: the sentence flows in head first
+  // Every glyph the flake really drew from the 12-26 diary (each drawn copy), as sprinkles drifting into it.
+  const pts = glyphPoints().filter(p => p.entryId === WRITER_ENTRY.id);
   return <Dusk>
     {/* 01 — the month's flake beside its home screen; the whole diary it grew from */}
     <Headline lines={COPY[1]} x={48} y={64} size={54} />
@@ -32,9 +31,9 @@ function Pair12() {
     <Phone src={appShot('home')} x={404} y={452} w={216} rotate={6} ry={-10} shadow="deep" crop={452} />
     <Paper x={24} y={790} w={404} h={214} rotate={-3} padding={24} tone={C.cream}>
       <p className="paper-text" style={{ fontSize: 14, color: C.violet, marginBottom: 6 }}>12월 26일</p>
-      <p ref={slip} className="paper-text" style={{ fontSize: 18.5, lineHeight: 1.72 }}><Chars text={WRITER_ENTRY.body} lifted={new Set(fl.map(f => f.offset))} liftedOpacity={0.36} /></p>
+      <p ref={slip} className="paper-text" style={{ fontSize: 18.5, lineHeight: 1.72 }}><Chars text={WRITER_ENTRY.body} lifted={new Set(pts.map(p => p.offset))} liftedOpacity={0.36} /></p>
     </Paper>
-    <LetterStream flights={fl} source={slip} flake={flake} spine={[{ x: 230, y: 800 }, { x: 0, y: 800 }, { x: -10, y: 520 }, { x: 205, y: 480 }]} />
+    <LetterSprinkle points={pts} source={slip} flake={flake} arc={[75, 220]} bridge={0.35} seed={3} avoid={[{ x: 24, y: 790, w: 404, h: 230 }, { x: 404, y: 452, w: 216, h: 480 }]} />
     <p style={{ position: 'absolute', left: 452, top: 944, width: 160, margin: 0, fontSize: 18, lineHeight: 1.5, fontWeight: 500, color: C.muted, letterSpacing: '-0.01em', wordBreak: 'keep-all' }}>{CAPTION_01}</p>
 
     {/* 02 — the writer in the middle; the sentence being written lifts off, quietly */}

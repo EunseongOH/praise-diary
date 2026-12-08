@@ -149,47 +149,36 @@ export function LetterFlight({ flights, source, flake, arc = 0.35, color = C.ink
   </div>;
 }
 
-type Pt = { x: number; y: number };
-const cubic = ([p0, p1, p2, p3]: Pt[], t: number): Pt => ({
-  x: (1 - t) ** 3 * p0!.x + 3 * (1 - t) ** 2 * t * p1!.x + 3 * (1 - t) * t * t * p2!.x + t ** 3 * p3!.x,
-  y: (1 - t) ** 3 * p0!.y + 3 * (1 - t) ** 2 * t * p1!.y + 3 * (1 - t) * t * t * p2!.y + t ** 3 * p3!.y });
-const smooth = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
+const hash = (n: number) => { const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return v - Math.floor(v); };
 
 /**
- * The gathering version of LetterFlight: the characters leave the paper, fall into one shared stream (`spine`, a
- * cubic in artboard px) and only at its end (`peel` → 1) part for the glyph each one really became. Progress follows
- * text order, so the sentence flows into the flake head first; a soft light line draws the stream itself.
+ * Sprinkles: every glyph the flake really drew from one diary (`points`, one per drawn copy) is a particle on its way
+ * from the paper into that glyph. Most hang in a halo around the flake's open side (angles `from`..`to`, screen
+ * degrees, 90 = down), thinning and fading as they touch the rim (absorbed); some are still between paper and flake.
+ * Size, brightness, opacity and focus vary per particle (seeded hash).
  */
-export function LetterStream({ flights, source, flake, spine, peel = 0.74, color = C.ink, fromColor = C.inkDark, glow = '211,194,239' }: {
-  flights: Flight[]; source: React.RefObject<HTMLElement | null>; flake: { x: number; y: number; size: number }; spine: Pt[]; peel?: number; color?: string; fromColor?: string; glow?: string;
+export function LetterSprinkle({ points, source, flake, arc = [85, 235], bridge = 0.3, seed = 1, avoid = [], glow = '211,194,239' }: {
+  points: GlyphPoint[]; avoid?: Required<Box>[]; source: React.RefObject<HTMLElement | null>; flake: { x: number; y: number; size: number }; arc?: [number, number]; bridge?: number; seed?: number; glow?: string;
 }) {
   const layer = useRef<HTMLDivElement>(null), from = useSpanCenters(source, layer);
-  const unit = flake.size / FLAKE_VIEW, toSize = 8 * unit;
-  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-  const hex = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
-  const tint = (t: number) => { const a = hex(fromColor), b = hex(color); return `rgb(${a.map((v, i) => Math.round(mix(v, b[i]!, t))).join(',')})`; };
-  const s0 = spine[0]!, s3 = spine[3]!;
-  // progress = fraction of the stream's LENGTH (even spacing), not of the curve parameter
-  const lens = [0]; for (let i = 1, prev = cubic(spine, 0); i <= 200; i++) { const c = cubic(spine, i / 200); lens.push(lens[i - 1]! + Math.hypot(c.x - prev.x, c.y - prev.y)); prev = c; }
-  const byLength = (u: number) => { const L = u * lens[200]!; let i = 1; while (i < 200 && lens[i]! < L) i++; return (i - 1 + (L - lens[i - 1]!) / Math.max(1e-6, lens[i]! - lens[i - 1]!)) / 200; };
-  const d = `M${s0.x},${s0.y} C${spine[1]!.x},${spine[1]!.y} ${spine[2]!.x},${spine[2]!.y} ${s3.x},${s3.y}`;
+  const unit = flake.size / FLAKE_VIEW, toSize = 8 * unit, cx = flake.x + flake.size / 2, cy = flake.y + flake.size / 2, R = flake.size / 2;
+  const tones = [C.ink, C.accent, C.muted, '#F4ECDC'];
   return <div ref={layer} className="flight" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-    <svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
-      <defs><linearGradient id="stream" gradientUnits="userSpaceOnUse" x1={s0.x} y1={s0.y} x2={s3.x} y2={s3.y}>
-        <stop offset="0" stopColor={`rgb(${glow})`} stopOpacity="0" /><stop offset=".55" stopColor={`rgb(${glow})`} stopOpacity=".5" /><stop offset="1" stopColor={`rgb(${glow})`} stopOpacity="0" />
-      </linearGradient><filter id="stream-blur"><feGaussianBlur stdDeviation="7" /></filter></defs>
-      <path d={d} fill="none" stroke="url(#stream)" strokeWidth={34} filter="url(#stream-blur)" opacity={0.35} />
-      <path d={d} fill="none" stroke="url(#stream)" strokeWidth={1.2} opacity={0.8} />
-    </svg>
-    {from && flights.map(f => {
-      const a = from.get(f.offset); if (!a) return null;
-      const b = { x: flake.x + f.to.x * unit, y: flake.y + f.to.y * unit }, t = byLength(f.p);
-      const on = cubic(spine, t), leave = 1 - smooth(t / 0.16), land = smooth((t - peel) / (1 - peel));
-      const q = { x: mix(on.x + (a.x - s0.x) * leave, b.x, land), y: mix(on.y + (a.y - s0.y) * leave, b.y, land) };
-      const e = smooth(t), lit = Math.min(1, e * 1.5);
-      return <span key={f.offset} className="flight__char" style={{ left: q.x, top: q.y, fontSize: mix(a.s, toSize, e), color: tint(Math.min(1, e * 2.2)),
-        textShadow: `0 0 ${Math.round(4 + 9 * lit)}px rgba(${glow},${(0.75 * lit).toFixed(2)})`, transform: 'translate(-50%,-50%)',
-        fontFamily: e < 0.45 ? 'var(--font-serif)' : 'var(--font-body)', fontWeight: e < 0.45 ? 700 : 480 }}>{f.char}</span>;
+    {from && points.map((g, k) => {
+      const a = from.get(g.offset); if (!a) return null;
+      const h = (j: number) => hash(k * 7 + seed * 101 + j);
+      const th = (arc[0] + (arc[1] - arc[0]) * h(0)) * Math.PI / 180, r = R * (0.82 + 0.34 * h(1) ** 1.8); // crowding toward the rim
+      const ring = { x: cx + r * Math.cos(th), y: cy + r * Math.sin(th) };
+      const onWay = h(2) < bridge, w = 0.3 + 0.55 * h(3);
+      const q = onWay ? { x: a.x + (ring.x - a.x) * w, y: a.y + (ring.y - a.y) * w } : ring;
+      if (q.x < 24 || avoid.some(z => q.x > z.x - 10 && q.x < z.x + z.w + 10 && q.y > z.y - 14 && q.y < z.y + z.h)) return null; // off the edge, or over the paper / phone
+      const near = Math.min(1, Math.max(0, (Math.hypot(q.x - cx, q.y - cy) / R - 0.82) / 0.34)); // 0 at the rim … 1 far out
+      const bright = h(4), size = toSize * (0.62 + 0.75 * h(5)) * (0.75 + 0.5 * near);
+      const fade = Math.min(1, 0.25 + near * 1.6);
+      return <span key={k} className="flight__char" style={{ left: q.x, top: q.y, fontSize: size, color: tones[Math.floor(h(6) * tones.length)],
+        opacity: (0.28 + 0.72 * bright) * fade, filter: h(7) < 0.3 ? `blur(${(0.5 + h(8) * 1.1).toFixed(2)}px)` : undefined,
+        textShadow: bright > 0.6 ? `0 0 ${Math.round(5 + 10 * bright)}px rgba(${glow},${(0.65 * bright).toFixed(2)})` : undefined,
+        transform: `translate(-50%,-50%) rotate(${((h(9) - 0.5) * 40).toFixed(1)}deg)`, fontWeight: 480 }}>{g.glyph}</span>;
     })}
   </div>;
 }

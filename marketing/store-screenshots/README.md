@@ -46,7 +46,7 @@ node marketing/store-screenshots/scripts/serve.mjs   # → http://127.0.0.1:5292
 
 ## 01 글자 → 눈꽃의 근거
 
-쪽지에서 떠오르는 글자는 임의로 고른 게 아니에요. 같은 fixture로 만든 눈꽃 Snap의 `rs.st.active[i]`(`entryId`, `sourceOffset`)를 보고, **그 일기의 그 위치에서 실제로 그려진 글자**만 골라요(`compose/kit.tsx`의 `drawnRun`, `flightsFor`). 날아가는 글자는 그 글자가 엔진에서 실제로 그려진 좌표에 도착해요. 시안 2는 `LetterStream`을 써요. 글자들이 한 줄기 흐름을 지나, 끝에서 각자의 실제 좌표로 갈라져요.
+쪽지에서 떠오르는 글자는 임의로 고른 게 아니에요. 같은 fixture로 만든 눈꽃 Snap의 `rs.st.active[i]`(`entryId`, `sourceOffset`)를 보고, **그 일기의 그 위치에서 실제로 그려진 글자**만 골라요(`compose/kit.tsx`의 `drawnRun`, `flightsFor`). 날아가는 글자는 그 글자가 엔진에서 실제로 그려진 좌표에 도착해요. 시안 2는 `LetterSprinkle`을 써요. 그 일기에서 실제로 그려진 글리프 하나하나가 스프링클처럼 크기·밝기·투명도·초점을 달리해 눈꽃 가장자리에 모여요. 눈꽃에 닿을수록 옅어져 흡수되는 것처럼 보여요.
 
 ## 실기기 캡처로 바꾸기
 
