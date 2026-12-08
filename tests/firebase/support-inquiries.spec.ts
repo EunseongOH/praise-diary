@@ -67,4 +67,5 @@ test('SUP-05: an account withdrawal erases its inquiries along with other privat
   await gateway.submitSupport({ requestId: 'withdraw1', kind: 'question', message: '탈퇴 전에 남긴 가상 문의예요.' });
   await gateway.withdraw({ ownerEpoch: 1, contentEpoch: 1 });
   expect((await adminDb.collection('users').doc('A').collection('supportTickets').get()).empty).toBe(true);
+  await expect(gateway.listSupport()).rejects.toThrow();
 });
