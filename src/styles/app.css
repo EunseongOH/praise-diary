@@ -7,7 +7,9 @@ button:disabled { cursor: not-allowed; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: calc(-1 * var(--focus-width)); }
 ::selection { background: var(--brand-lime); color: var(--ink); }
 #root { min-height: 100dvh; }
-.app-shell { position: relative; width: min(100%, var(--content-width)); margin: auto; min-height: 100dvh; background: var(--background); box-shadow: 0 4px 28px rgba(16,38,24,.055); padding-bottom: env(safe-area-inset-bottom); }
+/* Focus moves and scrollIntoView stop above the fixed tab bar, never under it (keyboard, screen readers). */
+html:has(.bottom-navigation) { scroll-padding-bottom: var(--page-bottom-with-tabs); }
+.app-shell { position: relative; width: min(100%, var(--content-width)); margin: auto; min-height: 100dvh; background: var(--background); box-shadow: 0 4px 28px rgba(16,38,24,.055); }
 .app-content { min-height: calc(100dvh - 64px); padding: 20px 22px 100px; }
 .app-content--full { padding: 0 0 80px; }
 .app-content--no-tabs { padding-bottom: 35px; }
@@ -16,7 +18,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .app-bar__back, .app-bar__action { min-width: 44px; min-height: 44px; background: none; border: none; color: var(--ink); padding: 0; }
 .app-bar__back { font-size: 25px; text-align: left; }
 .app-bar__action { font-size: 14px; font-weight: 600; text-align: right; }
-.bottom-navigation { display: grid; grid-template-columns: repeat(3, 1fr); height: calc(68px + env(safe-area-inset-bottom)); position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: min(100%, var(--content-width)); background: rgba(255,255,255,.97); border-top: 1px solid var(--line); padding: 4px 10px env(safe-area-inset-bottom); z-index: 10; }
+.bottom-navigation { display: grid; grid-template-columns: repeat(3, 1fr); height: calc(68px + var(--safe-bottom)); position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: min(100%, var(--content-width)); background: rgba(255,255,255,.97); border-top: 1px solid var(--line); padding: 4px 10px var(--safe-bottom); z-index: 10; }
 .bottom-navigation__item { border: 0; background: none; color: var(--muted); font-size: 14px; font-weight: 500; min-height: 52px; position: relative; }
 .bottom-navigation__item.is-active { color: var(--ink); font-weight: 800; }
 .bottom-navigation__item.is-active::after { position: absolute; content: ''; width: 22px; height: 3px; border-radius: 3px; bottom: 7px; left: 50%; transform: translateX(-50%); background: var(--accent); }
@@ -283,7 +285,7 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .bottom-navigation__item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-1);font:500 .75rem/1.5 var(--font-body)}
 .bottom-navigation__item.is-active{font-weight:500}
 .bottom-navigation__item.is-active::after{display:none}
-.app-content--home-integrated{padding:var(--space-3) var(--gutter) calc(88px + env(safe-area-inset-bottom));min-height:100dvh}
+.app-content--home-integrated{padding:var(--space-3) var(--gutter) var(--page-bottom-with-tabs);min-height:100dvh}
 .home-integrated{display:flex;flex-direction:column;gap:var(--gap-component);min-width:0}
 .home-toolbar{display:flex;justify-content:space-between;align-items:center;gap:var(--gap-toolbar);min-height:var(--touch)}
 .home-toolbar-actions{display:flex;align-items:center;gap:var(--gap-toolbar)}
@@ -293,10 +295,15 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .home-artwork-title{font:400 var(--type-page)/var(--leading-display) var(--font-artwork);letter-spacing:.015em;text-align:center;margin:0}
 .home-artwork-stage{display:grid;place-items:center;min-height:clamp(240px,42dvh,450px)}
 .home-artwork-stage .illustration-stage__view{display:grid;place-items:center;min-height:inherit}
+/* HomeShell useFitStage: the stage takes exactly the height left above the write button, and the square artwork
+   follows it, so the artwork and the button share the first screen. Text never shrinks; below 160px the page scrolls. */
+.home-integrated[data-fit-stage] .home-artwork-stage{min-height:0;height:var(--home-stage-size,clamp(240px,42dvh,450px))}
+.home-integrated[data-fit-stage] .home-artwork-stage .illustration-stage__view{height:100%;min-height:0}
+.home-integrated[data-fit-stage] .home-artwork-stage .artwork-slot{width:min(100%,400px,var(--home-stage-size,400px))}
 .home-artwork-count,.home-empty-copy{margin:0;text-align:center;color:var(--muted);font:400 .875rem/1.55 var(--font-body)}
 .home-all-entries{display:flex;justify-content:center}
 .home-locked{min-height:clamp(240px,42dvh,450px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--gap-component);text-align:center}
-.home-calendar-area{display:grid;align-content:center;min-height:clamp(240px,42dvh,450px)}
+.home-calendar-area{display:grid;align-content:center}
 .home-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(var(--touch),1fr));gap:0;align-items:center;text-align:center}
 .home-weekday{font-size:.8125rem;color:var(--muted);padding-block:var(--space-2)}
 .home-calendar-day{display:grid;place-items:center;min-height:var(--touch);min-width:var(--touch);padding:0;border:0;background:transparent;color:var(--ink);font:400 .875rem/1.5 var(--font-body);border-radius:var(--radius-sm)}
@@ -337,7 +344,7 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 
 /* Entry experience v1.0 — chosen brand + actual 15-day renderer; QA gated, not production onboarding. */
 .entry-experience:focus{outline:none}
-.entry-experience{position:fixed;z-index:1000;inset:0;margin-inline:auto;width:min(100%,var(--content-width));min-height:100dvh;background:var(--background);color:var(--ink);display:flex;flex-direction:column;justify-content:center;padding:max(24px,env(safe-area-inset-top)) var(--gutter) max(24px,env(safe-area-inset-bottom))}
+.entry-experience{position:fixed;z-index:1000;inset:0;margin-inline:auto;width:min(100%,var(--content-width));min-height:100dvh;background:var(--background);color:var(--ink);display:flex;flex-direction:column;justify-content:center;padding:max(24px,env(safe-area-inset-top)) var(--gutter) max(24px,var(--safe-bottom))}
 .entry-experience__brand-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:54% 50%;pointer-events:none}
 .entry-experience__stage{width:100%;min-height:280px;display:flex;flex:1;justify-content:center;align-items:center;text-align:center;z-index:1}
 .entry-experience__brand{position:absolute;top:23%;left:var(--gutter);right:var(--gutter);display:flex;flex-direction:column;align-items:center;gap:16px;color:#f4eee9}

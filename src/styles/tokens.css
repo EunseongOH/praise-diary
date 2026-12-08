@@ -97,8 +97,13 @@
 /* v0.10 audit: shared shell and settings geometry. */
 :root{
  --type-nav:.75rem; --nav-height:68px; --app-bar-height:60px;
- --page-bottom-with-tabs:calc(var(--nav-height) + var(--space-6) + env(safe-area-inset-bottom));
- --page-bottom-without-tabs:calc(var(--gap-section) + env(safe-area-inset-bottom));
+ /* The ONE bottom safe-area value. Inside Toss, src/lib/safeArea.ts replaces it with the SDK's SafeArea inset (the
+    container knows whether the WebView already sits above the system bar); elsewhere it is the CSS env() value.
+    Never add var(--safe-bottom) anywhere else, or the inset is counted twice. */
+ --safe-bottom:env(safe-area-inset-bottom,0px);
+ /* --tab-bar-occupied: the tab bar's measured height, safe area included (BottomNavigation sets it). */
+ --page-bottom-with-tabs:calc(var(--tab-bar-occupied,calc(var(--nav-height) + var(--safe-bottom))) + var(--space-6));
+ --page-bottom-without-tabs:calc(var(--gap-section) + var(--safe-bottom));
  --gap-setting-section:var(--gap-section); --gap-setting-heading:var(--gap-controls);
  --setting-row-padding:var(--space-3); --setting-row-gap:var(--gap-controls);
  --switch-width:48px; --switch-height:28px; --switch-thumb:20px;

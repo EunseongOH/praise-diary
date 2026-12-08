@@ -146,7 +146,18 @@ export function BottomNavigation({ active, onChange }: { active: MainTab; onChan
   const tabs: { id: MainTab; label: string; icon: IconName }[] = [
     { id: 'home', label: '홈', icon: 'home' }, { id: 'rediscover', label: '꺼내보기', icon: 'book' }, { id: 'collection', label: '도감', icon: 'collection' },
   ];
-  return <nav className="bottom-navigation" aria-label="주 메뉴">
+  // Pages reserve exactly the tab bar's real height (it grows with larger text), never a fixed 68px guess.
+  const navRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current, root = document.documentElement;
+    if (!nav) return;
+    const sync = () => root.style.setProperty('--tab-bar-occupied', `${Math.ceil(nav.getBoundingClientRect().height)}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(nav);
+    return () => { observer.disconnect(); root.style.removeProperty('--tab-bar-occupied'); };
+  }, []);
+  return <nav className="bottom-navigation" aria-label="주 메뉴" ref={navRef}>
     {tabs.map(({ id, label, icon }) => <button key={id} type="button" onClick={() => onChange(id)}
       className={`bottom-navigation__item ${active === id ? 'is-active' : ''}`}
       aria-current={active === id ? 'page' : undefined}><Icon name={icon} size="navigation"/><span>{label}</span></button>)}

@@ -6,10 +6,12 @@ import { Button, EmptyState, Stack } from './components/ui';
 import type { DiaryBackend } from './data/backend';
 import { WithdrawnAccount } from './data/withdrawnAccount';
 import { COPY } from './content/copy';
+import { followSafeArea } from './lib/safeArea';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/components.css';
 
+followSafeArea();
 const root = createRoot(document.getElementById('root')!);
 const show = (backend?: DiaryBackend) => root.render(
   <React.StrictMode><App backend={backend} /></React.StrictMode>,
