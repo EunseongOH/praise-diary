@@ -33,7 +33,7 @@
 |---|---|---|---|
 | 일기, 마음, 설정, 초안, 영수증 | 탈퇴 또는 '전체 삭제'까지 | 탈퇴: `users/{uid}` 전체 즉시 삭제(재귀 삭제). 전체 삭제: 같은 범위(설정·가입 기록 제외) | `withdraw`, `deleteAll` |
 | 휴지통 일기와 그 마음 | 삭제 후 7일 | 매일 04:30 정리 작업이 마음부터 400개씩, 그다음 일기 삭제. 사용자가 바로 지우면 즉시 | `sweepExpired`, `purgeOne` |
-| 서버 초안 본문 | 마지막 수정 후 12시간 | 저장·취소 시 본문 제거. 12시간이 지나면 복원 불가 | `putDraft`, `commitEntry`, `closeDraft` |
+| 서버 초안 본문 | 마지막 수정 후 12시간 | 저장·취소 시 본문 즉시 제거. 12시간이 지나면 서버가 반환·복원·저장을 거부. 남은 문서는 Firestore TTL(`drafts.expiresAt`, 2026-12-08 활성)이 삭제: 공식 문서상 보통 만료 후 24시간 이내. PITR 꺼짐·백업 없음, 삭제 뒤 기본 버전 보존 1시간(운영자만 조회 가능) | `putDraft`, `commitEntry`, `closeDraft`, TTL |
 | 기기 초안 | 12시간 | 앱이 열릴 때 만료분 제거, 탈퇴 시 삭제 | `draftRecovery` |
 | Firebase Auth 사용자 | 탈퇴까지 | 탈퇴 시 삭제(리프레시 토큰 무효) | `finishWithdrawal` |
 | 계정 상태(탈퇴 후) | `retentionUntil`까지(운영 정책안 90일) | 정리 작업이 삭제. 그 전에 남은 데이터와 Auth 사용자를 한 번 더 지움 | `sweepExpired` |

@@ -25,7 +25,7 @@
     { "collectionGroup": "drafts", "fieldPath": "body", "indexes": [] },
     { "collectionGroup": "drafts", "fieldPath": "title", "indexes": [] },
     { "collectionGroup": "drafts", "fieldPath": "referencePrompt", "indexes": [] },
-    { "collectionGroup": "drafts", "fieldPath": "expiresAt", "indexes": [] },
+    { "collectionGroup": "drafts", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "writingSessions", "fieldPath": "expiresAt", "indexes": [] },
     { "collectionGroup": "trash", "fieldPath": "body", "indexes": [] },
     { "collectionGroup": "trash", "fieldPath": "title", "indexes": [] },

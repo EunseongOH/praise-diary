@@ -81,15 +81,14 @@ export function EntryExperience({ scenario, reducedMotion, theme, onFinish }: {
       const t = window.setTimeout(() => finishRef.current(), Math.max(0, returnBrandDuration - brandShown));
       return () => window.clearTimeout(t);
     }
-    const timers: number[] = [];
-    let elapsed = 0;
-    phases.forEach((p, index) => {
-      if (index) timers.push(window.setTimeout(() => setPhase(p), elapsed));
-      elapsed += index ? durations[index]! : Math.max(0, durations[0]! - brandShown);
-    });
-    timers.push(window.setTimeout(() => finishRef.current(), elapsed));
-    return () => timers.forEach(t => window.clearTimeout(t));
-  }, [scenario, reducedMotion, short]);
+    // Each scene starts its own clock once it is on screen. Timers set all at once from the start would come due
+    // together after a stall (a slow phone starting the artwork renderer) and skip the scenes that show the artwork.
+    const index = phases.indexOf(phase);
+    const wait = index ? durations[index]! : Math.max(0, durations[0]! - brandShown);
+    const next = phases[index + 1];
+    const t = window.setTimeout(() => next ? setPhase(next) : finishRef.current(), wait);
+    return () => window.clearTimeout(t);
+  }, [scenario, reducedMotion, short, phase]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); finishRef.current(); } };
     document.addEventListener('keydown', escape);

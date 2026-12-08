@@ -522,6 +522,25 @@ test('DD-19: usable one millisecond before 12 hours and refused at 12 hours, eve
   expect((await gateway.getDraft(NEW)).draft!.draftId).toBe('d3');
 });
 
+test('DD-19b: once the TTL policy on drafts.expiresAt deletes an expired draft, nothing changes for the app', async () => {
+  const { gateway } = await device('A'), draft = await copy(gateway, 'd1'), start = clock.now;
+  const ttlDelete = () => user().collection('drafts').doc(NEW).delete(); // what Firestore TTL does, some time after expiresAt
+  await draft.put('곧 만료될 글', 1, 0);
+  clock.now = start + 12 * HOUR;
+  await ttlDelete();
+  expect(await gateway.getDraft(NEW, 'd1')).toMatchObject({ draft: null, session: { status: 'expired' } });
+  expect(await codes(draft.put('늦은 글', 2, 1), draft.begin(), draft.commit('늦은 글', 2, 1))).toEqual(['expired', 'expired', 'expired']);
+  // A finished draft keeps no text but keeps its expiresAt, so TTL removes it too. Its receipt lives in operations/.
+  const saved = await copy(gateway, 'd2');
+  await saved.put('저장할 글', 1, 0);
+  const receipt = await saved.commit('저장할 글', 2, 1);
+  clock.now += 12 * HOUR;
+  await ttlDelete();
+  expect(await saved.commit('저장할 글', 2, 1)).toEqual(receipt);
+  expect(await gateway.getDraft(NEW, 'd2')).toMatchObject({ draft: null, session: { status: 'committed', commit: receipt } });
+  expect(await counts()).toEqual([1, 1]);
+});
+
 test('DATEWIN-21: only 12 hours without an edit ends a draft; there is no 48-hour limit for past dates', async () => {
   const { gateway } = await device('A'), draft = await copy(gateway, 'd1', { entryDate: START }), start = clock.now;
   let version = 0;

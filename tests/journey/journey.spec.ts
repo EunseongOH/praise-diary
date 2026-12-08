@@ -29,6 +29,30 @@ async function write(page: Page, body: string) {
   await expect(page.locator('.home-integrated')).toBeVisible();
 }
 
+/** Designed time of each first-visit scene (src/screens/EntryExperience.tsx), brand excluded: it shares time with sign-in. */
+const SCENES = [['intro', 1800], ['reveal', 800], ['gather', 1200], ['hold', 2300], ['fade', 700]] as const;
+
+test('느린 기기: 첫 만남의 모든 장면이, 특히 작품이 머무는 장면이 정해진 시간만큼 보인다', async ({ page }) => {
+  // A slow phone: the artwork renderer starting up blocks the page for a while. That must not eat later scenes.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await page.addInitScript(() => {
+    const seen: [string, number][] = (window as unknown as { __phases: [string, number][] }).__phases = [];
+    new MutationObserver(() => {
+      const phase = document.querySelector('.entry-experience')?.getAttribute('data-entry-phase') ?? 'gone';
+      if ((seen.length || phase !== 'gone') && seen.at(-1)?.[0] !== phase) seen.push([phase, performance.now()]);
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-entry-phase'] });
+  });
+  await page.goto('/?journey=new&reset=1');
+  await expect(page.getByText('오늘의 작은 칭찬부터 시작해요.')).toBeVisible({ timeout: 60_000 });
+  const seen = await page.evaluate(() => (window as unknown as { __phases: [string, number][] }).__phases);
+  expect(seen.map(([phase]) => phase)).toEqual(['brand', ...SCENES.map(([phase]) => phase), 'gone']);
+  for (const [phase, ms] of SCENES) {
+    const at = seen.findIndex(([p]) => p === phase);
+    expect(seen[at + 1]![1] - seen[at]![1], `${phase} shown for its full time`).toBeGreaterThanOrEqual(ms - 20);
+  }
+});
+
 test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈 → 첫 기록 → 성장 → 목록·검색 → 도감 → 설정', async ({ page }) => {
   await page.goto('/?journey=new&reset=1');
   const splash = page.locator('.entry-experience');
