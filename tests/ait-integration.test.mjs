@@ -41,7 +41,7 @@ test('App-in-Toss name, subtitle and long description meet visible console limit
  assert.ok([...m.product.detailDescription].length>200);
  assert.equal(m.product.appNameRegistered,'dajeongrok');
  assert.ok(m.product.detailDescription.includes('작품'));
- assert.ok(m.product.detailDescription.includes('포춘쿠키'));
+ assert.ok(m.product.detailDescription.includes('유리병'));
  assert.ok(m.product.detailDescription.includes('칭찬일기'));
 });
 
