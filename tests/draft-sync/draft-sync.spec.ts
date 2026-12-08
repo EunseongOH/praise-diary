@@ -152,6 +152,31 @@ async function openDiary(page: Page, text: string) {
 }
 const edit = (page: Page) => page.getByRole('button', { name: '일기 수정하기' }).click();
 
+
+test('SUP-UI: real app submits a private inquiry and future artwork idea to the signed-in Firebase account', async ({ browser }) => {
+  const page = await openDevice(browser, { time: '2026-12-10T12:00:00+09:00' });
+  await page.getByRole('button', { name: '설정', exact: true }).click();
+  await page.getByRole('button', { name: '문의하기', exact: true }).click();
+  const inquiry = page.getByRole('textbox', { name: '문의 내용' });
+  await inquiry.fill('도감 그래픽이 나타나지 않는 문제를 문의합니다.');
+  await page.getByRole('button', { name: '문의 보내기' }).click();
+  await expect(page.getByText('문의가 접수되었어요.', { exact: false })).toBeVisible();
+  await expect(page.getByText('도감 그래픽이 나타나지 않는 문제를 문의합니다.')).toBeVisible();
+  expect((await collection('supportTickets').get()).docs.map(d => d.data().kind)).toEqual(['question']);
+
+  await page.getByRole('button', { name: '뒤로가기' }).click();
+  await page.getByRole('button', { name: '도감', exact: true }).click();
+  await page.locator('.month-tile[data-month="2027-02"]').click();
+  await expect(page.getByRole('heading', { name: '아직 정해지지 않은 작품이에요' })).toBeVisible();
+  await page.getByRole('button', { name: '이런 그래픽은 어때요? 의견 남기기' }).click();
+  await page.getByRole('textbox', { name: '그래픽 아이디어' }).fill('봄날의 바람에 꽃잎이 흩날리는 작품');
+  await page.getByRole('button', { name: '의견 남기기', exact: true }).click();
+  await expect(page.getByText('그래픽 의견을 남겼어요.')).toBeVisible();
+  const tickets = (await collection('supportTickets').get()).docs.map(d => d.data());
+  expect(tickets).toHaveLength(2);
+  expect(tickets.find(ticket => ticket.kind === 'artwork')).toMatchObject({ month: '2027-02' });
+});
+
 test('DD-02/04/06/22: another device restores up to the last server save, only from the write button, and idling sends nothing', async ({ browser }) => {
   const phone = await openDevice(browser, { time: '2026-12-10T12:00:00+09:00' });
   expect(log.map(l => l.call)).toEqual(['GET /account']); // no draft is read when the app starts
