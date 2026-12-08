@@ -4,37 +4,124 @@
       "collectionGroup": "entries",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "entryDate", "order": "DESCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        {
+          "fieldPath": "entryDate",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "entryIndex",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "entryDate", "order": "DESCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        {
+          "fieldPath": "entryDate",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     }
   ],
   "fieldOverrides": [
-    { "collectionGroup": "entries", "fieldPath": "body", "indexes": [] },
-    { "collectionGroup": "entries", "fieldPath": "title", "indexes": [] },
-    { "collectionGroup": "entries", "fieldPath": "referencePrompt", "indexes": [] },
-    { "collectionGroup": "reflections", "fieldPath": "body", "indexes": [] },
-    { "collectionGroup": "drafts", "fieldPath": "body", "indexes": [] },
-    { "collectionGroup": "drafts", "fieldPath": "title", "indexes": [] },
-    { "collectionGroup": "drafts", "fieldPath": "referencePrompt", "indexes": [] },
-    { "collectionGroup": "drafts", "fieldPath": "expiresAt", "indexes": [] },
-    { "collectionGroup": "writingSessions", "fieldPath": "expiresAt", "indexes": [] },
-    { "collectionGroup": "trash", "fieldPath": "body", "indexes": [] },
-    { "collectionGroup": "trash", "fieldPath": "title", "indexes": [] },
-    { "collectionGroup": "trash", "fieldPath": "referencePrompt", "indexes": [] },
-    { "collectionGroup": "trash", "fieldPath": "purgeAt", "indexes": [
-      { "order": "ASCENDING", "queryScope": "COLLECTION" },
-      { "order": "DESCENDING", "queryScope": "COLLECTION" },
-      { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
-    ] },
-    { "collectionGroup": "withdrawalEvents", "fieldPath": "reasonDetail", "indexes": [] }
+    {
+      "collectionGroup": "entries",
+      "fieldPath": "body",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "entries",
+      "fieldPath": "title",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "entries",
+      "fieldPath": "referencePrompt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "reflections",
+      "fieldPath": "body",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "drafts",
+      "fieldPath": "body",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "drafts",
+      "fieldPath": "title",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "drafts",
+      "fieldPath": "referencePrompt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "drafts",
+      "fieldPath": "expiresAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "writingSessions",
+      "fieldPath": "expiresAt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "trash",
+      "fieldPath": "body",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "trash",
+      "fieldPath": "title",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "trash",
+      "fieldPath": "referencePrompt",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "trash",
+      "fieldPath": "purgeAt",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "withdrawalEvents",
+      "fieldPath": "reasonDetail",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "supportTickets",
+      "fieldPath": "expiresAt",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    }
   ]
 }
