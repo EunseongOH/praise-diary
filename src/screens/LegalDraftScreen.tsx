@@ -11,7 +11,7 @@ function LegalText({ content }: { content: string }) {
   return <article className="legal-document">
     {blocks.map((block, i) => {
       if (block.startsWith('>')) return null; // Internal review metadata is not user-facing.
-      if (block.startsWith('# ')) return <h1 key={i}>{block.slice(2)}</h1>;
+      if (block.startsWith('# ')) return null; // Document title is the page heading above.
       if (block.startsWith('## ')) return <h2 key={i}>{block.slice(3)}</h2>;
       if (block.startsWith('|')) {
         const rows = block.split('\n').map(line => line.split('|').slice(1, -1).map(cell => cell.trim()))
@@ -37,6 +37,7 @@ export function LegalDraftScreen({ kind, publishedUrl }: { kind: 'terms' | 'priv
     <a href={publishedUrl} target="_blank" rel="noopener noreferrer" className="text-link">문서 전문 보기</a>
   </div>;
   return <div className="legal-review">
+    <h1 className="page-title">{kind === 'terms' ? '이용약관' : '개인정보 처리방침'}</h1>
     <p className="settings-feedback" role="note">정식 공개 전 검수용 문안이에요. 수탁자·국외 이전 등 일부 정보는 아직 확정되지 않았어요.</p>
     <LegalText content={kind === 'terms' ? terms : privacy}/>
   </div>;
