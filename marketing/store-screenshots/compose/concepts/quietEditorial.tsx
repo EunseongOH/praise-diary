@@ -10,7 +10,7 @@ import type { Params } from './index';
 
 export const COPY = {
   1: ['나에게 남긴 칭찬이', '달마다 작품으로'], 2: ['오늘도 나에게', '다정한 한 줄'],
-  3: ['잊고 있던 칭찬을', '하나씩 꺼내요'], 4: ['그날의 다정함이', '오늘의 행복으로'],
+  3: ['잊고 있던 칭찬을', '하나씩 꺼내보아요'], 4: ['그날의 다정함이', '오늘의 행복으로'],
 };
 /** Characters of the 12-26 diary that ARE drawn in the flake (engine glyph sources), in two readable runs. */
 export const RUN_A = [53, 54, 56, 57, 59, 60, 62]; // 만큼 해낸 나를 인

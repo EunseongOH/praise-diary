@@ -42,12 +42,11 @@ node marketing/store-screenshots/scripts/serve.mjs   # → http://127.0.0.1:5292
 |---|---|
 | `serif` | 기본 세트예요. 카피는 Gowun Batang 700이에요. |
 | `sans` | 카피를 Pretendard 650으로 바꾼 대안 |
-| `serif-04b` | 시안 2에만 있는 세트예요. 04를 쪽지 없이 큰 읽기 화면으로 보여줘요. |
 | `serif-direct` | 1×로 직접 렌더한 비교본. 리샘플본이 기본이에요. |
 
 ## 01 글자 → 눈꽃의 근거
 
-쪽지에서 떠오르는 글자는 임의로 고른 게 아니에요. 같은 fixture로 만든 눈꽃 Snap의 `rs.st.active[i]`(`entryId`, `sourceOffset`)를 보고, **그 일기의 그 위치에서 실제로 그려진 글자**만 골라요(`compose/kit.tsx`의 `drawnRun`, `flightsFor`). 날아가는 글자는 그 글자가 엔진에서 실제로 그려진 좌표에 도착해요.
+쪽지에서 떠오르는 글자는 임의로 고른 게 아니에요. 같은 fixture로 만든 눈꽃 Snap의 `rs.st.active[i]`(`entryId`, `sourceOffset`)를 보고, **그 일기의 그 위치에서 실제로 그려진 글자**만 골라요(`compose/kit.tsx`의 `drawnRun`, `flightsFor`). 날아가는 글자는 그 글자가 엔진에서 실제로 그려진 좌표에 도착해요. 시안 2는 `LetterStream`을 써요. 글자들이 한 줄기 흐름을 지나, 끝에서 각자의 실제 좌표로 갈라져요.
 
 ## 실기기 캡처로 바꾸기
 
