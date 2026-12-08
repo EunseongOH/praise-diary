@@ -20,7 +20,6 @@ const SETS = [
   { name: 'serif', font: 'serif', dsf: 2 },
   { name: 'sans', font: 'sans', dsf: 2 },
   { name: 'serif-direct', font: 'serif', dsf: 1 },
-  { name: 'serif-04b', font: 'serif', dsf: 2, variant: '04b', only: 'floating-memories' }, // 04 without the paper
 ];
 
 const port = 5294;
@@ -33,14 +32,13 @@ try {
   for (const concept of concepts) {
     manifest.concepts[concept] = { sets: {} };
     for (const set of SETS) {
-      if (set.only && set.only !== concept) continue;
       const dir = `${OUT}${concept}/${set.name}/`;
       mkdirSync(dir, { recursive: true });
       const files = [];
       for (const pair of ['12', '34']) {
         const page = await browser.newPage({ viewport: { width: 1272, height: 1048 }, deviceScaleFactor: set.dsf });
         page.on('pageerror', e => console.error(`  ${concept}/${set.name}/${pair}:`, e.message));
-        await page.goto(`http://127.0.0.1:${port}/compose/?concept=${concept}&pair=${pair}&font=${set.font}&variant=${set.variant ?? ''}`);
+        await page.goto(`http://127.0.0.1:${port}/compose/?concept=${concept}&pair=${pair}&font=${set.font}`);
         await page.waitForFunction(() => window.__artboardReady?.() || document.title === 'FONT ERROR', null, { timeout: 90000 });
         if (await page.title() === 'FONT ERROR') throw new Error(`${concept}/${set.name}/${pair}: web fonts did not load`);
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));

@@ -102,16 +102,9 @@ export function flightsFor(entryId: string, offsets: number[], near: { x: number
   return out;
 }
 
-/**
- * Characters leaving a paper (measured spans [data-o]) for their glyphs in a flake placed at (fx, fy, fsize).
- * Each character is frozen mid-flight at progress p on a curved path, with a short fading trail behind it.
- * It grows lighter and smaller as it nears its glyph, ending at the glyph's real size and position.
- */
-export function LetterFlight({ flights, source, flake, arc = 0.35, color = C.ink, fromColor = C.inkDark, trail = 1, tintSpeed = 1.2, fromFont = 'var(--font-serif)', toFont = 'var(--font-body)' }: {
-  flights: Flight[]; source: React.RefObject<HTMLElement | null>; flake: { x: number; y: number; size: number }; arc?: number; color?: string; fromColor?: string; trail?: number; tintSpeed?: number; fromFont?: string; toFont?: string;
-}) {
+/** Artboard-space centre and font size of every [data-o] character span inside `source`. */
+function useSpanCenters(source: React.RefObject<HTMLElement | null>, layer: React.RefObject<HTMLDivElement | null>) {
   const [from, setFrom] = useState<Map<number, { x: number; y: number; s: number }> | null>(null);
-  const layer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = layer.current?.closest('.artboard')?.getBoundingClientRect(), src = source.current;
     if (!root || !src) return;
@@ -121,7 +114,19 @@ export function LetterFlight({ flights, source, flake, arc = 0.35, color = C.ink
       m.set(Number(el.dataset.o), { x: r.left + r.width / 2 - root.left, y: r.top + r.height / 2 - root.top, s: parseFloat(getComputedStyle(el).fontSize) });
     });
     setFrom(m);
-  }, [source]);
+  }, [source, layer]);
+  return from;
+}
+
+/**
+ * Characters leaving a paper (measured spans [data-o]) for their glyphs in a flake placed at (fx, fy, fsize).
+ * Each character is frozen mid-flight at progress p on a curved path, with a short fading trail behind it.
+ * It grows lighter and smaller as it nears its glyph, ending at the glyph's real size and position.
+ */
+export function LetterFlight({ flights, source, flake, arc = 0.35, color = C.ink, fromColor = C.inkDark, trail = 1, tintSpeed = 1.2, fromFont = 'var(--font-serif)', toFont = 'var(--font-body)' }: {
+  flights: Flight[]; source: React.RefObject<HTMLElement | null>; flake: { x: number; y: number; size: number }; arc?: number; color?: string; fromColor?: string; trail?: number; tintSpeed?: number; fromFont?: string; toFont?: string;
+}) {
+  const layer = useRef<HTMLDivElement>(null), from = useSpanCenters(source, layer);
   const unit = flake.size / FLAKE_VIEW, toSize = 8 * unit; // FONT = 8 view units in the renderer
   const mix = (a: number, b: number, t: number) => a + (b - a) * t;
   const hex = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
@@ -140,6 +145,51 @@ export function LetterFlight({ flights, source, flake, arc = 0.35, color = C.ink
         return <span key={f.offset + '-' + j} className="flight__char" style={{ left: q.x, top: q.y, fontSize: size, opacity: op, color: tint(Math.min(1, e * tintSpeed)),
           transform: `translate(-50%,-50%) rotate(${turn}deg)`, fontFamily: e < 0.45 ? fromFont : toFont, fontWeight: e < 0.45 ? 700 : 480 }}>{f.char}</span>;
       });
+    })}
+  </div>;
+}
+
+type Pt = { x: number; y: number };
+const cubic = ([p0, p1, p2, p3]: Pt[], t: number): Pt => ({
+  x: (1 - t) ** 3 * p0!.x + 3 * (1 - t) ** 2 * t * p1!.x + 3 * (1 - t) * t * t * p2!.x + t ** 3 * p3!.x,
+  y: (1 - t) ** 3 * p0!.y + 3 * (1 - t) ** 2 * t * p1!.y + 3 * (1 - t) * t * t * p2!.y + t ** 3 * p3!.y });
+const smooth = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
+
+/**
+ * The gathering version of LetterFlight: the characters leave the paper, fall into one shared stream (`spine`, a
+ * cubic in artboard px) and only at its end (`peel` → 1) part for the glyph each one really became. Progress follows
+ * text order, so the sentence flows into the flake head first; a soft light line draws the stream itself.
+ */
+export function LetterStream({ flights, source, flake, spine, peel = 0.74, color = C.ink, fromColor = C.inkDark, glow = '211,194,239' }: {
+  flights: Flight[]; source: React.RefObject<HTMLElement | null>; flake: { x: number; y: number; size: number }; spine: Pt[]; peel?: number; color?: string; fromColor?: string; glow?: string;
+}) {
+  const layer = useRef<HTMLDivElement>(null), from = useSpanCenters(source, layer);
+  const unit = flake.size / FLAKE_VIEW, toSize = 8 * unit;
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const hex = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const tint = (t: number) => { const a = hex(fromColor), b = hex(color); return `rgb(${a.map((v, i) => Math.round(mix(v, b[i]!, t))).join(',')})`; };
+  const s0 = spine[0]!, s3 = spine[3]!;
+  // progress = fraction of the stream's LENGTH (even spacing), not of the curve parameter
+  const lens = [0]; for (let i = 1, prev = cubic(spine, 0); i <= 200; i++) { const c = cubic(spine, i / 200); lens.push(lens[i - 1]! + Math.hypot(c.x - prev.x, c.y - prev.y)); prev = c; }
+  const byLength = (u: number) => { const L = u * lens[200]!; let i = 1; while (i < 200 && lens[i]! < L) i++; return (i - 1 + (L - lens[i - 1]!) / Math.max(1e-6, lens[i]! - lens[i - 1]!)) / 200; };
+  const d = `M${s0.x},${s0.y} C${spine[1]!.x},${spine[1]!.y} ${spine[2]!.x},${spine[2]!.y} ${s3.x},${s3.y}`;
+  return <div ref={layer} className="flight" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+    <svg width="100%" height="100%" style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
+      <defs><linearGradient id="stream" gradientUnits="userSpaceOnUse" x1={s0.x} y1={s0.y} x2={s3.x} y2={s3.y}>
+        <stop offset="0" stopColor={`rgb(${glow})`} stopOpacity="0" /><stop offset=".55" stopColor={`rgb(${glow})`} stopOpacity=".5" /><stop offset="1" stopColor={`rgb(${glow})`} stopOpacity="0" />
+      </linearGradient><filter id="stream-blur"><feGaussianBlur stdDeviation="7" /></filter></defs>
+      <path d={d} fill="none" stroke="url(#stream)" strokeWidth={34} filter="url(#stream-blur)" opacity={0.35} />
+      <path d={d} fill="none" stroke="url(#stream)" strokeWidth={1.2} opacity={0.8} />
+    </svg>
+    {from && flights.map(f => {
+      const a = from.get(f.offset); if (!a) return null;
+      const b = { x: flake.x + f.to.x * unit, y: flake.y + f.to.y * unit }, t = byLength(f.p);
+      const on = cubic(spine, t), leave = 1 - smooth(t / 0.16), land = smooth((t - peel) / (1 - peel));
+      const q = { x: mix(on.x + (a.x - s0.x) * leave, b.x, land), y: mix(on.y + (a.y - s0.y) * leave, b.y, land) };
+      const e = smooth(t), lit = Math.min(1, e * 1.5);
+      return <span key={f.offset} className="flight__char" style={{ left: q.x, top: q.y, fontSize: mix(a.s, toSize, e), color: tint(Math.min(1, e * 2.2)),
+        textShadow: `0 0 ${Math.round(4 + 9 * lit)}px rgba(${glow},${(0.75 * lit).toFixed(2)})`, transform: 'translate(-50%,-50%)',
+        fontFamily: e < 0.45 ? 'var(--font-serif)' : 'var(--font-body)', fontWeight: e < 0.45 ? 700 : 480 }}>{f.char}</span>;
     })}
   </div>;
 }
