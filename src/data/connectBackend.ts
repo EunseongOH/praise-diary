@@ -55,6 +55,8 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
   let preferenceWrites = Promise.resolve();
   return {
     gateway, epochs, earliestEntryDate, now, onAccountChanged, preferences,
+    submitSupport: input => gateway.submitSupport(input),
+    listSupport: async () => (await gateway.listSupport()).items,
     startMonth, entries: start.entries, counts: start.counts, entryTotal,
     get notice() { return notice; },
     async confirmNotice() {
