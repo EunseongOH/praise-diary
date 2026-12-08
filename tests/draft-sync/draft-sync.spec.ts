@@ -165,6 +165,7 @@ test('SUP-UI: real app submits a private inquiry and future artwork idea to the 
   expect((await collection('supportTickets').get()).docs.map(d => d.data().kind)).toEqual(['question']);
 
   await page.getByRole('button', { name: '뒤로가기' }).click();
+  await page.getByRole('button', { name: '뒤로가기' }).click();
   await page.getByRole('button', { name: '도감', exact: true }).click();
   await page.locator('.month-tile[data-month="2027-02"]').click();
   await expect(page.getByRole('heading', { name: '아직 정해지지 않은 작품이에요' })).toBeVisible();
