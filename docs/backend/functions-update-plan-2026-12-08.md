@@ -57,3 +57,22 @@ npx -y firebase-tools@15.37.0 deploy --only functions:dajeongrok --project dajeo
 | 최대 인스턴스 | 10/5/1 유지 |
 | 경고 | Artifact Registry 정리 정책 없음 → 컨테이너 이미지가 쌓이면 소액 월 비용. 정책 설정은 별도 승인 항목 |
 | 데이터·Rules·색인·Auth | 변경 없음 |
+
+## 7. 2차 업데이트 (2026-12-09, main `174474c` = PR #56)
+
+범위: 문의 API(PR #55)와 정리 작업 격리·문의 알림 로그(PR #56). **diaryApi·dailyCleanup만** 배포. tossAuth·Rules·Auth·비밀값은 그대로 두었다.
+
+| 순서 | 내용 | 결과 |
+|---|---|---|
+| 사전 | 운영 함수 -00003(ACTIVE), 정리 대상 0건(휴지통·문의·탈퇴·이벤트·계정), 컬렉션 그룹 문의 쿼리 FAILED_PRECONDITION(색인 없음) | 확인 |
+| 1. 색인 | Admin API `fields.patch`(`updateMask=indexConfig`)를 두 필드에만 적용. `supportTickets.expiresAt`: 기존 컬렉션 색인 3개 유지 + 컬렉션 그룹 ASC 추가. `supportTickets.message`: 색인 제외(자유 입력 본문, entries.body와 같은 방식) | 21:51 UTC 요청 → 4개 READY. 문의 정리 쿼리 정상(0건). `drafts.expiresAt` TTL ACTIVE 유지 |
+| 2. 배포 | `firebase deploy --only functions:dajeongrok:diaryApi,functions:dajeongrok:dailyCleanup --project dajeongrok-a5f49`, main 174474c 깨끗한 작업 트리에서 실행 | diaryApi `diaryapi-00004-vok`, dailyCleanup `dailycleanup-00004-haz`, tossAuth `tossauth-00003-yek` 그대로 |
+| 3. 설정 | 서비스 계정 `dajeongrok-functions`, 최대 인스턴스 10/5/1, ALLOWED_ORIGINS 정식·QR 두 개, tossAuth 비밀값 3개, 스케줄 `30 4 * * *` Asia/Seoul ENABLED | 변경 없음 |
+| 4. 스모크 | CORS 사전 요청: 정식·QR Origin 204, 외부 Origin 403. 인증 없는 `GET/POST /support`·`/account`·`/archive/search` 401 | PASS |
+| 5. 정리 실행 | 스케줄 작업을 1회 수동 실행(정리 대상 0건 확인 후) | HTTP 200, `{"trash":0,…,"support":0,"failed":[]}` |
+
+롤백
+- 코드: Cloud Run 트래픽을 `diaryapi-00003-gif`·`dailycleanup-00003-tad`로 되돌리거나, main `3e2aaa0`에서 같은 명령으로 다시 배포한다. 되돌리면 `/support`는 404가 된다(앱의 문의 화면만 실패, 일기 기능 영향 없음).
+- 색인: `supportTickets.expiresAt`을 컬렉션 색인 3개로, `message`를 ASC/DESC/CONTAINS로 `fields.patch`한다. 데이터 변경은 없다.
+
+남은 확인: 실제 토스 로그인 상태에서의 문의 접수·조회·타 계정 차단은 실기기 테스트 번들로만 확인할 수 있다(NOT_RUN).
