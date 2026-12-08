@@ -1,4 +1,4 @@
-import type { AccountEpochs, ArchiveSearchPage, ArchiveSearchRequest, DraftSyncGateway, EntryIndex, EntryRecord, NoticeState, ReflectionRecord, TrashedEntry, UserPreferences, WithdrawReason } from './access/contract.ts';
+import type { AccountEpochs, ArchiveSearchPage, ArchiveSearchRequest, DraftSyncGateway, EntryIndex, EntryRecord, NoticeState, ReflectionRecord, SupportInput, SupportTicket, TrashedEntry, UserPreferences, WithdrawReason } from './access/contract.ts';
 import type { FirestoreDiaryRepository } from './access/firestoreRepository.ts';
 import type { MonthId } from './types.ts';
 
@@ -35,6 +35,9 @@ export type DiaryBackend = {
   entryTotal: number;
   /** The privacy notice to confirm before saving. */
   readonly notice: NoticeState;
+  /** Server-backed user questions and future artwork proposals, not a public message board. */
+  submitSupport?: (input: SupportInput) => Promise<{ id: string; duplicate: boolean; serverNow: number }>;
+  listSupport?: () => Promise<SupportTicket[]>;
   confirmNotice: () => Promise<void>;
   /** Diaries dated from..to, inclusive. */
   /** withCounts: false when the reflection counts are already known (the whole index was read). */
