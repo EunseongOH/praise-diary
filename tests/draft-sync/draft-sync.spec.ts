@@ -12,7 +12,8 @@ const API = 'http://127.0.0.1:4180', HOUR = 3_600_000;
 /** notice: the privacy notice version the server asks for. Set before the server starts (see PRIV tests). */
 /** busy: how many saves to answer with 429, the way the server's request limit does (RATE-01 tests the limit itself). */
 /** slowSearch: the next archive search is answered this much later (an old answer arriving after a newer one). */
-const server = { offset: 0, notice: null as string | null, busy: 0, slowSearch: 0 };
+/** slowAccount / failAccount: the account check at start is answered later / fails this many times (ENTRY tests). */
+const server = { offset: 0, notice: null as string | null, busy: 0, slowSearch: 0, slowAccount: 0, failAccount: 0 };
 const log: Array<{ call: string; draftId: string; body: string; status: number }> = [];
 let listener: http.Server;
 let running = 0;
@@ -31,6 +32,15 @@ test.beforeAll(async () => {
       const wait = server.slowSearch;
       server.slowSearch = 0;
       await new Promise(resolve => setTimeout(resolve, wait));
+    }
+    if (request.method === 'GET' && request.url === '/account' && server.slowAccount) {
+      await new Promise(resolve => setTimeout(resolve, server.slowAccount));
+    }
+    if (request.method === 'GET' && request.url === '/account' && server.failAccount > 0) {
+      server.failAccount--;
+      response.writeHead(503, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': 'http://127.0.0.1:4177' });
+      response.end(JSON.stringify({ error: 'unavailable' }));
+      return;
     }
     const sent = body.length ? JSON.parse(body.toString()) as { draftId?: string; body?: string } : {};
     const result: Response = server.busy > 0 && request.method === 'POST' && request.url === '/entries/commit' && server.busy--
@@ -61,6 +71,8 @@ test.beforeEach(async () => {
   server.notice = null;
   server.busy = 0;
   server.slowSearch = 0;
+  server.slowAccount = 0;
+  server.failAccount = 0;
   log.length = 0;
 });
 test.afterEach(async () => {
@@ -1541,4 +1553,178 @@ test('FETCH-11: a slow read says it is loading, a failed one offers to try again
   await phone.unroute('http://127.0.0.1:8080/**');
   await phone.getByRole('button', { name: '다시 불러오기' }).click();
   await expect(phone.getByText('12월의 가상 칭찬')).toBeVisible({ timeout: 30_000 });
+});
+
+/* ENTRY: the whole way in, on the real app and the real sign-in path (emulators). 2026-12-08 phone report: the private
+ * real-server bundle showed "기록을 불러오고 있어요." on a dark screen BEFORE the brand splash, because the splash lived inside
+ * the app, which only started after sign-in and the first reads. Every frame is recorded from the first one. */
+type Step = { at: number; state: string };
+async function openRecorded(browser: Browser, user: string, time: string, { motion = false, timezoneId }: { motion?: boolean; timezoneId?: string } = {}) {
+  const context = await browser.newContext({ reducedMotion: motion ? 'no-preference' : 'reduce', ...(timezoneId ? { timezoneId } : {}) });
+  contexts.push(context);
+  const page = await context.newPage();
+  server.offset = Date.parse(time) - Date.now(); // the app's dates come from the server's clock
+  await page.addInitScript(() => {
+    const steps: Array<{ at: number; state: string }> = [];
+    (window as unknown as { __entrySteps: typeof steps }).__entrySteps = steps;
+    const visible = (e: Element | null) => Boolean(e && (e as HTMLElement).getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+    const read = () => {
+      const boot = document.getElementById('boot-splash');
+      const entry = document.querySelector('.entry-experience');
+      if (boot) return visible(boot.querySelector('.boot-splash__status')) ? 'brand+loading' : 'brand';
+      if (entry) return `entry:${entry.getAttribute('data-entry-scenario')}:${entry.getAttribute('data-entry-phase')}`;
+      if (document.querySelector('[role=alert]')?.textContent?.includes('연결하지 못했어요')) return 'error';
+      if ([...document.querySelectorAll('[role=status]')].some(e => e.textContent?.includes('기록을 불러오고 있어요') && visible(e))) return 'loading';
+      if (document.querySelector('.bottom-navigation')) return 'home';
+      return 'blank';
+    };
+    const sample = () => {
+      const state = read();
+      if (steps.at(-1)?.state !== state) steps.push({ at: Math.round(performance.now()), state });
+      requestAnimationFrame(sample);
+    };
+    // The script runs after parsing, before any frame of the app; the brand screen is already in the document.
+    document.addEventListener('DOMContentLoaded', sample, { once: true });
+  });
+  await page.goto(`/?emulatorUser=${user}`);
+  return page;
+}
+const steps = (page: Page) => page.evaluate(() => (window as unknown as { __entrySteps: Step[] }).__entrySteps);
+const states = async (page: Page) => [...new Set((await steps(page)).map(s => s.state))];
+const entryDialog = (page: Page) => page.getByRole('dialog', { name: '다정록 첫 만남' });
+const seenKeys = async (user: string) => (await collection('artworkSeen', user).get()).docs.map(d => d.id).sort();
+const seen = (user: string, keys: string[]) => Promise.all(keys.map(key => collection('artworkSeen', user).doc(key.replace('/', '__'))
+  .set({ ownerId: user, artworkKey: key, seenAt: '2026-12-05T03:00:00.000Z' })));
+const shots = 'docs/qa/entry-2026-12-08';
+
+test('ENTRY-01 (P0): a new account sees the brand first, then the service introduction with the December artwork, then home', async ({ browser }) => {
+  server.slowAccount = 6_000; // a slow Toss sign-in / account check
+  const page = await openRecorded(browser, 'N1', '2026-12-10T12:00:00+09:00', { motion: true });
+  await expect(page.locator('#boot-splash')).toBeVisible();
+  await page.screenshot({ path: `${shots}/01-first-paint-brand.png` });
+  await expect(page.locator('#boot-splash .boot-splash__status')).toBeVisible({ timeout: 5_000 }); // still loading: said under the brand
+  await page.screenshot({ path: `${shots}/02-slow-sign-in-brand-loading.png` });
+  await expect(entryDialog(page)).toHaveAttribute('data-entry-scenario', 'first', { timeout: 30_000 });
+  await expect(entryDialog(page).getByText('매달 하나의 작품이 돼요.')).toBeVisible({ timeout: 5_000 });
+  await page.screenshot({ path: `${shots}/03-first-intro.png` });
+  await expect(entryDialog(page).getByRole('heading', { name: '12월의 눈꽃' })).toBeVisible({ timeout: 6_000 });
+  await expect(entryDialog(page)).toHaveAttribute('data-entry-phase', 'hold', { timeout: 6_000 });
+  await page.screenshot({ path: `${shots}/04-first-december-artwork.png` });
+  await expect(entryDialog(page)).toHaveCount(0, { timeout: 8_000 });
+  await expect(page.getByText('오늘의 작은 칭찬부터 시작해요.')).toBeVisible();
+  await expect(page.getByRole('button', { name: '첫 칭찬 남기기' })).toBeVisible(); // the first-visit name of the write button
+  await page.screenshot({ path: `${shots}/05-first-home.png` });
+
+  const list = await states(page);
+  console.log('ENTRY-01 frames:', JSON.stringify(await steps(page)));
+  // The brand is the first frame. Nothing else comes before the app's own splash: no loading screen, no blank screen.
+  expect(list[0]).toBe('brand');
+  // The splash's own brand step may last no frame at all: the brand was already shown for longer than it.
+  expect(list.filter(x => x !== 'entry:first:brand')).toEqual(['brand', 'brand+loading', 'entry:first:intro', 'entry:first:reveal',
+    'entry:first:gather', 'entry:first:hold', 'entry:first:fade', 'home']);
+  // The brand was already on screen for the whole sign-in: the splash does not start its time again.
+  const s = await steps(page), mounted = s.find(x => x.state.startsWith('entry:'))!.at, intro = s.find(x => x.state === 'entry:first:intro')!.at;
+  expect(intro - mounted).toBeLessThan(400);
+  expect(await seenKeys('N1')).toEqual(['2026-12__entry-intro', '2026-12__first-visit']);
+
+  // The first-write path is the ordinary writer.
+  await page.getByRole('button', { name: '첫 칭찬 남기기' }).click();
+  await expect(page.getByRole('textbox', { name: '나에게 남길 칭찬' })).toBeVisible();
+});
+
+test('ENTRY-02: the next start in the same month is brand then home, never the introduction again (also with many diaries and after the app returns from the background)', async ({ browser }) => {
+  await joined('2026-12-02T03:00:00.000Z');
+  await seen('A', ['2026-12/first-visit', '2026-12/home-hint', '2026-12/entry-intro']);
+  for (let i = 1; i <= 30; i++) await seed(`many${i}`, `2026-12-${String(Math.min(i, 9)).padStart(2, '0')}`, `가상 칭찬 ${i}`);
+  const page = await openRecorded(browser, 'A', '2026-12-10T12:00:00+09:00', { motion: true });
+  await expect(page.locator('.bottom-navigation')).toBeVisible({ timeout: 30_000 });
+  await expect(entryDialog(page)).toHaveCount(0);
+  const list = await states(page);
+  console.log('ENTRY-02 frames:', JSON.stringify(await steps(page)));
+  expect(list[0]).toBe('brand');
+  expect(list.filter(x => x !== 'brand' && x !== 'brand+loading')).toEqual(['entry:return:brand', 'home']);
+  // No added wait: the short brand ends 0.8 s after the brand FIRST appeared, or at once if sign-in took longer.
+  const s = await steps(page), brandAt = s[0]!.at, mounted = s.find(x => x.state.startsWith('entry:'))!.at, home = s.find(x => x.state === 'home')!.at;
+  expect(home - mounted).toBeLessThanOrEqual(Math.max(0, 800 - (mounted - brandAt)) + 300);
+  expect(await page.getByText('매달 하나의 작품이 돼요.').count()).toBe(0);
+
+  // Back from the background: nothing starts again.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.waitForTimeout(1_000);
+  await expect(entryDialog(page)).toHaveCount(0);
+  await expect(page.locator('#boot-splash')).toHaveCount(0);
+  // A restart (the app closed and opened again) is the same as the first check above.
+  await page.reload();
+  await expect(page.locator('.bottom-navigation')).toBeVisible({ timeout: 30_000 });
+  expect((await states(page)).filter(x => x.startsWith('entry:'))).toEqual(['entry:return:brand']);
+});
+
+test('ENTRY-03: a December member\'s first January start is not the service introduction again; January has no finished artwork, so it is not presented as one and stays due', async ({ browser }) => {
+  await joined('2026-12-05T03:00:00.000Z');
+  await seen('A', ['2026-12/first-visit', '2026-12/home-hint', '2026-12/entry-intro']);
+  await seed('dec1', '2026-12-20', '12월에 남긴 가상 칭찬');
+  const page = await openRecorded(browser, 'A', '2027-01-02T12:00:00+09:00');
+  await expect(entryDialog(page)).toHaveAttribute('data-entry-scenario', 'new-month', { timeout: 30_000 });
+  await expect(entryDialog(page)).toHaveAttribute('data-artwork-supported', 'false');
+  await page.screenshot({ path: `${shots}/06-january-new-month.png` });
+  await expect(entryDialog(page).getByText('이번 달의 작품')).toHaveCount(0);
+  await expect(entryDialog(page).getByText('매달 하나의 작품이 돼요.')).toHaveCount(0);
+  await entryDialog(page).getByRole('button', { name: '홈으로' }).click();
+  await expect(page.locator('.bottom-navigation')).toBeVisible();
+  expect(await seenKeys('A')).toEqual(['2026-12__entry-intro', '2026-12__first-visit', '2026-12__home-hint']);
+  expect((await entries()).map(e => [e.id, e.body])).toEqual([['dec1', '12월에 남긴 가상 칭찬']]);
+  expect((await states(page))[0]).toBe('brand');
+});
+
+test("ENTRY-04: the month to introduce follows the app's own day (00:00, or 03:00 if chosen), in Korean time on any device clock", async ({ browser }) => {
+  await joined('2026-12-05T03:00:00.000Z');
+  await seen('A', ['2026-12/first-visit', '2026-12/home-hint', '2026-12/entry-intro']);
+  const boundary = (hour: number) => collection('preferences').doc('current')
+    .set({ ownerId: 'A', boundaryHour: hour, reducedMotion: false, rediscoverUnlockedAt: null, postGoalCopyCounter: 0, revision: 1 });
+  const scenarioAt = async (time: string) => {
+    const page = await openRecorded(browser, 'A', time, { timezoneId: 'America/Los_Angeles' });
+    await expect(entryDialog(page)).toBeVisible({ timeout: 30_000 });
+    return entryDialog(page).getAttribute('data-entry-scenario');
+  };
+  // The day changes at 03:00: 1 January 02:00 is still 31 December, so December is still the month on screen.
+  await boundary(3);
+  expect(await scenarioAt('2027-01-01T02:00:00+09:00')).toMatch(/^(empty-)?return$/);
+  expect(await scenarioAt('2027-01-01T03:30:00+09:00')).toBe('new-month');
+  // The day changes at 00:00: January from 00:00.
+  await boundary(0);
+  expect(await scenarioAt('2026-12-31T23:50:00+09:00')).toMatch(/^(empty-)?return$/);
+  expect(await scenarioAt('2027-01-01T00:10:00+09:00')).toBe('new-month');
+  // January has no finished artwork: it is never marked as introduced, the service introduction never comes back.
+  expect(await seenKeys('A')).toEqual(['2026-12__entry-intro', '2026-12__first-visit', '2026-12__home-hint']);
+});
+
+test('ENTRY-05: when the account check fails, the brand gives way to an error with retry, never to an empty home; nothing is marked seen', async ({ browser }) => {
+  server.failAccount = 1;
+  const page = await openRecorded(browser, 'N2', '2026-12-10T12:00:00+09:00');
+  await expect(page.getByText('연결하지 못했어요.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#boot-splash')).toHaveCount(0);
+  await page.screenshot({ path: `${shots}/07-account-check-failed.png` });
+  expect(await states(page)).toEqual(['brand', 'error']);
+  expect(await seenKeys('N2')).toEqual([]);
+  await page.getByRole('button', { name: '다시 시도' }).click();
+  await expect(entryDialog(page)).toHaveAttribute('data-entry-scenario', 'first', { timeout: 30_000 });
+  expect((await states(page)).slice(0, 2)).toEqual(['brand', 'error']);
+});
+
+test('ENTRY-06: a broken graphics worker does not hold the introduction: it still ends on home by itself', async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: 'no-preference' });
+  contexts.push(context);
+  await context.route(/snapshotWorker.*\.js/, route => route.abort());
+  const page = await context.newPage();
+  server.offset = Date.parse('2026-12-10T12:00:00+09:00') - Date.now();
+  await page.goto('/?emulatorUser=N3');
+  await expect(entryDialog(page)).toHaveAttribute('data-entry-scenario', 'first', { timeout: 30_000 });
+  await expect(entryDialog(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('.bottom-navigation')).toBeVisible();
 });

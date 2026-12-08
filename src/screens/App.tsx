@@ -17,6 +17,7 @@ import { clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode, type HomeSaveFeedback } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
+import { dropBootSplash } from '../lib/bootSplash';
 import { accountVisitScenario, hasSeenHomeHint, markDeviceEntrySeen, markHomeHintSeen, readDeviceVisitScenario } from '../data/entryVisit';
 import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot } from './ArchiveScreen';
 import { searchEntries } from '../data/archive.mjs';
@@ -204,6 +205,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       ?? (backend ? accountVisitScenario(backend.visit, hasEntries)
         : sandboxEntryEnabled ? readDeviceVisitScenario(visitStore, month, hasEntries) : null);
   });
+  // This first commit already holds the app's own splash (or home): the static brand screen can go without a gap.
+  useLayoutEffect(dropBootSplash, []);
   const [homeHintVisible, setHomeHintVisible] = useState(() => entryEnabled && total === 0
     && !(backend ? backend.visit.homeHint : hasSeenHomeHint(visitStore)));
   const dismissHomeHint = () => {

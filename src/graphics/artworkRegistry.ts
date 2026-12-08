@@ -47,6 +47,7 @@ async function prefetchSnowflakePreview(reducedMotion: boolean): Promise<void> {
   const [{ requestState }, { toEngine }] = await Promise.all([
     import('./snowflake/snapshots'),
     import('./snowflake/sourceAdapter'),
+    import('./snowflake/SnowflakeArtwork'), // the renderer the preview mounts, so its reveal does not wait for it
   ]);
   await requestState(toEngine(DECEMBER_PREVIEW_ENTRIES), reducedMotion);
 }
