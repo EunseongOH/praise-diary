@@ -13,6 +13,8 @@ type Props = {
 /** User-facing inquiry inbox. All reads and writes use the signed-in person's verified Firebase token. */
 export function SupportScreen({ onSend, onLoad, noticeRequired, onNotice }: Props) {
   const [message, setMessage] = useState('');
+  // Keep the request ID across a failed/ambiguous network response: retry must never create a duplicate ticket.
+  const [requestId, setRequestId] = useState(makeId);
   const [items, setItems] = useState<SupportTicket[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sending, setSending] = useState(false);
@@ -28,10 +30,11 @@ export function SupportScreen({ onSend, onLoad, noticeRequired, onNotice }: Prop
   const submit = async () => {
     if (!onSend || noticeRequired || sending || message.trim().length < 10) return;
     setSending(true); setSendError(false); setReceipt(false);
-    const input: SupportInput = { requestId: makeId(), kind: 'question', message: message.trim() };
+    const input: SupportInput = { requestId, kind: 'question', message: message.trim() };
     try {
       await onSend(input);
       setMessage('');
+      setRequestId(makeId());
       setReceipt(true);
       if (onLoad) {
         const result = await onLoad();
@@ -47,7 +50,7 @@ export function SupportScreen({ onSend, onLoad, noticeRequired, onNotice }: Prop
       <label className="form-label" htmlFor="support-message">문의 내용</label>
       <Textarea id="support-message" variant="outline" aria-label="문의 내용"
         placeholder="어떤 점이 궁금한가요? (10~2,000자)"
-        value={message} onChange={e => { setMessage(e.target.value.slice(0, 2000)); setReceipt(false); setSendError(false); }}/>
+        value={message} onChange={e => { setMessage(e.target.value.slice(0, 2000)); setRequestId(makeId()); setReceipt(false); setSendError(false); }}/>
       <p className="small-caption">비밀번호·주민등록번호 등 민감한 정보는 적지 마세요. 접수된 문의는 답변을 위해 최대 90일 동안 보관돼요.</p>
       {noticeRequired && onSend && <Button variant="secondary" onClick={onNotice}>개인정보 안내 확인하기</Button>}
       <Button className="ui-button--full" disabled={!onSend || noticeRequired || sending || message.trim().length < 10}
@@ -61,7 +64,7 @@ export function SupportScreen({ onSend, onLoad, noticeRequired, onNotice }: Prop
       {status === 'loading' && <p className="description" role="status">문의 내역을 불러오고 있어요.</p>}
       {status === 'error' && <div><p className="description" role="alert">문의 내역을 불러오지 못했어요.</p>
         <Button variant="secondary" onClick={() => { if (!onLoad) return; setStatus('loading'); void onLoad().then(rows => { setItems(rows); setStatus('ready'); }, () => setStatus('error')); }}>다시 시도</Button></div>}
-      {status === 'ready' && items.length === 0 && <p className="description">아직 남긴 문의가 없어요.</p>}
+      {status === 'ready' && !items.some(item => item.kind === 'question') && <p className="description">아직 남긴 문의가 없어요.</p>}
       {status === 'ready' && items.filter(item => item.kind === 'question').map(item => <article className="support-ticket" key={item.id}>
         <div className="support-ticket__heading"><time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleDateString('ko-KR')}</time>
           <span>{item.status === 'answered' ? '답변 완료' : '접수됨'}</span></div>
