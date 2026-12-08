@@ -37,7 +37,7 @@ test('SUP-02: future-month artwork proposals work for real users, and the reques
   const changed = await gateway.submitSupport({ ...proposal, message: '다른 제안도 들어보세요' }).then(() => 'ok', e => e.code);
   expect(changed).toBe('unavailable'); // request_changed is deliberately not exposed as a detailed client reason.
   const invalid = await gateway.submitSupport({ ...proposal, requestId: 'past', month: '2026-11' }).then(() => 'ok', e => e.code);
-  expect(invalid).toBe('unavailable'); // untrusted month rejected server-side.
+  expect(invalid).toBe('invalid'); // untrusted month rejected server-side.
 });
 
 test('SUP-03: no more than five submissions per account per day', async () => {
