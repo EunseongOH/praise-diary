@@ -626,3 +626,24 @@
 .journey-review-badge{position:fixed;z-index:60;left:50%;top:env(safe-area-inset-top);transform:translateX(-50%);
   padding:2px var(--space-2);border-radius:var(--radius-sm);background:color-mix(in srgb,var(--surface) 82%,transparent);
   margin:0;color:var(--quiet);font:400 11px/1.5 var(--font-body);white-space:nowrap;opacity:.82;pointer-events:none}
+
+
+/* Native-feeling in-app support. All free text wraps, no exposed user identifier. */
+.support-screen{gap:var(--gap-section)}
+.support-screen .ui-field{min-height:144px}
+.support-history{display:grid;gap:var(--gap-component)}
+.support-ticket{display:grid;gap:var(--gap-controls);padding:var(--space-4) 0;border-bottom:1px solid var(--divider);overflow-wrap:anywhere}
+.support-ticket>p,.support-ticket__reply p{margin:0;white-space:pre-wrap;word-break:break-word}
+.support-ticket__heading{display:flex;justify-content:space-between;gap:var(--gap-controls);color:var(--muted);font:400 var(--type-meta)/1.5 var(--font-body)}
+.support-ticket__reply{display:grid;gap:var(--gap-text);padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm)}
+.support-ticket__reply strong{font-weight:600}
+.legal-review{display:grid;gap:var(--gap-component)}
+.legal-document{display:grid;gap:var(--gap-component);line-height:1.75;word-break:keep-all;overflow-wrap:anywhere;min-width:0}
+.legal-document h1{font:600 var(--type-page)/1.4 var(--font-body);margin:0}
+.legal-document h2{font:600 var(--type-section)/1.5 var(--font-body);margin:var(--space-3) 0 0}
+.legal-document p{margin:0;white-space:pre-line}
+.legal-document ol,.legal-document ul{margin:0;padding-inline-start:var(--space-6);display:grid;gap:var(--gap-text)}
+.legal-document__table{overflow-x:auto}
+.legal-document table{border-collapse:collapse;width:100%;font-size:var(--type-supporting)}
+.legal-document th,.legal-document td{border-bottom:1px solid var(--divider);padding:var(--space-2);text-align:start;vertical-align:top;word-break:break-word}
+.legal-document th{font-weight:600}
