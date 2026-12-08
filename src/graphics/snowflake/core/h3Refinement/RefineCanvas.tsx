@@ -102,7 +102,9 @@ export function RefineCanvas({ is, clock, zoom, fx, fy, debug, label, render = '
     const bitmap = (glyph: string, key: number) => {
       let b = cache.get(glyph);
       const size = Math.ceil(FONT * 2 * scale);
-      const canvasOf = () => { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d')!; g.font = `480 ${FONT * scale}px ${family}`; g.textAlign = 'center'; g.textBaseline = 'middle'; return { c, g }; };
+      // willReadFrequently: CPU-backed, so trimOf reads each bitmap without a GPU sync (with ~1200 bitmaps those syncs
+      // blocked the page ~2.4 s when the snowflake first mounts, measured in the first-visit preview)
+      const canvasOf = () => { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d', { willReadFrequently: true })!; g.font = `480 ${FONT * scale}px ${family}`; g.textAlign = 'center'; g.textBaseline = 'middle'; return { c, g }; };
       if (!b) {
         let halo: HTMLCanvasElement | null = null;
         if (hasHalo) { const { c, g } = canvasOf(); g.fillStyle = '#000'; if (haloR > 0) { g.lineWidth = haloR * 2 * scale; g.lineJoin = 'round'; g.strokeStyle = '#000'; g.strokeText(glyph, size / 2, size / 2); } g.fillText(glyph, size / 2, size / 2); halo = c; stats.bitmapBuilds++; }

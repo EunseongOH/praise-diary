@@ -159,7 +159,7 @@ test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈
   await shot(page, '16-support');
   await page.getByRole('button', { name: '뒤로가기' }).first().click();
   await footer.getByRole('button', { name: '개인정보 처리방침' }).click();
-  await expect(page.getByRole('heading', { name: '개인정보 처리방침' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '개인정보 처리방침', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '뒤로가기' }).first().click();
   await page.getByRole('button', { name: '기록 관리' }).click();
   await expect(page.getByText('3개')).toBeVisible();

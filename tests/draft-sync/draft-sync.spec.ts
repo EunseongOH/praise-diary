@@ -1743,6 +1743,25 @@ test('ENTRY-05: when the account check fails, the brand gives way to an error wi
   expect((await states(page)).slice(0, 2)).toEqual(['brand', 'error']);
 });
 
+test('ENTRY-05b: at no DOM change between the brand and the error screen is the page empty (not only at sampled frames)', async ({ browser }) => {
+  server.failAccount = 1;
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    (window as unknown as { __emptyMoments: number }).__emptyMoments = 0;
+    new MutationObserver(() => {
+      if (document.readyState === 'loading') return; // the brand screen is parsed after #root
+      if (!document.getElementById('boot-splash') && !document.querySelector('#root .app-shell, #root .entry-experience')) {
+        (window as unknown as { __emptyMoments: number }).__emptyMoments++;
+      }
+    }).observe(document, { subtree: true, childList: true });
+  });
+  await page.goto('/?emulatorUser=E5B');
+  await expect(page.getByText('연결하지 못했어요.')).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => (window as unknown as { __emptyMoments: number }).__emptyMoments)).toBe(0);
+});
+
 test('ENTRY-06: a broken graphics worker does not hold the introduction: it still ends on home by itself', async ({ browser }) => {
   const context = await browser.newContext({ reducedMotion: 'no-preference' });
   contexts.push(context);

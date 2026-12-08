@@ -816,7 +816,7 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       ? (!input.month || input.month <= today.slice(0, 7))
       : input.month !== undefined) throw invalid();
     const ticket = ref.support(input.requestId);
-    return db.runTransaction(async tx => {
+    const result = await db.runTransaction(async tx => {
       const [accountDoc, existing] = await tx.getAll(ref.account, ticket);
       const account = readAccount(accountDoc.data());
       if (existing.exists) {
@@ -837,6 +837,9 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       tx.update(ref.account, { supportDay: today, supportCount: used + 1 });
       return { id: input.requestId, duplicate: false, serverNow: at };
     });
+    // The operator's new-inquiry alert is a log-based metric on this line: the kind only, never the user or the message.
+    if (!result.duplicate) console.log('support_received', input.kind);
+    return result;
   }
   async function listSupport(ref) {
     const account = await ref.account.get();
@@ -944,27 +947,35 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
  * each kind per run; the rest waits for the next day. */
 export async function sweepExpired({ db, deleteAuthUser, now = Date.now, pageSize = 200, maxPages = 25 }) {
   const at = new Date(now()), removed = { trash: 0, reflections: 0, withdrawals: 0, events: 0, accounts: 0, support: 0 };
-  const each = async (query, step) => {
-    for (let page = 0; page < maxPages; page++) {
-      const found = await query.limit(pageSize).get();
-      let done = 0;
-      for (const doc of found.docs) if (await step(doc)) done++;
-      if (found.size < pageSize || !done) return;
+  const failed = [];
+  // Each kind on its own: one failing query (a missing index, say) must not stop finishing withdrawals. The run still
+  // reports it (`failed`, error code only: no paths or user IDs), so the scheduler marks the day as failed.
+  const each = async (kind, query, step) => {
+    try {
+      for (let page = 0; page < maxPages; page++) {
+        const found = await query.limit(pageSize).get();
+        let done = 0;
+        for (const doc of found.docs) if (await step(doc)) done++;
+        if (found.size < pageSize || !done) return;
+      }
+    } catch (error) {
+      failed.push(kind);
+      console.error('cleanup step failed', kind, error?.code ?? 'unknown');
     }
   };
-  await each(db.collectionGroup('trash').where('purgeAt', '<=', at), async doc => {
+  await each('trash', db.collectionGroup('trash').where('purgeAt', '<=', at), async doc => {
     removed.reflections += await removeTrashed(db, doc.ref);
     return ++removed.trash;
   });
-  await each(db.collectionGroup('supportTickets').where('expiresAt', '<=', at), async doc => {
+  await each('support', db.collectionGroup('supportTickets').where('expiresAt', '<=', at), async doc => {
     await doc.ref.delete(); return ++removed.support;
   });
-  await each(db.collection('userLifecycle').where('dataDeleted', '==', false), async doc => {
+  await each('withdrawals', db.collection('userLifecycle').where('dataDeleted', '==', false), async doc => {
     await finishWithdrawal(db, deleteAuthUser, doc.id);
     return ++removed.withdrawals;
   });
-  await each(db.collection('withdrawalEvents').where('retentionUntil', '<=', at), async doc => { await doc.ref.delete(); return ++removed.events; });
-  await each(db.collection('userLifecycle').where('retentionUntil', '<=', at), async doc => {
+  await each('events', db.collection('withdrawalEvents').where('retentionUntil', '<=', at), async doc => { await doc.ref.delete(); return ++removed.events; });
+  await each('accounts', db.collection('userLifecycle').where('retentionUntil', '<=', at), async doc => {
     // Only once the data is gone: without this record, leftover data would block joining instead of being deleted.
     if (doc.data().dataDeleted !== true) return false;
     // A token of the closed account can still write a setting in its last hour, or a late sign-in recreate its Firebase
@@ -979,5 +990,5 @@ export async function sweepExpired({ db, deleteAuthUser, now = Date.now, pageSiz
     });
     return ++removed.accounts;
   });
-  return removed;
+  return { ...removed, failed };
 }
