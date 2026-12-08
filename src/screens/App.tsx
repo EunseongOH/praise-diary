@@ -239,6 +239,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [drawnId, setDrawnId] = useState<string | null>(null);
   const [pendingDraw, setPendingDraw] = useState<{id:string;pick:number}|null>(null);
   const [monthIdea, setMonthIdea] = useState('');
+  const [ideaRequestId, setIdeaRequestId] = useState(makeId);
   const [ideaSaving, setIdeaSaving] = useState(false);
   const [ideaError, setIdeaError] = useState(false);
   const [writerDate, setWriterDate] = useState('');
@@ -800,8 +801,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       if (!backend.submitSupport) { setIdeaError(true); return; }
       setIdeaSaving(true); setIdeaError(false);
       try {
-        await backend.submitSupport({ requestId: makeId(), kind: 'artwork', month: page.month, message: monthIdea.trim() });
-        setMonthIdea(''); setToast('그래픽 의견을 남겼어요.'); back();
+        await backend.submitSupport({ requestId: ideaRequestId, kind: 'artwork', month: page.month, message: monthIdea.trim() });
+        setMonthIdea(''); setIdeaRequestId(makeId()); setToast('그래픽 의견을 남겼어요.'); back();
       } catch { setIdeaError(true); }
       finally { setIdeaSaving(false); }
       return;
@@ -1015,7 +1016,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
       {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
       {page.screen === 'locked-month' && <LockedMonthDetail onIdea={()=>{setMonthIdea('');setIdeaError(false);navigate({screen:'idea',month:currentMonth})}}/>}
-      {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={value=>{setIdeaError(false);setMonthIdea(value);}}
+      {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={value=>{setIdeaError(false);setIdeaRequestId(makeId());setMonthIdea(value);}}
         onSave={()=>void saveIdeas()} saving={ideaSaving} error={ideaError} live={Boolean(backend)}/>}
 
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
