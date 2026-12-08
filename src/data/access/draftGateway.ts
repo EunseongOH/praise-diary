@@ -53,6 +53,8 @@ export function createDraftGateway({ baseUrl, getIdToken, isCurrentUser, onServe
   const path = (...parts: string[]) => '/' + parts.map(encodeURIComponent).join('/');
   return {
     getAccount: () => send('GET', path('account')),
+    submitSupport: body => send('POST', path('support'), body),
+    listSupport: () => send('GET', path('support')),
     beginDraft: body => send('POST', path('draft-sessions'), body, true),
     getDraft: (slot, draftId) => send('GET', path('drafts', slot) + (draftId ? `?draftId=${encodeURIComponent(draftId)}` : '')),
     putDraft: (slot, body) => send('PUT', path('drafts', slot), body, true),

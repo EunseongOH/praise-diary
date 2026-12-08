@@ -24,7 +24,7 @@ for (const width of [320, 390, 430]) {
     await expect(page.getByRole('heading', { name: '내 기록' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '서비스' })).toBeVisible();
     await expect(page.getByText('알림 기능은 앱인토스 정책 확인')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '이용 안내', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '문의하기', exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('settings-' + width + '.png'), fullPage: true });
 
     for (const row of await page.locator('.setting-row,.setting-switch-row').all()) {
@@ -104,16 +104,14 @@ test('failed local preference saves retain original values and display persisten
   await expect(page.locator('.setting-row__value').first()).toContainText('자정');
 });
 
-test('settings information presents user-facing guidance, not release checklists', async ({ page }) => {
+test('settings inquiry replaces the usage guide and is not falsely sent in sandbox', async ({ page }) => {
   await openSettings(page);
-  await page.getByRole('button', { name: '이용 안내', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '다정록 이용 안내' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '칭찬 남기기' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '날짜와 하루가 바뀌는 시간' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '꺼내보기와 오늘의 마음' })).toBeVisible();
-  await expect(page.getByText('초안을 이어 쓸 수 있는 시간은 마지막 수정 후 12시간', { exact: false })).toBeVisible();
-  await expect(page.getByText('현재 화면에서는 삭제한 일기를 되살릴 수 없어요.', { exact: false })).toBeVisible();
-  await expect(page.getByText('운영자 문의 경로는 실제 출시 전에')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '이용 안내', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '문의하기', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '문의하기' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '문의 내용' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '문의 보내기' })).toBeDisabled();
+  await expect(page.getByText('테스트 화면에서는 문의가 실제로 접수되지 않아요.')).toBeVisible();
 });
 
 test('back without saving discards selection even after changing it twice', async ({ page }) => {
@@ -136,7 +134,7 @@ test('settings footer stays readable, links work and no placeholder is misrepres
   await expect(footer).toBeVisible();
   await expect(footer.getByText('다정록', { exact: true })).toBeVisible();
   await expect(footer.getByText('운영자 오은성')).toBeVisible();
-  await expect(footer.getByText('문의는 토스 앱의 다정록 고객센터를 이용해 주세요.')).toBeVisible();
+  await expect(footer.getByText("서비스 관련 질문은 설정의 '문의하기'에서 남길 수 있어요.")).toBeVisible();
   const terms = footer.getByRole('button', { name: '이용약관', exact: true });
   const privacy = footer.getByRole('button', { name: '개인정보 처리방침', exact: true });
   for (const link of [terms, privacy]) {
