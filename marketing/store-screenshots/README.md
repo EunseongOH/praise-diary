@@ -29,7 +29,7 @@ node marketing/store-screenshots/scripts/serve.mjs   # → http://127.0.0.1:5292
 
 | 경로 | 역할 |
 |---|---|
-| `fixtures/diaries.mjs` | 가상 일기 15일치(2026-12-01~26). 실제 사용자 기록은 쓰지 않아요. 04의 장미/겨울 대안 문장도 여기 있어요. |
+| `fixtures/diaries.mjs` | 가상 일기: 12월 15일치와 04에서 읽는 2026-05-12 장미 일기. 실제 사용자 기록은 쓰지 않아요. 눈꽃은 12월 일기로만 만들어요. |
 | `scripts/capture-app.mjs` | 실제 앱 화면 캡처. 꺼내보기 모션은 `page.clock`으로 0.9/1.5/2.0초 프레임을 정확히 고정해요. |
 | `compose/` | 1272×1048 아트보드(두 장 한 쌍). 실제 눈꽃 엔진(`buildSnap` + `RefineCanvas`)과 실제 유리병 씬(`createJarScene`)을 그대로 띄워요. |
 | `compose/concepts/*.tsx` | 시안 4종: quiet-editorial, floating-memories, from-words-to-art, screens-only(제출용 보수안) |
@@ -40,9 +40,9 @@ node marketing/store-screenshots/scripts/serve.mjs   # → http://127.0.0.1:5292
 
 | set | 내용 |
 |---|---|
-| `serif` | 기본. 카피는 Gowun Batang 700, 04는 장미 문장(fixture 원문) |
+| `serif` | 기본 세트예요. 카피는 Gowun Batang 700이에요. |
 | `sans` | 카피를 Pretendard 650으로 바꾼 대안 |
-| `serif-winter` | 04 읽기 화면의 일기를 겨울 문장으로 바꾼 대안. 12월 장미는 계절과 맞지 않아요. |
+| `serif-04b` | 시안 2에만 있는 세트예요. 04를 쪽지 없이 큰 읽기 화면으로 보여줘요. |
 | `serif-direct` | 1×로 직접 렌더한 비교본. 리샘플본이 기본이에요. |
 
 ## 01 글자 → 눈꽃의 근거
@@ -51,7 +51,7 @@ node marketing/store-screenshots/scripts/serve.mjs   # → http://127.0.0.1:5292
 
 ## 실기기 캡처로 바꾸기
 
-토스 앱 안에서 찍은 화면(상단 내비게이션 포함)을 같은 파일명으로 `shared/app/`에 넣으면(`home.png`, `writer.png`, `rediscover-draw-0900.png`, `reader-rose.png`, `reader-winter.png`, 세로 390:844 비율) `render.mjs`만 다시 돌리면 돼요. 현재 캡처는 웹 검수 빌드라 토스 컨테이너 상단 바와 상태 표시줄이 없어요.
+토스 앱 안에서 찍은 화면(상단 내비게이션 포함)을 같은 파일명으로 `shared/app/`에 넣으면(`home.png`, `writer.png`, `rediscover-draw-0900.png`, `reader.png`, 세로 390:844 비율) `render.mjs`만 다시 돌리면 돼요. 현재 캡처는 웹 검수 빌드라 토스 컨테이너 상단 바와 상태 표시줄이 없어요.
 
 ## 알려진 한계
 

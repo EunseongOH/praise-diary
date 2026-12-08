@@ -15,12 +15,12 @@ export const CONCEPTS = ['quiet-editorial', 'floating-memories', 'from-words-to-
 const want = process.argv.slice(2);
 const concepts = want.length ? CONCEPTS.filter(c => want.includes(c)) : CONCEPTS;
 
-/** Every output set of a concept: headline face × reading-diary season (+ the 1× comparison). */
+/** Every output set of a concept: headline face (+ the 1× comparison). */
 const SETS = [
-  { name: 'serif', font: 'serif', season: 'rose', dsf: 2 },
-  { name: 'sans', font: 'sans', season: 'rose', dsf: 2 },
-  { name: 'serif-winter', font: 'serif', season: 'winter', dsf: 2 },
-  { name: 'serif-direct', font: 'serif', season: 'rose', dsf: 1 },
+  { name: 'serif', font: 'serif', dsf: 2 },
+  { name: 'sans', font: 'sans', dsf: 2 },
+  { name: 'serif-direct', font: 'serif', dsf: 1 },
+  { name: 'serif-04b', font: 'serif', dsf: 2, variant: '04b', only: 'floating-memories' }, // 04 without the paper
 ];
 
 const port = 5294;
@@ -33,13 +33,14 @@ try {
   for (const concept of concepts) {
     manifest.concepts[concept] = { sets: {} };
     for (const set of SETS) {
+      if (set.only && set.only !== concept) continue;
       const dir = `${OUT}${concept}/${set.name}/`;
       mkdirSync(dir, { recursive: true });
       const files = [];
       for (const pair of ['12', '34']) {
         const page = await browser.newPage({ viewport: { width: 1272, height: 1048 }, deviceScaleFactor: set.dsf });
         page.on('pageerror', e => console.error(`  ${concept}/${set.name}/${pair}:`, e.message));
-        await page.goto(`http://127.0.0.1:${port}/compose/?concept=${concept}&pair=${pair}&font=${set.font}&season=${set.season}`);
+        await page.goto(`http://127.0.0.1:${port}/compose/?concept=${concept}&pair=${pair}&font=${set.font}&variant=${set.variant ?? ''}`);
         await page.waitForFunction(() => window.__artboardReady?.() || document.title === 'FONT ERROR', null, { timeout: 90000 });
         if (await page.title() === 'FONT ERROR') throw new Error(`${concept}/${set.name}/${pair}: web fonts did not load`);
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -69,7 +70,7 @@ try {
         files.push(`${a}.png`, `${b}.png`);
         console.log(`  ${concept}/${set.name} ${pair} ok`);
       }
-      manifest.concepts[concept].sets[set.name] = { files, font: set.font, season: set.season, dsf: set.dsf };
+      manifest.concepts[concept].sets[set.name] = { files, font: set.font, dsf: set.dsf };
     }
   }
 } finally { await browser.close(); await server.close().catch(() => {}); }

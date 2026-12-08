@@ -15,16 +15,16 @@ const CONCEPTS = {
     score: [14, 16, 12, 12, 7, 9, 3],
   },
   'floating-memories': {
-    label: '시안 2 · Floating Memories', flake: 'B · 작품 + 글자 디테일',
-    idea: '해 질 녘 방 안에 실제 오브젝트가 떠 있습니다. 눈꽃은 휴대폰보다 훨씬 크게 자라 가지의 한글이 그대로 읽히고, 유리병은 자기 화면 앞에 서고, 꺼낸 쪽지는 공중에서 펼쳐져요.',
+    label: '시안 2 · Floating Memories', flake: 'B · 작품 + 일기 전문',
+    idea: '해 질 녘 방 안에 실제 오브젝트가 떠 있어요. 이달의 눈꽃은 자기가 사는 홈 화면 옆에 있고, 한 편의 일기 글자가 그 눈꽃으로 날아가요. 유리병은 자기 화면 앞에 서고, 꺼낸 일기는 펼쳐지거나(04-A) 화면 그대로 크게 읽혀요(04-B).',
     decisions: [
-      '01: 같은 달 상태의 눈꽃을 940px로 그렸어요. 이 크기면 가지가 실제 일기 문장 조각(예: 26일 일기의 “해야할일을”)으로 읽혀요. 홈 화면은 같은 눈꽃이 앱 안에 있다는 증거예요.',
-      '02: 작성 중인 문장이 화면 밖으로 떠올라요(문장 자체는 같은 일기의 실제 본문).',
-      '03: 3D 유리병을 화면보다 크게 꺼냈어요. 휴대폰에는 같은 순간의 실제 앱 화면.',
-      '04: 쪽지를 원근감 있게 기울여 공중에 띄웠어요.',
+      '01: 눈꽃을 520px로 줄여 한 송이가 온전히 보이게 했어요. 쪽지에는 12월 26일 일기 전문이 있고, 눈꽃에 실제로 그려진 글자(“해야 할 일을”, “만큼 해낸 나를 인”)만 빠져나가요. 옆에 설명 한 줄을 뒀어요.',
+      '02: 카피를 다른 장처럼 상단에 두고 작성 화면을 가운데에 세웠어요. 떠오른 문장은 작은 보조색 한 줄로 위계를 낮췄어요.',
+      '03: 3D 유리병을 화면보다 크게 꺼냈어요. 휴대폰에는 같은 순간의 실제 앱 화면이 있어요.',
+      '04-A(serif): 시안 1의 납작한 두루마리 쪽지를 읽기 화면 위에 뒀어요. 04-B(serif-04b): 쪽지 없이 읽기 화면을 크게 정면에 세웠어요. 일기는 2026년 5월 12일 장미 일기예요.',
     ],
-    issues: ['01에서 눈꽃 위로 카피를 얹었기 때문에 상단에 어둠 그라데이션이 필요해요.', '두 장에 걸친 연결 장치는 없어요(각 장 단독 노출에 강함).', '휴대폰 프레임은 실제 기기 사진이 아닌 단순한 베젤이에요.'],
-    score: [18, 22, 13, 14, 8, 8, 3],
+    issues: ['01 설명 한 줄은 4개 메인 카피 외의 추가 문구예요.', '눈꽃이 작아져서 가지의 한글은 확대해야 읽혀요.', '휴대폰 프레임은 실제 기기 사진이 아닌 단순한 베젤이에요.'],
+    score: [18, 22, 13, 14, 8, 9, 3],
   },
   'from-words-to-art': {
     label: '시안 3 · From Words to Art', flake: 'C · 여러 날이 하나로',
@@ -46,14 +46,15 @@ const CONCEPTS = {
   },
 };
 const CRITERIA = [['첫눈에 차별화된 가치', 20], ['일기 글자 → 작품 전달', 25], ['과거 기록을 다시 읽는 정서', 15], ['브랜드 일치', 15], ['편집·공간 연출 완성도', 10], ['작은 썸네일 카피 가독성', 10], ['연결성과 개별 독립성', 5]];
-const SETS = { serif: '고운바탕 (기본)', sans: 'Pretendard 대안', 'serif-winter': '04 겨울 문장 대안', 'serif-direct': '1× 직접 렌더 (비교)' };
+const SETS = { serif: '고운바탕 (기본)', 'serif-04b': '04-B 쪽지 없이 큰 화면 (시안 2만)', sans: 'Pretendard 대안', 'serif-direct': '1× 직접 렌더 (비교)' };
+const setFor = (c, s) => s === 'serif-04b' && c !== 'floating-memories' ? 'serif' : s; // only 시안 2 has a 04-B
 const SCALES = [1, 0.5, 0.33, 0.25];
 
 const q = new URLSearchParams(location.search);
 const state = { concept: q.get('concept') ?? 'floating-memories', set: q.get('set') ?? 'serif', scale: Number(q.get('scale') ?? 0.5), gap: Number(q.get('gap') ?? 0) };
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; };
-const src = (c, s, n) => `${RENDERS}${c}/${s}/0${n}.png`;
+const src = (c, s, n) => `${RENDERS}${c}/${setFor(c, s)}/0${n}.png`;
 
 function chips(host, items, key, fmt = v => v) {
   host.replaceChildren(...items.map(([value, label]) => el('button', { className: 'chip', type: 'button', textContent: fmt(label),
