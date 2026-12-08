@@ -918,12 +918,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     action={<Button onClick={() => { try { void closeView(); } catch { /* not inside Toss */ } }}>{COPY.withdraw.close}</Button>} /></div></main>;
   return <div className="app-shell" data-drawing={isDrawing} data-native-nav={nativeNav ? 'true' : 'false'}>
     {aitReview && <div className="ait-review-disclaimer" role="status">
-      개발용 테스트 번들 · 실제 일기나 개인정보를 입력하지 마세요. 기록은 보존되지 않을 수 있어요.
+      <p>테스트용 앱 · 실제 일기나 개인정보를 입력하지 마세요.</p>
+      {page.screen === 'home' && <button type="button" className="ait-review-snowflake-trigger"
+        onClick={() => setSandboxSnowflakeOpen(true)} aria-label="테스트 도구: 12월 눈꽃 렌더링 테스트">테스트 도구</button>}
     </div>}
-    {aitReview && page.screen === 'home' && <button type="button"
-      className="ait-review-snowflake-trigger" onClick={() => setSandboxSnowflakeOpen(true)}>
-      12월 눈꽃 렌더링 테스트 <span aria-hidden="true">›</span>
-    </button>}
     {aitReview && sandboxSnowflakeOpen && <SandboxSnowflakeQA onClose={() => setSandboxSnowflakeOpen(false)} />}
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={state.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       onFinish={artworkIntroduced => {

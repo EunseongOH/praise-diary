@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CalendarGrid } from '../components/Calendar';
 import { Button, CompactSelect, IconButton, TextAction } from '../components/ui';
 import { Icon } from '../components/icons';
@@ -29,7 +30,60 @@ type HomeProps = {
   saveFeedback?: HomeSaveFeedback | null; onSavePlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void;
 };
 
+/** The artwork's box never grows past this, never shrinks below STAGE_MIN (then the page scrolls). */
+const STAGE_MIN = 160, STAGE_MAX = 450, CTA_CLEARANCE = 8;
+
+/**
+ * Sizes the artwork stage to the space really left on screen, so that on a usual phone the artwork AND the write button
+ * are visible together above the tab bar, whatever sits above them (sandbox banner, larger text, the first-visit hint).
+ * It measures rects instead of guessing heights: stage = current height + (tab bar top - gap - button bottom).
+ * Without this (no layout yet, a test DOM), CSS keeps its old clamp() height.
+ */
+function useFitStage(section: RefObject<HTMLElement | null>, active: boolean) {
+  // The artwork is mounted only once its box has its final size: the snowflake sizes its canvas to the box when it
+  // draws, so a box that changed afterwards would show a stretched picture (and a different one on each visit).
+  const [sized, setSized] = useState(false);
+  useLayoutEffect(() => {
+    const home = section.current;
+    if (!active || !home) return;
+    let frame = 0;
+    const sizedRef = { current: false };
+    const fit = () => {
+      frame = 0;
+      const stage = home.querySelector<HTMLElement>('.home-artwork-stage');
+      const cta = home.querySelector<HTMLElement>(':scope > .ui-button--full');
+      if (!stage || !cta) { setSized(true); return; }
+      const nav = document.querySelector('.bottom-navigation')?.getBoundingClientRect();
+      const limit = (nav && nav.height > 0 ? nav.top : window.innerHeight) - CTA_CLEARANCE;
+      // Page coordinates: the answer must not depend on how far the reader has scrolled.
+      const ctaBottom = cta.getBoundingClientRect().bottom + window.scrollY;
+      const current = stage.getBoundingClientRect().height;
+      const next = Math.round(Math.min(STAGE_MAX, Math.max(STAGE_MIN, current + limit - ctaBottom)));
+      if (Math.abs(next - current) >= 1) {
+        home.style.setProperty('--home-stage-size', `${next}px`);
+        // A later change (hint closed, rotation): the renderers redraw on resize, at the new size.
+        if (sizedRef.current) window.dispatchEvent(new Event('resize'));
+      }
+      sizedRef.current = true;
+      setSized(true);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(fit); };
+    fit();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(home);
+    window.addEventListener('resize', schedule);
+    window.addEventListener('orientationchange', schedule);
+    void document.fonts?.ready.then(schedule);
+    return () => {
+      cancelAnimationFrame(frame); observer.disconnect();
+      window.removeEventListener('resize', schedule); window.removeEventListener('orientationchange', schedule);
+    };
+  }, [section, active]);
+  return sized || !active;
+}
+
 export function HomeShell(p: HomeProps) {
+  const sectionRef = useRef<HTMLElement>(null);
   const current = p.month === monthOf(p.today);
   // A month opens on its first day in Korea, even if the user's diary day is still in the month before.
   const future = p.month > monthOf(p.window.latest);
@@ -41,7 +95,9 @@ export function HomeShell(p: HomeProps) {
     const next = p.months[monthIndex + delta];
     if (next) p.onMonth(next);
   };
-  return <section className="home-integrated">
+  const fits = p.mode === 'art' && !future && !p.status;
+  const stageReady = useFitStage(sectionRef, fits);
+  return <section className="home-integrated" ref={sectionRef} data-fit-stage={fits || undefined}>
     <header className="home-toolbar">
       {p.mode === 'art' ? <CompactSelect label="작품 월 선택" value={p.month} options={p.months.map(month=>({value:month,label:formatMonth(month)}))} onChange={p.onMonth}/> : <span className="home-toolbar-spacer" aria-hidden="true"/>}
       <div className="home-toolbar-actions">
@@ -71,8 +127,8 @@ export function HomeShell(p: HomeProps) {
       {p.theme && <h1 className="home-artwork-title" tabIndex={-1}>{p.theme.title}</h1>}
       <div className="home-artwork-stage">
         {p.theme ? <button className="illustration-stage__view" type="button" onClick={p.onArt} aria-label="월간 작품 보기">
-          <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}
-            variant={p.saveFeedback?.playback ? 'saved' : 'home'} playback={p.saveFeedback?.playback} onPlaybackState={p.onSavePlaybackState}/>
+          {stageReady && <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}
+            variant={p.saveFeedback?.playback ? 'saved' : 'home'} playback={p.saveFeedback?.playback} onPlaybackState={p.onSavePlaybackState}/>}
         </button> : <ArtworkSlot writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork}/>}
       </div>
       <div className="home-save-feedback" data-active={Boolean(p.saveFeedback)} data-faded={Boolean(p.saveFeedback?.faded)}>
