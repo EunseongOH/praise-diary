@@ -62,6 +62,22 @@ test('SUP-04: expiry hides and daily cleanup removes support text after 90 days'
   expect((await adminDb.collection('users').doc('A').collection('supportTickets').doc('expire1').get()).exists).toBe(false);
 });
 
+test('SUP-04b: a failing cleanup step (a missing index, say) does not stop the others, and the run reports it', async () => {
+  const past = new Date(clock.now - 1000);
+  await adminDb.collection('users').doc('B').collection('trash').doc('t1').set({ ownerId: 'B', purgeAt: past });
+  await adminDb.collection('withdrawalEvents').doc('ev1').set({ retentionUntil: past });
+  const indexMissing = () => ({ limit: () => ({ get: () => Promise.reject(Object.assign(Error('needs an index'), { code: 9 })) }) });
+  const db = new Proxy(adminDb, { get: (target, key) => {
+    if (key === 'collectionGroup') return (id: string) => id === 'supportTickets' ? { where: indexMissing } : target.collectionGroup(id);
+    const value = Reflect.get(target, key, target);
+    return typeof value === 'function' ? value.bind(target) : value;
+  } });
+  const report = await sweepExpired({ db, deleteAuthUser: (uid: string) => adminAuth.deleteUser(uid), now: () => clock.now });
+  expect(report).toMatchObject({ trash: 1, events: 1, failed: ['support'] });
+  expect((await adminDb.collection('users').doc('B').collection('trash').doc('t1').get()).exists).toBe(false);
+  expect((await adminDb.collection('withdrawalEvents').doc('ev1').get()).exists).toBe(false);
+});
+
 test('SUP-05: an account withdrawal erases its inquiries along with other private data', async () => {
   const { gateway } = await device('A');
   await gateway.submitSupport({ requestId: 'withdraw1', kind: 'question', message: '탈퇴 전에 남긴 가상 문의예요.' });
