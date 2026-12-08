@@ -142,9 +142,16 @@ test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈
 });
 
 test('재방문·기록 없는 재방문·새로운 달: 짧은 브랜드 또는 이달의 작품 소개 후 홈', async ({ page }) => {
+  // A short brand may end in the splash's first frame when the page's own brand screen was already shown long enough
+  // (no added wait), so the scenario is recorded when the splash appears instead of polled for.
+  await page.addInitScript(() => new MutationObserver(() => {
+    const s = document.querySelector('.entry-experience')?.getAttribute('data-entry-scenario');
+    if (s) sessionStorage.setItem('qa:last-entry-scenario', s);
+  }).observe(document, { subtree: true, childList: true }));
+  const shown = () => page.evaluate(() => sessionStorage.getItem('qa:last-entry-scenario'));
   for (const [journey, scenario, days] of [['return', 'return', /\d+일의 칭찬/], ['empty-return', 'empty-return', /0일의 칭찬/], ['new-month', 'new-month', /\d+일의 칭찬/]] as const) {
     await page.goto(`/?journey=${journey}&reset=1`);
-    await expect(page.locator('.entry-experience')).toHaveAttribute('data-entry-scenario', scenario);
+    await expect.poll(shown).toBe(scenario);
     if (scenario === 'new-month') {
       await expect(page.getByText('이번 달에도 다정함을 모아서')).toBeVisible({ timeout: 4000 });
       await shot(page, '20-new-month-intro');
@@ -152,8 +159,9 @@ test('재방문·기록 없는 재방문·새로운 달: 짧은 브랜드 또는
     await expect(page.locator('.entry-experience')).toBeHidden({ timeout: 12000 });
     await expect(page.locator('.home-artwork-count')).toHaveText(days);
     // Reloading the same tab is a return visit, not the scenario again.
+    await page.evaluate(() => sessionStorage.removeItem('qa:last-entry-scenario'));
     await page.reload();
-    await expect(page.locator('.entry-experience')).toHaveAttribute('data-entry-scenario', journey === 'empty-return' ? 'empty-return' : 'return');
+    await expect.poll(shown).toBe(journey === 'empty-return' ? 'empty-return' : 'return');
   }
 });
 

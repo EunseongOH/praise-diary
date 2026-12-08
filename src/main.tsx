@@ -7,11 +7,17 @@ import type { DiaryBackend } from './data/backend';
 import { WithdrawnAccount } from './data/withdrawnAccount';
 import { COPY } from './content/copy';
 import { followSafeArea } from './lib/safeArea';
+import { dropBootSplash, hasBootSplash, markBootSlow } from './lib/bootSplash';
+import { prefetchMonthlyArtwork } from './screens/MonthlyArtworkPreview';
+import { themeFor } from './data/themes';
+import { koreanClock, monthOf } from './lib/date';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/components.css';
 
 followSafeArea();
+// The splash's artwork is a fixed sample (no diary data): prepared during sign-in, so the introduction never waits for it.
+prefetchMonthlyArtwork(themeFor(monthOf(koreanClock(new Date()).date)), matchMedia('(prefers-reduced-motion: reduce)').matches);
 const root = createRoot(document.getElementById('root')!);
 const show = (backend?: DiaryBackend) => root.render(
   <React.StrictMode><App backend={backend} /></React.StrictMode>,
@@ -20,13 +26,17 @@ const show = (backend?: DiaryBackend) => root.render(
 // artwork made from diary text.
 const restart = () => { root.unmount(); window.location.reload(); };
 const closeApp = () => { try { void closeView(); } catch { /* not inside Toss */ } };
-/** Nothing private is shown before sign-in and the account check finish, and a failure never falls back to the demo. */
+/** Nothing private is shown before sign-in and the account check finish, and a failure never falls back to the demo.
+ * At launch the brand screen (index.html) stays up meanwhile; the app's splash replaces it, never a loading screen. */
 function connect(load: () => Promise<DiaryBackend>) {
-  root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title="기록을 불러오고 있어요."/></div></main>);
-  load().then(show, error => error instanceof WithdrawnAccount ? askToRejoin(error, load) : root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
+  // Only a retry after an error has no brand screen left.
+  if (!hasBootSplash()) root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title="기록을 불러오고 있어요."/></div></main>);
+  const slow = window.setTimeout(markBootSlow, 2500);
+  const settled = () => window.clearTimeout(slow);
+  load().then(backend => { settled(); show(backend); }, error => { settled(); dropBootSplash(); return error instanceof WithdrawnAccount ? askToRejoin(error, load) : root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
     <EmptyState title="연결하지 못했어요." description="토스 로그인과 인터넷 연결을 확인한 뒤 다시 시도해 주세요. 연결되기 전에는 칭찬을 저장하지 않아요."
       action={<Button onClick={() => connect(load)}>다시 시도</Button>}/>
-  </div></main>));
+  </div></main>); });
 }
 /** After a withdrawal, starting again is the user's choice, and nothing from before comes back. */
 function askToRejoin(account: WithdrawnAccount, load: () => Promise<DiaryBackend>) {

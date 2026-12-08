@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MonthTheme } from '../data/types';
 import { SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
+import { bootBrandShownMs } from '../lib/bootSplash';
 import { hasMonthlyArtworkPreview, MonthlyArtworkPreview, prefetchMonthlyArtwork } from './MonthlyArtworkPreview';
 
 export type EntryScenario = 'first' | 'return' | 'empty-return' | 'new-month';
@@ -52,6 +53,8 @@ export function EntryExperience({ scenario, reducedMotion, theme, onFinish }: {
   // 2027-01 has no live artwork yet. Do not misrepresent an unavailable preview as finished.
   const short = scenario === 'return' || scenario === 'empty-return' || !supportedArtwork;
   const [phase, setPhase] = useState<Phase>('brand');
+  // The same brand scene was already on screen while signing in (index.html): its time counts, so nothing waits longer.
+  const [brandShown] = useState(bootBrandShownMs);
   const callback = useRef(onFinish);
   callback.current = onFinish;
   const skipRef = useRef<HTMLButtonElement>(null);
@@ -75,14 +78,14 @@ export function EntryExperience({ scenario, reducedMotion, theme, onFinish }: {
   useEffect(() => {
     if (reducedMotion) return;
     if (short) {
-      const t = window.setTimeout(() => finishRef.current(), returnBrandDuration);
+      const t = window.setTimeout(() => finishRef.current(), Math.max(0, returnBrandDuration - brandShown));
       return () => window.clearTimeout(t);
     }
     const timers: number[] = [];
     let elapsed = 0;
     phases.forEach((p, index) => {
       if (index) timers.push(window.setTimeout(() => setPhase(p), elapsed));
-      elapsed += durations[index]!;
+      elapsed += index ? durations[index]! : Math.max(0, durations[0]! - brandShown);
     });
     timers.push(window.setTimeout(() => finishRef.current(), elapsed));
     return () => timers.forEach(t => window.clearTimeout(t));
