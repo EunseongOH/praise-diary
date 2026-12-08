@@ -134,7 +134,7 @@ test('settings footer stays readable, links work and no placeholder is misrepres
   await expect(footer).toBeVisible();
   await expect(footer.getByText('다정록', { exact: true })).toBeVisible();
   await expect(footer.getByText('운영자 오은성')).toBeVisible();
-  await expect(footer.getByText('서비스 관련 질문은 설정의 '문의하기'에서 남길 수 있어요.')).toBeVisible();
+  await expect(footer.getByText("서비스 관련 질문은 설정의 '문의하기'에서 남길 수 있어요.")).toBeVisible();
   const terms = footer.getByRole('button', { name: '이용약관', exact: true });
   const privacy = footer.getByRole('button', { name: '개인정보 처리방침', exact: true });
   for (const link of [terms, privacy]) {
