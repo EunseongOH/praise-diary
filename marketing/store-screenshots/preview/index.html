@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>다정록 스토어 스크린샷 검수</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="./preview.css">
+</head>
+<body>
+<header class="bar">
+  <h1>다정록 스토어 스크린샷 검수 <small>내부 디자인 검수용 · 이 페이지의 설명과 조작 UI는 PNG에 들어가지 않아요</small></h1>
+  <nav class="controls" aria-label="보기 설정">
+    <div class="group" role="group" aria-label="시안"><span>시안</span><span id="concepts"></span></div>
+    <div class="group" role="group" aria-label="세트"><span>세트</span><span id="sets"></span></div>
+    <div class="group" role="group" aria-label="크기"><span>크기</span><span id="scales"></span></div>
+    <div class="group" role="group" aria-label="간격"><span>간격</span><span id="gaps"></span></div>
+  </nav>
+</header>
+<main>
+  <section id="detail"></section>
+  <section id="flake-compare"></section>
+  <section id="compare"></section>
+  <section id="thumbs"></section>
+</main>
+<dialog id="zoom"><form method="dialog"><button aria-label="닫기">닫기</button></form><img alt=""></dialog>
+<script type="module" src="./preview.js"></script>
+</body>
+</html>
