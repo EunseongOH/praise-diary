@@ -3,6 +3,7 @@ import { ArtworkSlot } from '../graphics/ArtworkSlot';
 import { previewFor } from '../graphics/artworkRegistry';
 import { themeFor } from '../data/themes';
 import type { SnowflakePlayback } from '../graphics/snowflake/SnowflakeArtwork';
+import { sdkBottomInset } from '../lib/safeArea';
 
 type Scenario = 'idle' | 'first' | 'growth' | 'addition' | 'complete' | 'reduced';
 type PaintStatus = 'loading' | 'painted' | 'blank' | 'unavailable';
@@ -139,7 +140,35 @@ export function SandboxSnowflakeQA({ onClose }: { onClose: () => void }) {
     </p>}
     <button className="ait-snowflake-qa__replay" type="button"
       onClick={() => setReplay(value => value + 1)}>이 장면 다시 보기</button>
+    <ScreenDiagnostics/>
     <p className="ait-snowflake-qa__footer">실제 일기나 개인정보를 입력하지 마세요.
       가상 칭찬은 내 일기장에 저장되지 않아요.</p>
   </section>;
+}
+
+/** Sandbox only: the numbers behind the tab bar's position on this phone, so a screenshot settles layout questions. */
+function ScreenDiagnostics() {
+  const [rows, setRows] = useState<[string, string][]>([]);
+  useEffect(() => {
+    const read = () => {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;visibility:hidden;height:100dvh;padding-bottom:env(safe-area-inset-bottom,0px)';
+      document.body.append(probe);
+      const css = getComputedStyle(probe), dvh = probe.getBoundingClientRect().height - parseFloat(css.paddingBottom);
+      const envBottom = css.paddingBottom;
+      probe.remove();
+      const nav = document.querySelector('.bottom-navigation')?.getBoundingClientRect();
+      setRows([
+        ['WebView 높이', `${window.innerHeight}px (visualViewport ${Math.round(window.visualViewport?.height ?? 0)}px, 100dvh ${Math.round(dvh)}px)`],
+        ['하단 안전 영역', `SDK ${sdkBottomInset ?? '없음'} · CSS env ${envBottom} · 적용 ${getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim()}`],
+        ['하단 탭', nav ? `${Math.round(nav.top)}–${Math.round(nav.bottom)}px` : '없음'],
+      ]);
+    };
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  return <dl className="ait-snowflake-qa__diagnostics" aria-label="화면 진단">
+    {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+  </dl>;
 }
