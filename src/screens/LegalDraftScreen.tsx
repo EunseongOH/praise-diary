@@ -3,33 +3,33 @@ import terms from '../../docs/legal/terms-draft.md?raw';
 import privacy from '../../docs/legal/privacy-policy-draft.md?raw';
 
 function inline(text: string): ReactNode[] {
-  return text.split(/(\\*\\*[^*]+\\*\\*)/g).map((span, i) =>
+  return text.split(/(\*\*[^*]+\*\*)/g).map((span, i) =>
     span.startsWith('**') && span.endsWith('**') ? <strong key={i}>{span.slice(2, -2)}</strong> : span);
 }
 function LegalText({ content }: { content: string }) {
-  const blocks = content.split(/\\n\\s*\\n/).map(s => s.trim()).filter(Boolean);
+  const blocks = content.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
   return <article className="legal-document">
     {blocks.map((block, i) => {
       if (block.startsWith('>')) return null; // Internal review metadata is not user-facing.
       if (block.startsWith('# ')) return <h1 key={i}>{block.slice(2)}</h1>;
       if (block.startsWith('## ')) return <h2 key={i}>{block.slice(3)}</h2>;
       if (block.startsWith('|')) {
-        const rows = block.split('\\n').map(line => line.split('|').slice(1,-1).map(cell => cell.trim()))
+        const rows = block.split('\n').map(line => line.split('|').slice(1, -1).map(cell => cell.trim()))
           .filter(row => row.length && !row.every(cell => /^:?-{2,}:?$/.test(cell)));
         return <div className="legal-document__table" key={i}><table>
-          <thead><tr>{rows[0]?.map((cell,j) => <th key={j}>{inline(cell)}</th>)}</tr></thead>
-          <tbody>{rows.slice(1).map((row,j) => <tr key={j}>{row.map((cell,k) => <td key={k}>{inline(cell)}</td>)}</tr>)}</tbody>
+          <thead><tr>{rows[0]?.map((cell, j) => <th key={j}>{inline(cell)}</th>)}</tr></thead>
+          <tbody>{rows.slice(1).map((row, j) => <tr key={j}>{row.map((cell, k) => <td key={k}>{inline(cell)}</td>)}</tr>)}</tbody>
         </table></div>;
       }
-      if (/^\\d+\\. /m.test(block)) return <ol key={i}>{block.split('\\n').filter(Boolean).map((line,j) =>
-        <li key={j}>{inline(line.replace(/^\\d+\\.\\s*/, ''))}</li>)}</ol>;
-      if (block.startsWith('- ')) return <ul key={i}>{block.split('\\n').map((line,j) =>
-        <li key={j}>{inline(line.replace(/^-\\s*/, ''))}</li>)}</ul>;
-      return <p key={i}>{inline(block.replace(/  \\n/g, '\\n'))}</p>;
+      if (/^\d+\. /m.test(block)) return <ol key={i}>{block.split('\n').filter(Boolean).map((line, j) =>
+        <li key={j}>{inline(line.replace(/^\d+\.\s*/, ''))}</li>)}</ol>;
+      if (block.startsWith('- ')) return <ul key={i}>{block.split('\n').map((line, j) =>
+        <li key={j}>{inline(line.replace(/^-\s*/, ''))}</li>)}</ul>;
+      return <p key={i}>{inline(block.replace(/  \n/g, '\n'))}</p>;
     })}
   </article>;
 }
-/** Reviewable text from the actual existing legal drafts, not a publication or consent screen. */
+/** Reviewable text from the existing legal drafts, not a publication or consent screen. */
 export function LegalDraftScreen({ kind, publishedUrl }: { kind: 'terms' | 'privacy'; publishedUrl?: string }) {
   if (publishedUrl?.startsWith('https://')) return <div className="legal-document">
     <h1>{kind === 'terms' ? '이용약관' : '개인정보 처리방침'}</h1>
