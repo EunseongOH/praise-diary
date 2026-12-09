@@ -1170,7 +1170,7 @@ test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a d
   await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
   await phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
   await expect(phone.getByText('12월 가상 칭찬 0', { exact: true })).toBeVisible({ timeout: 10_000 });
-  expect(await reads() - before).toBe(42 + 1 + 1);
+  await expect.poll(async () => await reads() - before).toBe(42 + 1 + 1); // its reflections are read just after the text shows
   // FETCH-09: the next draw reuses that index: only the diary drawn and its reflections.
   const second = await reads();
   await phone.getByRole('button', { name: '닫기', exact: true }).click();
