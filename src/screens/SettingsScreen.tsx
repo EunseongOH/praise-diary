@@ -38,7 +38,7 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
     <SettingsSection title="기록과 사용 환경">
       <SettingRow title={COPY.settings.boundary} detail={formatBoundaryHour(boundaryHour)}
         description="기록하는 하루가 언제 바뀔지 정해요." onClick={onBoundary}/>
-      <Toggle label={COPY.settings.reduceMotion} description="월별 작품의 움직임만 줄여요. 유리병은 3D로 유지돼요."
+      <Toggle label={COPY.settings.reduceMotion} description="월별 작품의 움직임이 줄어들어요."
         checked={reducedMotion} disabled={motionSaving} onChange={onReducedMotion}/>
       {motionSaving && <p className="settings-feedback" role="status">변경하고 있어요.</p>}
       {motionError && <p className="settings-feedback settings-feedback--error" role="alert">
