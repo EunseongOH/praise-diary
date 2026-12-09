@@ -51,3 +51,6 @@ dist-glass-integration/
 # Whole-journey review build (npm run build:journey)
 dist-journey/
 artifacts/journey/
+
+# Generated, standalone legal Hosting files
+dist-legal/

@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+test('Legal Hosting is generated only from current checked-in policy sources', () => {
+  execFileSync(process.execPath, [path.join(root, 'scripts/build-legal-site.mjs')], { cwd: root, stdio:'pipe' });
+  for (const name of ['terms','privacy']) {
+    const html = fs.readFileSync(path.join(root, 'dist-legal', name + '.html'), 'utf8');
+    assert.match(html, /<html lang="ko">/);
+    assert.match(html, /<meta name="viewport"/);
+    assert.match(html, /설정 → 문의하기/);
+    assert.doesNotMatch(html, /검수용|미확정|\[확인 필요\]|준비 중/);
+    assert.match(html, /<h1>.*<\/h1>/);
+    assert.match(html, /<nav aria-label="법률 문서">/);
+  }
+  const privacy = fs.readFileSync(path.join(root, 'dist-legal/privacy.html'), 'utf8');
+  assert.match(privacy, /Google Cloud Korea LLC/);
+  assert.match(privacy, /Google LLC/);
+  assert.match(privacy, /90일/);
+  assert.match(privacy, /<table>/);
+  assert.match(privacy, /<a href="https:\/\/support\.google\.com\//);
+  const terms = fs.readFileSync(path.join(root, 'dist-legal/terms.html'), 'utf8');
+  assert.match(terms, /제11조/);
+  assert.doesNotMatch(terms, /정식 출시 전/);
+  const config=JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'),'utf8'));
+  assert.equal(config.hosting.public, 'dist-legal');
+  assert.equal(config.hosting.cleanUrls, true);
+  assert.equal(config.firestore.rules, 'backend/firebase/firestore.rules');
+  assert.equal(config.functions[0].source, 'backend');
+});
