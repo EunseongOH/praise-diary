@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assessLaunch} from '../scripts/audit-ait-launch.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 const result=assessLaunch();
 test('draft app info is within 20 characters with a valid immutable slug candidate',()=>{
  const m=JSON.parse(fs.readFileSync(new URL('../docs/launch/app-registration.draft.json',import.meta.url),'utf8'));
@@ -45,4 +47,31 @@ test('device verification is scoped to account A, not claimed as cross-account i
  assert.equal(m.publisher.makerDisplayName,'오은성');
  assert.equal(m.publisher.supportContactOrUrl,'다정록 앱 내 설정 → 문의하기');
  assert.equal(m.publisher.supportEmail,null);
+});
+
+
+test('notice version cannot remain draft or differ from policy effective dates', () => {
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'dajeongrok-launch-'));
+ const put=(name,body)=>{
+   const target=path.join(root,name);
+   fs.mkdirSync(path.dirname(target),{recursive:true});
+   fs.writeFileSync(target,body);
+ };
+ try {
+   put('docs/launch/app-registration.draft.json',fs.readFileSync(new URL('../docs/launch/app-registration.draft.json',import.meta.url),'utf8'));
+   put('package.json',fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+   put('docs/legal/terms-draft.md','# 다정록 이용약관\n\n시행일: **2026년 12월 7일**\n');
+   put('docs/legal/privacy-policy-draft.md','# 다정록 개인정보 처리방침\n\n- 시행일: **2026년 12월 7일**\n');
+   const blocked = () => assessLaunch(root).issues.some(x=>x.key==='notice_version' && x.level==='blocker');
+   put('backend/functions/index.mjs',"const NOTICE_VERSION = '2026-12-draft';\n");
+   assert.equal(blocked(),true,'draft consent version blocks release');
+   put('backend/functions/index.mjs',"const NOTICE_VERSION = '2026-12-07';\n");
+   assert.equal(blocked(),false,'an exact published version must be accepted');
+   put('backend/functions/index.mjs',"const NOTICE_VERSION = '2026-12-07-v1';\n");
+   assert.equal(blocked(),false,'a published date plus revision is allowed');
+   put('docs/legal/privacy-policy-draft.md','# 다정록 개인정보 처리방침\n\n- 시행일: **2026년 12월 8일**\n');
+   assert.equal(blocked(),true,'different legal effective dates block release');
+ } finally {
+   fs.rmSync(root,{recursive:true,force:true});
+ }
 });
