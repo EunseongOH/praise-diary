@@ -20,6 +20,8 @@ import { SnowflakeStatic } from './SnowflakeStatic';
 /** 230ms for the tiny seed + 14 rapid transitions (~162ms each). */
 export const INTRO_GROWTH_MS = 2500;
 const SEED_MS = 230;
+/** Blend the last replay frame into the already-mounted I3 canvas; no blank swap. */
+const HANDOFF_MS = 240;
 
 /** The same G1 day-boundary planner as the saved-screen replay, only accelerated.
  * No artificial scaling of the final object and no later-day glyphs before their stage. */
@@ -54,6 +56,8 @@ export function SnowflakeOnboardingGrowth({ entries, final, active, label, onPre
   const [history, setHistory] = useState<Snap[] | null>(null);
   const [finished, setFinished] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [blend, setBlend] = useState(false);
+  const [blendDone, setBlendDone] = useState(false);
   const callbacks = useRef({ onPrepared, onComplete });
   callbacks.current = { onPrepared, onComplete };
   const coverRef = useRef<HTMLDivElement>(null);
@@ -65,6 +69,13 @@ export function SnowflakeOnboardingGrowth({ entries, final, active, label, onPre
     if (active) started.current = true;
     else if (started.current && !finished) setFinished(true);
   }, [active, finished]);
+  // Only a successfully painted D15 frame may blend. On a worker/GPU failure
+  // or parent timeout the empty cover disappears immediately (fail open).
+  useEffect(() => {
+    if (!finished || !blend) return;
+    const timer = window.setTimeout(() => setBlendDone(true), HANDOFF_MS + 60);
+    return () => window.clearTimeout(timer);
+  }, [finished, blend]);
 
   useEffect(() => {
     let current = true;
@@ -139,6 +150,9 @@ export function SnowflakeOnboardingGrowth({ entries, final, active, label, onPre
         setFailed(true); setFinished(true); callbacks.current.onComplete(); return;
       }
       if (elapsed >= INTRO_GROWTH_MS) {
+        // The replay canvas now holds the exact final S(15) frame.
+        // Keep it covering the pre-rendered I3 canvas during the blend.
+        setBlend(true);
         setFinished(true);
         callbacks.current.onComplete();
         return;
@@ -151,10 +165,17 @@ export function SnowflakeOnboardingGrowth({ entries, final, active, label, onPre
     return () => { alive = false; cancelAnimationFrame(frame); window.removeEventListener('resize', resize); };
   }, [active, plans, history, finished, failed]);
 
+  const coverVisible = !finished || (blend && !blendDone);
   return <div className="snowflake-onboarding-growth" data-growth-status={failed ? 'fallback' : finished ? 'complete' : history ? active ? 'playing' : 'ready' : 'preparing'}
-    data-growth-day={finished ? '15' : undefined}>
+    data-growth-day={finished ? '15' : undefined}
+    data-growth-handoff={blend ? blendDone ? 'settled' : 'blending' : 'none'}>
     <SnowflakeStatic snap={final} live={finished} label={label} />
-    {!finished && <div ref={coverRef} className="snowflake-onboarding-growth__cover" data-growth-day={history ? '1' : '0'}>
+    {coverVisible && <div ref={coverRef} className="snowflake-onboarding-growth__cover"
+      data-growth-day={finished ? '15' : history ? '1' : '0'}
+      data-handoff={blend && finished ? 'blending' : 'replay'}
+      onTransitionEnd={event => {
+        if (event.target === event.currentTarget && event.propertyName === 'opacity' && blend) setBlendDone(true);
+      }}>
       <canvas ref={canvasRef} className="snowflake-onboarding-growth__canvas" aria-hidden="true" />
     </div>}
   </div>;

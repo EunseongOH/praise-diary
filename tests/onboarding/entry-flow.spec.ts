@@ -83,6 +83,12 @@ test('first visit genuinely blooms through the fifteen real preview stages', asy
   await expect(cover).toBeVisible({ timeout: 20000 });
   await expect.poll(async () => Number(await cover.getAttribute('data-growth-day')), { timeout: 4000 })
     .toBeGreaterThanOrEqual(2);
-  await expect(entry.locator('[data-growth-status="complete"][data-growth-day="15"]')).toBeVisible({ timeout: 15000 });
-  await expect(entry.locator('.snowflake-artwork[data-live="on"]')).toBeVisible({ timeout: 10000 });
+  const growth = entry.locator('.snowflake-onboarding-growth');
+  await expect(growth).toHaveAttribute('data-growth-status', 'complete', { timeout: 15000 });
+  await expect(growth).toHaveAttribute('data-growth-day', '15');
+  await expect(growth).toHaveAttribute('data-growth-handoff', 'settled', { timeout: 5000 });
+  // After the crossfade there must be precisely one final I3 canvas, never
+  // a transparent replay canvas or a blank covering layer.
+  await expect(growth.locator('.snowflake-onboarding-growth__cover')).toHaveCount(0);
+  await expect(growth.locator('.snowflake-artwork[data-live="on"] canvas')).toHaveCount(1);
 });
