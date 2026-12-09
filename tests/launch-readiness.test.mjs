@@ -12,15 +12,17 @@ test('draft app info is within 20 characters with a valid immutable slug candida
  assert.ok(m.product.detailDescription.includes('다정한 한마디'));
  assert.ok(m.product.detailDescription.includes('칭찬일기'));
 });
-test('real launch remains blocked until real Toss SDK, backend and privacy proof exist',()=>{
+test('verified Toss device login and restore do not waive remaining security and legal gates',()=>{
  assert.equal(result.status,'NOT_READY');
- for(const key of ['production_repository','toss_verification','auth_and_cross_user','legal_urls','marketing_assets']) {
+ for(const key of ['auth_and_cross_user','legal_urls','marketing_assets','publisher_contacts','data_controls']) {
   assert.ok(result.issues.some(x=>x.key===key && x.level==='blocker'),'expected blocker '+key);
  }
+ assert.ok(!result.issues.some(x=>x.key==='toss_verification' || x.key==='production_repository'),
+   'real device account A login and server restore were verified');
 });
-test('never treat GitHub QA or a mock auth exchange as release proof',()=>{
+test('never treat local QA or a verified single Toss account as complete launch proof',()=>{
  assert.equal(result.info.includes('never a live Toss/DB security guarantee.'),true);
- assert.ok(result.blockerCount>=8);
+ assert.ok(result.blockerCount>=6);
 });
 
 test('user confirmed appName registration without falsely claiming inspected private console',()=>{
@@ -30,4 +32,17 @@ test('user confirmed appName registration without falsely claiming inspected pri
  assert.equal(m.releaseEvidence.verifiedAvailableAppName,true);
  assert.equal(m.registrationEvidence.consoleContentIndependentlyInspected,false);
  assert.ok(!m.publisher.workspaceId);
+});
+
+test('device verification is scoped to account A, not claimed as cross-account isolation',()=>{
+ const m=JSON.parse(fs.readFileSync(new URL('../docs/launch/app-registration.draft.json',import.meta.url),'utf8'));
+ assert.equal(m.releaseEvidence.deviceCoreFlowVersion,'20261209-12');
+ assert.equal(m.releaseEvidence.realTossCodeExchangeVerified,true);
+ assert.equal(m.releaseEvidence.durableEntriesAndRecoveryTested,true);
+ assert.equal(m.releaseEvidence.accountBCrossIsolationVerified,false);
+ assert.equal(m.releaseEvidence.operatorReplySeenOnDevice,false);
+ assert.equal(m.releaseEvidence.crossUserPrivacyTestsPassed,false);
+ assert.equal(m.publisher.makerDisplayName,'오은성');
+ assert.equal(m.publisher.supportContactOrUrl,'다정록 앱 내 설정 → 문의하기');
+ assert.equal(m.publisher.supportEmail,null);
 });
