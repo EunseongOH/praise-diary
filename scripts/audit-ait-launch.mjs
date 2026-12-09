@@ -32,11 +32,14 @@ export function assessLaunch(rootPath=root){
    '20자 이하 앱 설명·고유 appName·앱 이름 초안을 검토하세요.');
  gate('registration_confirmed',evidence.consoleAppRegistered && evidence.verifiedAvailableAppName,
    '콘솔 appName 사용 가능 확인 및 앱 등록 미완료');
- const supportInApp = manifest.publisher.supportContactOrUrl?.includes('설정 → 문의하기');
- const verifiedInAppContact = supportInApp && evidence.supportChannelReady && evidence.consentAndRetentionLegallyReviewed;
- gate('publisher_contacts',Boolean(manifest.publisher.makerDisplayName && manifest.publisher.supportContactOrUrl &&
-   (manifest.publisher.supportEmail || verifiedInAppContact)),
-   '제작자·고객센터 연락 방법 누락 또는 인앱 문의만 사용할 때 법적 접근성과 답변 경로 검증 미완료');
+ // The Toss registration console explicitly asks for a customer support email.
+ // Keep in-app support as the only user-facing contact in the app, but do not
+ // represent that decision as satisfying the console field or legal accessibility.
+ const supportEmail=manifest.publisher.supportEmail ?? '';
+ gate('publisher_contacts',Boolean(manifest.publisher.makerDisplayName &&
+   manifest.publisher.supportContactOrUrl?.includes('설정 → 문의하기') &&
+   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)),
+   '앱인토스 콘솔 고객문의 이메일과 제작자 정보 확인 필요. 임의 이메일을 만들지 않고 앱 내 문의하기는 유지');
  gate('legal_urls',Boolean(manifest.publisher.privacyPolicyUrl && manifest.publisher.termsUrl && manifest.publisher.dataControllerLegalName && evidence.privacyTermsPublished),
    '개인정보처리방침/이용약관 실제 게시 URL 및 개인정보처리자 미확정');
  // A published notice and the server's persisted consent version must refer to the
@@ -54,8 +57,13 @@ export function assessLaunch(rootPath=root){
    !/draft|test|temp/i.test(noticeVersion)),
    '이용약관·개인정보처리방침의 시행일과 서버 NOTICE_VERSION을 같은 실제 공개 버전으로 확정·배포하세요. 기존 draft 버전으로 정식 출시 금지');
  const assets=manifest.assets;
- gate('marketing_assets',Boolean(assets.appIcon && assets.squareThumbnail && assets.wideThumbnail &&
-   assets.portraitScreenshots.length>=3), '앱 아이콘/대표 썸네일/실제 화면 캡처 미준비');
+ // Official non-game registration: a square 600x600 PNG logo is required.
+ // Screenshots are optional; if submitted, portrait sets contain >=3 images.
+ // The widescreen/square thumbnails documented for games are not non-game gates.
+ const portraits=Array.isArray(assets.portraitScreenshots) ? assets.portraitScreenshots : [];
+ const screenshotSelectionValid = portraits.length===0 || portraits.length>=3;
+ gate('marketing_assets',Boolean(assets.appIcon && screenshotSelectionValid),
+   '비게임 앱 600×600 불투명 배경 PNG 로고 미준비, 또는 선택 제출 스크린샷 세로 3장 미만');
  gate('ait_sdk',Boolean(evidence.aitSdkInstalledAndBuilt &&
    deps['@apps-in-toss/web-framework'] && deps['@apps-in-toss/devtools'] &&
    exists('apps-in-toss.config.ts') && pkg.scripts['bundle:ait:review']),

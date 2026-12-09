@@ -75,3 +75,36 @@ test('notice version cannot remain draft or differ from policy effective dates',
    fs.rmSync(root,{recursive:true,force:true});
  }
 });
+
+
+test('2026 Toss non-game policy: logo mandatory, screenshots optional, game thumbnails not required', () => {
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'dajeongrok-assets-'));
+ const put=(name,body)=>{
+  const target=path.join(root,name);
+  fs.mkdirSync(path.dirname(target),{recursive:true});
+  fs.writeFileSync(target,body);
+ };
+ try {
+  const m=JSON.parse(fs.readFileSync(new URL('../docs/launch/app-registration.draft.json',import.meta.url),'utf8'));
+  put('package.json',fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+  const flagged = key => assessLaunch(root).issues.some(issue=>issue.key===key && issue.level==='blocker');
+  put('docs/launch/app-registration.draft.json',JSON.stringify(m));
+  assert.equal(flagged('marketing_assets'),true,'without required logo, fail');
+  m.assets.appIcon='assets/approved-600x600-logo.png';
+  m.assets.squareThumbnail=null;
+  m.assets.wideThumbnail=null;
+  m.assets.portraitScreenshots=[];
+  put('docs/launch/app-registration.draft.json',JSON.stringify(m));
+  assert.equal(flagged('marketing_assets'),false,'no screenshots is permitted for non-game');
+  m.assets.portraitScreenshots=['one.png'];
+  put('docs/launch/app-registration.draft.json',JSON.stringify(m));
+  assert.equal(flagged('marketing_assets'),true,'partial submitted set is rejected');
+  m.assets.portraitScreenshots=['one.png','two.png','three.png'];
+  put('docs/launch/app-registration.draft.json',JSON.stringify(m));
+  assert.equal(flagged('marketing_assets'),false,'minimum valid portrait set');
+  assert.equal(flagged('publisher_contacts'),true,'in-app support alone does not satisfy Toss console email');
+  m.publisher.supportEmail='test@example.invalid';
+  put('docs/launch/app-registration.draft.json',JSON.stringify(m));
+  assert.equal(flagged('publisher_contacts'),false,'a syntactically valid console email clears only this static field gate');
+ } finally { fs.rmSync(root,{recursive:true,force:true}); }
+});
