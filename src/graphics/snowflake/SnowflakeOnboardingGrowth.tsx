@@ -58,6 +58,13 @@ export function SnowflakeOnboardingGrowth({ entries, final, active, label, onPre
   callbacks.current = { onPrepared, onComplete };
   const coverRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const started = useRef(false);
+  // If the worker or GPU takes too long, the parent advances to 'hold'.
+  // Never leave an opaque blank canvas covering the completed preview.
+  useEffect(() => {
+    if (active) started.current = true;
+    else if (started.current && !finished) setFinished(true);
+  }, [active, finished]);
 
   useEffect(() => {
     let current = true;

@@ -61,9 +61,10 @@ test('first visit gathers fictional diary phrases into a living December snowfla
   await expect(entry).toHaveAttribute('data-entry-phase', 'gather', { timeout: 8000 });
   const words = entry.locator('[data-entry-words="gather"] .entry-experience__word');
   await expect(words).toHaveCount(6);
-  await expect(entry.locator('.snowflake-artwork[data-live="on"]')).toBeVisible({ timeout: 20_000 });
+  await expect(entry.locator('.snowflake-onboarding-growth')).toBeVisible({ timeout: 20_000 });
 
-  await expect(entry).toHaveAttribute('data-entry-phase', 'hold', { timeout: 3500 });
+  await expect(entry).toHaveAttribute('data-entry-phase', 'hold', { timeout: 6500 });
+  await expect(entry.locator('.snowflake-artwork[data-live="on"]')).toBeVisible({ timeout: 10000 });
   await expect(entry.locator('.entry-experience__word')).toHaveCount(0);
   await expect.poll(() => entry.locator('.entry-experience__artwork-wrap')
     .evaluate(element => getComputedStyle(element).animationName))
