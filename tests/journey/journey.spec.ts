@@ -12,7 +12,9 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `${OUT}/${nam
 
 /** Share of clearly lit pixels in what is on screen for this element (the page backdrop is #1E1C27). */
 async function lit(page: Page, target: Locator): Promise<number> {
-  const png = (await target.screenshot()).toString('base64');
+  // A clip of the page, not an element screenshot: that waits for the element to stop moving, and the splash artwork
+  // breathes for its whole hold, so the capture would land in the fade.
+  const png = (await page.screenshot({ clip: (await target.boundingBox())! })).toString('base64');
   return page.evaluate(async b64 => {
     const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
@@ -30,7 +32,8 @@ async function write(page: Page, body: string) {
 }
 
 /** Designed time of each first-visit scene (src/screens/EntryExperience.tsx), brand excluded: it shares time with sign-in. */
-const SCENES = [['intro', 1800], ['reveal', 800], ['gather', 1200], ['hold', 2300], ['fade', 700]] as const;
+// src/screens/EntryExperience.tsx durations since PR #64 (gather = the 2.5 s day-1..15 growth replay).
+const SCENES = [['intro', 1800], ['reveal', 500], ['gather', 2500], ['hold', 1500], ['fade', 500]] as const;
 
 test('느린 기기: 첫 만남의 모든 장면이, 특히 작품이 머무는 장면이 정해진 시간만큼 보인다', async ({ page }) => {
   // A slow phone: the artwork renderer starting up blocks the page for a while. That must not eat later scenes.
@@ -63,7 +66,10 @@ test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈
   await expect(splash).toHaveAttribute('data-entry-phase', 'intro', { timeout: 4000 });
   await expect(splash.getByText('하루하루 나에게 건넨 칭찬이 모여')).toBeVisible();
   await shot(page, '02-splash-intro');
-  await expect(splash).toHaveAttribute('data-entry-phase', 'hold', { timeout: 6000 });
+  // Since PR #64 the D1→D15 growth replay plays between intro and hold; same waits as tests/onboarding/entry-flow.spec.ts.
+  await expect(splash).toHaveAttribute('data-entry-phase', 'gather', { timeout: 8000 });
+  await expect(splash.locator('.snowflake-onboarding-growth')).toBeVisible({ timeout: 20_000 });
+  await expect(splash).toHaveAttribute('data-entry-phase', 'hold', { timeout: 6500 });
   await page.waitForTimeout(600);
   const preview = splash.locator('.entry-experience__artwork-wrap');
   expect(await lit(page, preview), 'monthly preview snowflake is drawn').toBeGreaterThan(400);
@@ -258,9 +264,12 @@ test('WebGL 컨텍스트 손실: SVG로 이어서 꺼내보기', async ({ page }
 });
 
 test('움직임 줄이기: 스플래시는 눌러서 넘기고, 꺼내보기는 바로 원문', async ({ page }) => {
+  // The splash follows the OS setting; the in-app setting only stills the artwork (f690e7a).
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?journey=reduce&reset=1');
   const splash = page.locator('.entry-experience');
   await expect(splash).toHaveAttribute('data-motion', 'off');
+  await expect(splash).toHaveAttribute('data-artwork-motion', 'off');
   await page.waitForTimeout(2500);
   await expect(splash).toHaveAttribute('data-entry-phase', 'brand');
   await page.getByRole('button', { name: '다음' }).click();
@@ -270,7 +279,8 @@ test('움직임 줄이기: 스플래시는 눌러서 넘기고, 꺼내보기는 
   await expect(splash).toBeHidden();
   await expect(page.locator('[data-snowflake="static"]')).toHaveAttribute('data-live', 'off');
   await page.getByRole('button', { name: '꺼내보기' }).click();
-  await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', 'svg');
+  // Reduced motion shortens the draw but keeps a supported 3D jar (2f3d1e5).
+  await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', '3d');
   await page.getByRole('button', { name: '칭찬 하나 꺼내보기' }).click();
   await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase', 'ready', { timeout: 1000 });
   await shot(page, '41-reduce-reader');
