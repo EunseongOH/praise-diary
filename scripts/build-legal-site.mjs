@@ -16,7 +16,12 @@ const sources = [
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 function inline(line) {
   return esc(line).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/https:\/\/[^\s<]+/g, url => '<a href="' + url + '" rel="noopener noreferrer">' + url + '</a>');
+    .replace(/https:\/\/[^\s<]+/g, raw => {
+      // Parentheses and sentence punctuation in the surrounding prose aren't part of the URL.
+      const suffix = raw.match(/[),.;!?]+$/)?.[0] ?? '';
+      const url = suffix ? raw.slice(0, -suffix.length) : raw;
+      return '<a href="' + url + '" rel="noopener noreferrer">' + url + '</a>' + suffix;
+    });
 }
 function markdown(text) {
   const blocks = text.replace(/\r\n/g, '\n').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
