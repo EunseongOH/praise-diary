@@ -22,6 +22,7 @@ test('Legal Hosting is generated only from current checked-in policy sources', (
   assert.match(privacy, /90일/);
   assert.match(privacy, /<table>/);
   assert.match(privacy, /<a href="https:\/\/support\.google\.com\//);
+  assert.doesNotMatch(privacy, /href="https:\/\/support\.google\.com\/[^"]*\)"/);
   const terms = fs.readFileSync(path.join(root, 'dist-legal/terms.html'), 'utf8');
   assert.match(terms, /제11조/);
   assert.doesNotMatch(terms, /정식 출시 전/);
