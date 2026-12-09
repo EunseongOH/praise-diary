@@ -27,6 +27,8 @@ const env = {
   VITE_DEMO_DATE: '',
   VITE_SNOWFLAKE_COMPLETION_REPLAY: '',
   VITE_DRAFT_SYNC_EMULATOR: '',
+  VITE_JOURNEY_REVIEW: '',
+  VITE_FULL_FLOW_DEMO: '',
   ...(real ? { VITE_LIVE_TEST: live ? '1' : '', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
 };
 const httpsUrl = value => /^https:\/\/[^\s/]+(\/\S*)?$/.test(value ?? '');
@@ -86,6 +88,10 @@ if (real) {
     js.includes('VITE_LIVE_TEST:"1"') !== live && (live ? 'live-test flag missing' : 'live-test flag in a release'),
     release && !js.includes('VITE_TERMS_URL:"https://') && 'terms URL',
     release && !js.includes('VITE_PRIVACY_URL:"https://') && 'privacy URL',
+    // QA, review and research switches must be compiled out of a real build (fake data, review panels, URL knobs).
+    ...['__DAJEONGROK_REVIEW__', '검수용', 'emulatorUser', 'snowflakeDays', 'get("opt")', "get('opt')"]
+      .filter(marker => js.includes(marker)).map(marker => `review/QA code (${marker})`),
+    /VITE_DEMO_DATE:"[^"]/.test(js) && 'demo date',
   ].filter(Boolean);
   if (wrong.length) throw Error(`${mode}: the built app is not the real build: ${wrong.join(', ')}`);
 }

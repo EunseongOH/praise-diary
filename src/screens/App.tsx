@@ -251,7 +251,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const collectionReturn=useRef<{month:MonthId;scroll:number}|null>(null);
   const [listVariant,setListVariant]=useState<DiaryListVariant|'F'>('F');
   const archiveReturn=useRef<ArchiveSnapshot|null>(null);
-  const reviewMode=Boolean((window as Window & {__DAJEONGROK_REVIEW__?:boolean}).__DAJEONGROK_REVIEW__);
+  // Design-review comparison panel: never in a real-server build (compiled out there), only local prototype reviews.
+  const reviewMode=import.meta.env.VITE_BACKEND !== 'firebase' && Boolean((window as Window & {__DAJEONGROK_REVIEW__?:boolean}).__DAJEONGROK_REVIEW__);
   // Build-time flag: only true for .ait review bundles; ordinary web reviews are unchanged.
   const nativeNav = import.meta.env.VITE_AIT_NATIVE_NAV === '1';
   const aitReview = import.meta.env.VITE_AIT_REVIEW_BUILD === '1';

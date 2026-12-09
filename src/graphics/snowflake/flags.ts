@@ -1,7 +1,8 @@
 /**
  * Review feature flags (Vite build-time env, statically replaced → with the flag OFF the whole snowflake engine is
- * dead code and not in the bundle). Production default: OFF. Set them in a local `.env.local` (never committed) or via
- * `node scripts/snowflake-review.mjs`.
+ * dead code and not in the bundle). Every .ait build (scripts/build-ait-review.mjs: sandbox, live-test and release) sets
+ * VITE_SNOWFLAKE_ARTWORK=1 and clears VITE_SNOWFLAKE_COMPLETION_REPLAY; a plain `vite build` leaves both off. For local
+ * reviews set them in `.env.local` (never committed) or via `node scripts/snowflake-review.mjs`.
  *   VITE_SNOWFLAKE_ARTWORK=1              December snowflake renders in ArtworkSlot (home / saved / collection / detail)
  *   VITE_SNOWFLAKE_COMPLETION_REPLAY=1    review only: the 15-stage completion replay + snowglobe reward also plays when a
  *                                         save crosses the RESEARCH visual stage (14 → 15 distinct days) although the
