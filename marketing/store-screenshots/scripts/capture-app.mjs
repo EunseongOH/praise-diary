@@ -64,16 +64,21 @@ const SHOTS = {
     await page.screenshot({ path: OUT + 'rediscover.png' });
     // The draw, frame-exact: a fake clock drives requestAnimationFrame, so `runFor(ms)` is the motion's own time.
     await page.evaluate(r => { Math.random = () => r; }, DRAW_RANDOM);
-    await page.clock.install();
+    // Freezing Chromium's virtual clock can stall captureScreenshot in Linux
+    // SwiftShader while an active 3D animation is rendering. Windows' native
+    // GPU keeps frame-exact screenshots; Linux CI falls back to elapsed time.
+    const exactClock = process.platform === 'win32';
+    if (exactClock) await page.clock.install();
     await page.getByRole('button', { name: '칭찬 하나 꺼내보기' }).click();
+    const advance = (ms) => exactClock ? page.clock.runFor(ms) : page.waitForTimeout(ms);
     for (const [name, ms] of [['draw-0900', 900], ['draw-1500', 600], ['draw-2000', 500]]) {
-      await page.clock.runFor(ms);
-      await page.screenshot({ path: OUT + `rediscover-${name}.png` });
+      await advance(ms);
+      await page.screenshot({ path: OUT + `rediscover-${name}.png`, animations: 'allow', timeout: 90000 });
     }
-    await page.clock.runFor(2500);
+    await advance(2500);
     await page.waitForSelector('.diary-reader-header', { timeout: 10000 });
-    await page.clock.runFor(800);
-    await page.screenshot({ path: OUT + 'reader-random.png' });
+    await advance(800);
+    await page.screenshot({ path: OUT + 'reader-random.png', animations: 'allow', timeout: 90000 });
     await ctx.close();
   },
   async reader(browser) {
