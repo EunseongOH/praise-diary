@@ -35,6 +35,10 @@ test('Legal Hosting is generated only from current checked-in policy sources', (
   assert.equal(config.hosting.target, 'legal', 'default Firebase Hosting is never a permitted deploy target');
   assert.equal(config.hosting.site, undefined);
   assert.equal(config.hosting.cleanUrls, true);
+  const allPaths=config.hosting.headers.find(rule=>rule.source==='**');
+  assert.ok(allPaths,'clean URLs need wildcard HTTP security/cache headers');
+  for (const header of ['Cache-Control','X-Content-Type-Options','Referrer-Policy','Content-Security-Policy','X-Frame-Options'])
+    assert.ok(allPaths.headers.some(item=>item.key===header),header+' must apply to /terms and /privacy, not only *.html');
   assert.equal(config.firestore.rules, 'backend/firebase/firestore.rules');
   assert.equal(config.functions[0].source, 'backend');
 });
