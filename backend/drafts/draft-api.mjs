@@ -948,20 +948,23 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
 export async function sweepExpired({ db, deleteAuthUser, now = Date.now, pageSize = 200, maxPages = 25 }) {
   const at = new Date(now()), removed = { trash: 0, reflections: 0, withdrawals: 0, events: 0, accounts: 0, support: 0 };
   const failed = [];
-  // Each kind on its own: one failing query (a missing index, say) must not stop finishing withdrawals. The run still
-  // reports it (`failed`, error code only: no paths or user IDs), so the scheduler marks the day as failed.
+  // Each kind on its own: one failing query (a missing index, say) must not stop finishing withdrawals, and one failing
+  // document must not stop the others of its kind. The run still reports it (`failed`; one structured log line with the
+  // kind, how many errors and the first error code: no paths or user IDs), so the scheduler marks the day as failed.
   const each = async (kind, query, step) => {
+    let errors = 0, code;
+    const fail = error => { errors++; code ??= String(error?.code ?? 'unknown'); };
     try {
       for (let page = 0; page < maxPages; page++) {
         const found = await query.limit(pageSize).get();
         let done = 0;
-        for (const doc of found.docs) if (await step(doc)) done++;
-        if (found.size < pageSize || !done) return;
+        for (const doc of found.docs) { try { if (await step(doc)) done++; } catch (error) { fail(error); } }
+        if (found.size < pageSize || !done) break;
       }
-    } catch (error) {
-      failed.push(kind);
-      console.error('cleanup step failed', kind, error?.code ?? 'unknown');
-    }
+    } catch (error) { fail(error); }
+    if (!errors) return;
+    failed.push(kind);
+    console.error(JSON.stringify({ severity: 'ERROR', message: 'cleanup step failed', step: kind, errors, code }));
   };
   await each('trash', db.collectionGroup('trash').where('purgeAt', '<=', at), async doc => {
     removed.reflections += await removeTrashed(db, doc.ref);

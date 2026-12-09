@@ -70,7 +70,8 @@ export const dailyCleanup = onSchedule({ region: 'asia-northeast3', serviceAccou
   maxInstances: 1, timeoutSeconds: 540, memory: '256MiB', retryCount: 0 },
   async () => {
     const result = await sweepExpired({ db: getFirestore(), deleteAuthUser });
-    console.log('cleanup', JSON.stringify(result));
+    // One structured line (jsonPayload in Cloud Logging): counts and failed kinds only.
+    console.log(JSON.stringify({ severity: result.failed.length ? 'ERROR' : 'INFO', message: 'cleanup', ...result }));
     // The other kinds already ran. Failing the run marks the day in Cloud Scheduler and the error log alert.
     if (result.failed.length) throw Error(`cleanup_failed: ${result.failed.join(',')}`);
   });
