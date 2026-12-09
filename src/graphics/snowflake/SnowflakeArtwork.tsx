@@ -2,6 +2,7 @@
  * The December snowflake for ArtworkSlot. One engine for every screen:
  *   home / detail   I3 idle motion of the month state (Gate 3B R3 stage of the distinct-day count, research 15 stages)
  *   tile            the same state, still frame (no motion, no reward)
+ *   preview         same restrained I3 idle motion as home, without replay, interaction or private diary text
  *   saved + event   once per save (event id = the saved entry id):
  *     growth / addition  the day's real change S(before) → S(after) with the smooth G1 schedule (positions never move)
  *     complete           G1 growth replay (rewind → D1 … Dn) + SB-Balanced snowglobe reward, then I3.
@@ -126,7 +127,7 @@ export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, la
   if (event) return <SnowflakeSaveEvent key={event.id} id={event.id} before={event.before} after={E} complete={event.complete} kind={event.kind} label={label} fallback={state} onPlaybackState={onPlaybackState} />;
   if (!state) return <SnowflakeWait failed={failed} retry={retry} interactive={interactive} />;
   return <div className="snowflake-artwork-frame" data-snowflake={fresh ? 'ready' : failed ? 'previous-failed' : 'previous-pending'}>
-    <SnowflakeStatic key={still ? 'still' : 'live'} snap={state} live={!still && variant !== 'tile' && variant !== 'preview'} label={label} />
+    <SnowflakeStatic key={still ? 'still' : 'live'} snap={state} live={!still && variant !== 'tile'} label={label} />
     {!fresh && (failed ? <SnowflakeWait failed retry={retry} interactive={interactive} />
       : <span className="snowflake-wait__sr" role="status">눈꽃을 이어 그리고 있어요.</span>)}
   </div>;

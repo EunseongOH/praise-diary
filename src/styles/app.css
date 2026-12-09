@@ -342,7 +342,7 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .month-visual .gesture-artwork-viewer { width: 100%; height: 100%; }
 
 
-/* Entry experience v1.0 — chosen brand + actual 15-day renderer; QA gated, not production onboarding. */
+/* Entry experience — brand -> fictional diary fragments -> the actual December artwork, with opt-out motion. */
 .entry-experience:focus{outline:none}
 .boot-splash__status{position:absolute;left:var(--gutter);right:var(--gutter);bottom:max(40px,calc(var(--safe-bottom) + 24px));margin:0;text-align:center;color:#f4eee9;font:400 var(--type-supporting)/1.5 var(--font-body);visibility:hidden}
 .boot-splash[data-slow] .boot-splash__status{visibility:visible}
@@ -357,15 +357,32 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .entry-experience__monthly{width:100%;display:grid;justify-items:center;gap:12px;animation:entry-fadein .6s ease both}
 .entry-experience__monthly h2{font:400 clamp(24px,6vw,32px)/1.4 var(--font-artwork);margin:0}
 .entry-experience__eyebrow{font:400 var(--type-meta)/1.5 var(--font-body);color:var(--muted);margin:0}
-.entry-experience__artwork-wrap{width:min(90vw,408px);max-width:100%;opacity:0;transform:translateY(8px) scale(.98);transition:opacity .55s ease,transform .7s ease;pointer-events:none}
+.entry-experience__artwork-stage{position:relative;width:min(90vw,408px);max-width:100%;isolation:isolate}
+.entry-experience__artwork-wrap{width:100%;opacity:0;transform:translateY(8px) scale(.98);transition:opacity .55s ease,transform .7s ease;pointer-events:none}
+.entry-experience__words{position:absolute;inset:0;z-index:2;pointer-events:none;user-select:none;overflow:hidden}
+.entry-experience__word{--word-x:50%;--word-y:50%;--word-delay:0ms;position:absolute;left:var(--word-x);top:var(--word-y);display:block;color:var(--ink);font:400 clamp(11px,2.8vw,14px)/1.4 var(--font-body);letter-spacing:-.01em;white-space:nowrap;transform:translate(-50%,-50%);opacity:0;animation:entry-word-gather 1.28s cubic-bezier(.31,.02,.24,1) var(--word-delay) both;will-change:transform,opacity}
+.entry-experience__word:nth-child(1){--word-x:29%;--word-y:15%;--word-delay:0ms}
+.entry-experience__word:nth-child(2){--word-x:70%;--word-y:30%;--word-delay:90ms}
+.entry-experience__word:nth-child(3){--word-x:25%;--word-y:51%;--word-delay:50ms}
+.entry-experience__word:nth-child(4){--word-x:72%;--word-y:72%;--word-delay:135ms}
+.entry-experience__word:nth-child(5){--word-x:43%;--word-y:87%;--word-delay:160ms}
+.entry-experience__word:nth-child(6){--word-x:58%;--word-y:9%;--word-delay:190ms}
+@keyframes entry-word-gather{
+  0%{opacity:0;left:var(--word-x);top:var(--word-y);filter:blur(1px);transform:translate(-50%,-50%) translateY(7px) scale(.96)}
+  18%{opacity:.85;filter:blur(0)}
+  58%{opacity:.78}
+  82%{opacity:.3}
+  100%{opacity:0;left:50%;top:50%;filter:blur(1px);transform:translate(-50%,-50%) scale(.18)}
+}
 .entry-experience__preview{width:100%;aspect-ratio:1;display:grid;place-items:center}
 .entry-experience__preview .artwork-slot{width:100%;height:100%;border:0;background:none;box-shadow:none}
 .entry-experience__preview .snowflake-artwork{width:100%;height:100%;aspect-ratio:1}
 .entry-experience[data-entry-phase="gather"] .entry-experience__artwork-wrap,
 .entry-experience[data-entry-phase="hold"] .entry-experience__artwork-wrap{opacity:1;transform:none}
+.entry-experience[data-entry-phase="gather"] .entry-experience__artwork-wrap{transition-delay:.28s,.14s}
 .entry-experience[data-entry-phase="fade"] .entry-experience__artwork-wrap{opacity:0;transform:none}
 .entry-experience[data-motion="off"][data-entry-phase="hold"] .entry-experience__artwork-wrap{opacity:1;transform:none}
-@media(max-height:680px){.entry-experience__artwork-wrap{width:min(78vw,42vh,340px)}}
+@media(max-height:680px){.entry-experience__artwork-stage{width:min(78vw,42vh,340px)}}
 .entry-experience__skip{position:relative;z-index:1;align-self:flex-end;min-height:var(--touch);padding:0 var(--space-3);border:0;color:var(--muted);background:transparent;font:500 var(--type-supporting)/1.5 var(--font-body)}
 /* The 0.8s brand splash is intentionally free of visible controls. The longer review intro is skippable. */
 .entry-experience[data-brand-art="window"][data-motion="on"] .entry-experience__skip{visibility:hidden;pointer-events:none}
@@ -375,6 +392,7 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 @keyframes entry-fadeout{from{opacity:1}to{opacity:0}}
 
 @media(prefers-reduced-motion:reduce){.entry-experience *, .entry-experience *::before, .entry-experience *::after{animation:none!important;transition:none!important}}
+.entry-experience[data-artwork-motion="off"] .entry-experience__words{display:none}
 /* 최근 삭제한 기록 */
 .trash-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gap-controls); }
 .info-sheet .trash-preview { margin: 0; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
