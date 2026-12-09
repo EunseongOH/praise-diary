@@ -121,7 +121,7 @@
 | 운영 API의 복원 차단 | NOT_RUN — 실서버 API 호출에는 토스 로그인 토큰이 필요(이 세션에서 서명 차단). 운영 함수는 저장소 코드와 같은 이미지(`-00003`)이며 차단 로직은 Emulator에서 PASS |
 | 백업 | PITR 꺼짐, 백업 일정 없음. 삭제 뒤 기본 버전 보존 1시간(운영자만 조회) |
 | 결과: 이미 만료된 probe | **PASS**. 삭제 확인. 지표 `ttl_deletion_count` 1건(17:48~17:49 UTC), `ttl_expiration_to_deletion_delays` 13,055.6초(약 3시간 38분) |
-| 결과: 만료 전 probe(만료 17:11 UTC) | **조기 삭제 없음 PASS**. 15:31 UTC(만료 전) 존재. 만료 후 삭제는 진행 중. 2026-12-08 21:49 UTC(만료 4시간 38분 뒤)에도 존재했고, 이는 공식 기준(보통 24시간 이내) 안이다. 10분 간격으로 확인 중 |
+| 결과: 만료 전 probe(만료 17:11 UTC) | **PASS**. 만료 전(15:31 UTC) 존재해 조기 삭제가 없었다. 만료 후 TTL이 삭제했다: 2026-12-09 03:20 UTC 확인 때는 존재, 03:30 UTC 확인 때는 없음. 만료 후 약 10시간 10~20분으로, 공식 기준(보통 24시간 이내) 안이다. 두 probe 모두 TTL이 지워서 운영에 테스트 문서가 남지 않았다 |
 
 **비용:** TTL 삭제는 일반 문서 삭제로 과금된다(서울 $0.13/백만, 하루 2만 건 무료). 초안 문서는 자리(`new-current`, `edit-{일기}`)마다 1개를 덮어쓰므로 이용자당 하루 1~3건. 1만 명이면 하루 1~3만 건 → 무료 한도를 넘는 날이 있어도 월 $0.12 이하(상한 90만 건 × $0.13/백만).
 **모니터링:** Cloud Monitoring 지표 `firestore.googleapis.com/document/ttl_deletion_count`(TTL 삭제 수), `firestore.googleapis.com/document/ttl_expiration_to_deletion_delays`(만료→삭제 지연). 콘솔: Firestore → Time-to-live에서 정책 상태. 남은 만료 초안 수는 읽기 전용 스캔(본문 제외)으로 확인.
