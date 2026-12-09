@@ -20,7 +20,7 @@ function ServiceFooter({ onLegal }: { onLegal: (kind: 'terms' | 'privacy') => vo
       <button type="button" onClick={() => onLegal('terms')}>이용약관</button>
       <button type="button" className="settings-service-footer__privacy" onClick={() => onLegal('privacy')}>개인정보 처리방침</button>
     </nav>
-    <p className="settings-service-footer__contact">문의는 토스 앱의 다정록 고객센터를 이용해 주세요.</p>
+    <p className="settings-service-footer__contact">서비스 관련 질문은 설정의 '문의하기'에서 남길 수 있어요.</p>
   </footer>;
 }
 
@@ -29,16 +29,16 @@ export function formatBoundaryHour(hour: number): string {
 }
 
 export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, motionError,
-  onBoundary, onReducedMotion, onRecords, onInformation, onLegal }: {
+  onBoundary, onReducedMotion, onRecords, onSupport, onLegal }: {
   boundaryHour: number; reducedMotion: boolean; motionSaving: boolean; motionError: boolean;
   onBoundary: () => void; onReducedMotion: (checked: boolean) => void;
-  onRecords: () => void; onInformation: () => void; onLegal: (kind: 'terms' | 'privacy') => void;
+  onRecords: () => void; onSupport: () => void; onLegal: (kind: 'terms' | 'privacy') => void;
 }) {
   return <div className="settings-screen">
     <SettingsSection title="기록과 사용 환경">
       <SettingRow title={COPY.settings.boundary} detail={formatBoundaryHour(boundaryHour)}
         description="기록하는 하루가 언제 바뀔지 정해요." onClick={onBoundary}/>
-      <Toggle label={COPY.settings.reduceMotion} description="작품과 쪽지의 움직임을 줄여요."
+      <Toggle label={COPY.settings.reduceMotion} description="월별 작품의 움직임만 줄여요. 유리병은 3D로 유지돼요."
         checked={reducedMotion} disabled={motionSaving} onChange={onReducedMotion}/>
       {motionSaving && <p className="settings-feedback" role="status">변경하고 있어요.</p>}
       {motionError && <p className="settings-feedback settings-feedback--error" role="alert">
@@ -49,7 +49,7 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
       <SettingRow title="기록 관리" onClick={onRecords}/>
     </SettingsSection>
     <SettingsSection title="서비스">
-      <SettingRow title="이용 안내" onClick={onInformation}/>
+      <SettingRow title="문의하기" description="궁금한 점이나 불편한 점을 남겨 주세요." onClick={onSupport}/>
     </SettingsSection>
     <ServiceFooter onLegal={onLegal}/>
   </div>;

@@ -29,6 +29,30 @@ async function write(page: Page, body: string) {
   await expect(page.locator('.home-integrated')).toBeVisible();
 }
 
+/** Designed time of each first-visit scene (src/screens/EntryExperience.tsx), brand excluded: it shares time with sign-in. */
+const SCENES = [['intro', 1800], ['reveal', 800], ['gather', 1200], ['hold', 2300], ['fade', 700]] as const;
+
+test('느린 기기: 첫 만남의 모든 장면이, 특히 작품이 머무는 장면이 정해진 시간만큼 보인다', async ({ page }) => {
+  // A slow phone: the artwork renderer starting up blocks the page for a while. That must not eat later scenes.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await page.addInitScript(() => {
+    const seen: [string, number][] = (window as unknown as { __phases: [string, number][] }).__phases = [];
+    new MutationObserver(() => {
+      const phase = document.querySelector('.entry-experience')?.getAttribute('data-entry-phase') ?? 'gone';
+      if ((seen.length || phase !== 'gone') && seen.at(-1)?.[0] !== phase) seen.push([phase, performance.now()]);
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-entry-phase'] });
+  });
+  await page.goto('/?journey=new&reset=1');
+  await expect(page.getByText('오늘의 작은 칭찬부터 시작해요.')).toBeVisible({ timeout: 60_000 });
+  const seen = await page.evaluate(() => (window as unknown as { __phases: [string, number][] }).__phases);
+  expect(seen.map(([phase]) => phase)).toEqual(['brand', ...SCENES.map(([phase]) => phase), 'gone']);
+  for (const [phase, ms] of SCENES) {
+    const at = seen.findIndex(([p]) => p === phase);
+    expect(seen[at + 1]![1] - seen[at]![1], `${phase} shown for its full time`).toBeGreaterThanOrEqual(ms - 20);
+  }
+});
+
 test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈 → 첫 기록 → 성장 → 목록·검색 → 도감 → 설정', async ({ page }) => {
   await page.goto('/?journey=new&reset=1');
   const splash = page.locator('.entry-experience');
@@ -117,12 +141,12 @@ test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈
   await page.getByRole('button', { name: '뒤로가기' }).first().click();
   await expect(page.locator('.collection-screen')).toBeVisible();
 
-  // Settings: boundary with confirm, guide, footer and legal pages
+  // Settings: boundary with confirm, inquiries, footer and legal pages
   await page.getByRole('button', { name: '홈' }).click();
   await page.getByRole('button', { name: '설정' }).click();
   const footer = page.locator('footer.settings-service-footer');
   await expect(footer).toContainText('운영자 오은성');
-  await expect(footer).toContainText('문의는 토스 앱의 다정록 고객센터를 이용해 주세요.');
+  await expect(footer).toContainText("서비스 관련 질문은 설정의 '문의하기'에서 남길 수 있어요.");
   await shot(page, '14-settings');
   await page.getByRole('button', { name: /하루가 바뀌는 시간/ }).click();
   await expect(page.getByRole('button', { name: '저장하기' })).toBeDisabled();
@@ -130,11 +154,12 @@ test('신규 사용자: 스플래시 → 소개 → 작품 프리뷰 → 빈 홈
   await shot(page, '15-boundary');
   await page.getByRole('button', { name: '저장하기' }).click();
   await expect(page.getByText('하루가 바뀌는 시간을 변경했어요.')).toBeVisible();
-  await page.getByRole('button', { name: /이용 안내/ }).click();
-  await shot(page, '16-guide');
+  await page.getByRole('button', { name: /문의하기/ }).click();
+  await expect(page.getByRole('heading', { name: '문의하기' })).toBeVisible();
+  await shot(page, '16-support');
   await page.getByRole('button', { name: '뒤로가기' }).first().click();
   await footer.getByRole('button', { name: '개인정보 처리방침' }).click();
-  await expect(page.getByRole('heading', { name: '개인정보 처리방침' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '개인정보 처리방침', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '뒤로가기' }).first().click();
   await page.getByRole('button', { name: '기록 관리' }).click();
   await expect(page.getByText('3개')).toBeVisible();

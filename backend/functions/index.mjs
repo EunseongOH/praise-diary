@@ -7,7 +7,7 @@
  *   diaryApi  the draft and diary-save API (backend/drafts/draft-api.mjs). Owner = the verified Firebase ID token.
  *   dailyCleanup  every day at 04:30 KST: expired trash and its reflections, unfinished withdrawals, withdrawal records
  *             after their retention (sweepExpired). Deploying it also creates a Cloud Scheduler job: separate approval.
- *             It is the only thing that deletes expired data: no TTL policy is needed.
+ *             Expired support tickets too. Abandoned drafts are removed by the Firestore TTL policy on drafts.expiresAt.
  *
  * Firebase Admin uses the runtime service account (no key file). Secrets come from Secret Manager as environment values
  * and never use a VITE_ name. ALLOWED_ORIGINS is the exact HTTPS origin list of the Toss WebView, checked by both.
@@ -68,4 +68,10 @@ export const diaryApi = onRequest({ ...common, maxInstances: 10 },
 // Counts only, never paths or text.
 export const dailyCleanup = onSchedule({ region: 'asia-northeast3', serviceAccount, schedule: '30 4 * * *', timeZone: 'Asia/Seoul',
   maxInstances: 1, timeoutSeconds: 540, memory: '256MiB', retryCount: 0 },
-  async () => { console.log('cleanup', JSON.stringify(await sweepExpired({ db: getFirestore(), deleteAuthUser }))); });
+  async () => {
+    const result = await sweepExpired({ db: getFirestore(), deleteAuthUser });
+    // One structured line (jsonPayload in Cloud Logging): counts and failed kinds only.
+    console.log(JSON.stringify({ severity: result.failed.length ? 'ERROR' : 'INFO', message: 'cleanup', ...result }));
+    // The other kinds already ran. Failing the run marks the day in Cloud Scheduler and the error log alert.
+    if (result.failed.length) throw Error(`cleanup_failed: ${result.failed.join(',')}`);
+  });

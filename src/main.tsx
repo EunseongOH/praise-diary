@@ -26,6 +26,12 @@ const show = (backend?: DiaryBackend) => root.render(
 // artwork made from diary text.
 const restart = () => { root.unmount(); window.location.reload(); };
 const closeApp = () => { try { void closeView(); } catch { /* not inside Toss */ } };
+/** Replaces the brand screen (index.html) in the same frame it is drawn. Removing it before React has drawn the next
+ * screen leaves a blank frame, as App does for the splash. */
+function FromBrand({ children }: { children: React.ReactNode }) {
+  React.useLayoutEffect(dropBootSplash, []);
+  return children;
+}
 /** Nothing private is shown before sign-in and the account check finish, and a failure never falls back to the demo.
  * At launch the brand screen (index.html) stays up meanwhile; the app's splash replaces it, never a loading screen. */
 function connect(load: () => Promise<DiaryBackend>) {
@@ -33,10 +39,10 @@ function connect(load: () => Promise<DiaryBackend>) {
   if (!hasBootSplash()) root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title="기록을 불러오고 있어요."/></div></main>);
   const slow = window.setTimeout(markBootSlow, 2500);
   const settled = () => window.clearTimeout(slow);
-  load().then(backend => { settled(); show(backend); }, error => { settled(); dropBootSplash(); return error instanceof WithdrawnAccount ? askToRejoin(error, load) : root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
+  load().then(backend => { settled(); show(backend); }, error => { settled(); return error instanceof WithdrawnAccount ? askToRejoin(error, load) : root.render(<FromBrand><main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
     <EmptyState title="연결하지 못했어요." description="토스 로그인과 인터넷 연결을 확인한 뒤 다시 시도해 주세요. 연결되기 전에는 칭찬을 저장하지 않아요."
       action={<Button onClick={() => connect(load)}>다시 시도</Button>}/>
-  </div></main>); });
+  </div></main></FromBrand>); });
 }
 /** After a withdrawal, starting again is the user's choice, and nothing from before comes back. */
 function askToRejoin(account: WithdrawnAccount, load: () => Promise<DiaryBackend>) {
@@ -47,11 +53,11 @@ function askToRejoin(account: WithdrawnAccount, load: () => Promise<DiaryBackend
     account.rejoin().then(() => connect(load), () => { busy = false; root.render(screen(true)); });
   };
   // After a failure the button signs in again first: a token from before the withdrawal can never start again.
-  const screen = (failed = false) => <main className="app-shell"><div className="app-content app-content--no-tabs">
+  const screen = (failed = false) => <FromBrand><main className="app-shell"><div className="app-content app-content--no-tabs">
     <EmptyState title={COPY.rejoin.title} description={failed ? COPY.rejoin.failed : COPY.rejoin.body}
       action={<Stack gap="controls"><Button onClick={failed ? () => connect(load) : start}>{COPY.rejoin.start}</Button>
         <Button variant="secondary" onClick={closeApp}>{COPY.withdraw.close}</Button></Stack>}/>
-  </div></main>;
+  </div></main></FromBrand>;
   root.render(screen());
 }
 

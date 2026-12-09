@@ -11,6 +11,8 @@ export default defineConfig({
     browserName: 'chromium',
     baseURL: 'http://127.0.0.1:4181',
     reducedMotion: 'no-preference',
+    trace: 'retain-on-failure', // a rare CI-only failure (2026-12-09, reduced motion mid-draw) needs its trace
+    screenshot: 'only-on-failure',
     viewport: { width: 390, height: 844 },
     launchOptions: { args: ['--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
   },

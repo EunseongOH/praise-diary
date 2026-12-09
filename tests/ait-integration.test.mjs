@@ -16,16 +16,21 @@ test('AIT 3.x config is tied to registered dajeongrok and has no unnecessary per
   assert.ok(pkg.devDependencies['@apps-in-toss/devtools'].startsWith('^3.'));
   assert.ok(!fs.existsSync(new URL('../granite.config.ts',import.meta.url)));
 });
-test('release is fail-closed until every account, privacy and Toss QA gate is complete',()=>{
+test('release stays fail-closed despite verified real Toss login and diary restore',()=>{
   assert.ok(pkg.scripts['bundle:ait:release'].includes('audit:ait:strict'));
-  assert.equal(m.releaseEvidence.realTossCodeExchangeVerified,false);
-  assert.equal(m.releaseEvidence.durableEntriesAndRecoveryTested,false);
+  assert.equal(m.releaseEvidence.realTossCodeExchangeVerified,true);
+  assert.equal(m.releaseEvidence.durableEntriesAndRecoveryTested,true);
   assert.equal(m.releaseEvidence.crossUserPrivacyTestsPassed,false);
+  assert.equal(m.releaseEvidence.accountBCrossIsolationVerified,false);
+  assert.equal(m.releaseEvidence.operatorReplySeenOnDevice,false);
+  assert.equal(m.releaseEvidence.privacyTermsPublished,false);
 });
 test('review bundle is clearly marked, does not ship personal sample diaries or production signing secrets',()=>{
  const builder=read('scripts/build-ait-review.mjs');
  const app=read('src/screens/App.tsx');
- assert.match(builder,/VITE_AIT_REVIEW_BUILD: live \? '' : '1'/); // the QR sandbox is the review build; live-test is not
+ assert.match(builder,/VITE_AIT_REVIEW_BUILD: real \? '' : '1'/); // the QR sandbox is the review build; live-test and release are not
+ assert.match(builder,/missing or wrong public config/); // a real build without its Firebase config fails instead of becoming a demo
+ assert.match(builder,/the built app is not the real build/);
  assert.match(builder,/VITE_DEMO_DATE: ''/);
  assert.match(builder,/VITE_SNOWFLAKE_COMPLETION_REPLAY: ''/);
  assert.match(app,/실제 일기나 개인정보를 입력하지 마세요/);
@@ -39,7 +44,7 @@ test('App-in-Toss name, subtitle and long description meet visible console limit
  assert.ok([...m.product.detailDescription].length>200);
  assert.equal(m.product.appNameRegistered,'dajeongrok');
  assert.ok(m.product.detailDescription.includes('작품'));
- assert.ok(m.product.detailDescription.includes('포춘쿠키'));
+ assert.ok(m.product.detailDescription.includes('유리병'));
  assert.ok(m.product.detailDescription.includes('칭찬일기'));
 });
 

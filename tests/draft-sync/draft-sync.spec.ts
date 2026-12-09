@@ -152,6 +152,32 @@ async function openDiary(page: Page, text: string) {
 }
 const edit = (page: Page) => page.getByRole('button', { name: '일기 수정하기' }).click();
 
+
+test('SUP-UI: real app submits a private inquiry and future artwork idea to the signed-in Firebase account', async ({ browser }) => {
+  const page = await openDevice(browser, { time: '2026-12-10T12:00:00+09:00' });
+  await page.getByRole('button', { name: '설정', exact: true }).click();
+  await page.getByRole('button', { name: '문의하기', exact: true }).click();
+  const inquiry = page.getByRole('textbox', { name: '문의 내용' });
+  await inquiry.fill('도감 그래픽이 나타나지 않는 문제를 문의합니다.');
+  await page.getByRole('button', { name: '문의 보내기' }).click();
+  await expect(page.getByText('문의가 접수되었어요.', { exact: false })).toBeVisible();
+  await expect(page.getByText('도감 그래픽이 나타나지 않는 문제를 문의합니다.')).toBeVisible();
+  expect((await collection('supportTickets').get()).docs.map(d => d.data().kind)).toEqual(['question']);
+
+  await page.getByRole('button', { name: '뒤로가기' }).click();
+  await page.getByRole('button', { name: '뒤로가기' }).click();
+  await page.getByRole('button', { name: '도감', exact: true }).click();
+  await page.locator('.month-tile[data-month="2027-02"]').click();
+  await expect(page.getByRole('heading', { name: '아직 정해지지 않은 작품이에요' })).toBeVisible();
+  await page.getByRole('button', { name: '이런 그래픽은 어때요? 의견 남기기' }).click();
+  await page.getByRole('textbox', { name: '그래픽 아이디어' }).fill('봄날의 바람에 꽃잎이 흩날리는 작품');
+  await page.getByRole('button', { name: '의견 남기기', exact: true }).click();
+  await expect(page.getByText('그래픽 의견을 남겼어요.')).toBeVisible();
+  const tickets = (await collection('supportTickets').get()).docs.map(d => d.data());
+  expect(tickets).toHaveLength(2);
+  expect(tickets.find(ticket => ticket.kind === 'artwork')).toMatchObject({ month: '2027-02' });
+});
+
 test('DD-02/04/06/22: another device restores up to the last server save, only from the write button, and idling sends nothing', async ({ browser }) => {
   const phone = await openDevice(browser, { time: '2026-12-10T12:00:00+09:00' });
   expect(log.map(l => l.call)).toEqual(['GET /account']); // no draft is read when the app starts
@@ -941,13 +967,13 @@ test('REAL-02: a delete that the server refuses leaves the diary on screen and o
 test('REAL-03: the motion setting is saved on the server first and follows the account to a new device', async ({ browser }) => {
   const phone = await openDevice(browser);
   await phone.getByRole('button', { name: '설정' }).click();
-  const toggle = phone.getByRole('switch', { name: '그래픽 움직임 줄이기' });
-  await phone.getByText('그래픽 움직임 줄이기').click(); // changes only after the server saved it
+  const toggle = phone.getByRole('switch', { name: '작품 움직임 줄이기' });
+  await phone.getByText('작품 움직임 줄이기').click(); // changes only after the server saved it
   await expect(toggle).toBeChecked();
   expect((await collection('preferences').doc('current').get()).data()).toMatchObject({ reducedMotion: true, boundaryHour: 0 });
   const tablet = await openDevice(browser);
   await tablet.getByRole('button', { name: '설정' }).click();
-  await expect(tablet.getByRole('switch', { name: '그래픽 움직임 줄이기' })).toBeChecked();
+  await expect(tablet.getByRole('switch', { name: '작품 움직임 줄이기' })).toBeChecked();
 });
 
 test('REAL-04, FIRE-05: "delete all" deletes on the server, starts the app again, and never touches another account', async ({ browser }) => {
@@ -999,6 +1025,12 @@ test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last bu
   await expect(detail).toHaveCount(0);
   await next.click();
   await expect(phone.getByText('삭제한 기록은 다시 가입해도 복구할 수 없어요.')).toBeVisible();
+  const confirmPhrase = phone.getByRole('textbox', { name: '탈퇴 확인 문구' });
+  await expect(phone.getByRole('button', { name: '탈퇴하기' })).toBeDisabled();
+  await confirmPhrase.fill('잘못된 문구');
+  await expect(phone.getByRole('button', { name: '탈퇴하기' })).toBeDisabled();
+  await confirmPhrase.fill('다정록 탈퇴');
+  await expect(phone.getByRole('button', { name: '탈퇴하기' })).toBeEnabled();
   await phone.getByRole('button', { name: '계속 이용하기' }).click(); // WD-08
   await expect.poll(async () => (await lifecycle().get()).data()?.status).toBe('active');
   expect((await entries()).map(e => e.body)).toEqual(['탈퇴로 지울 가상 칭찬']);
@@ -1006,6 +1038,7 @@ test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last bu
   // WD-10: the server cannot be reached. Nothing says it is done.
   await phone.getByRole('button', { name: '탈퇴하기' }).click(); // back on 기록 관리
   await phone.getByRole('button', { name: '사유를 남기지 않고 계속하기' }).click(); // WD-07
+  await phone.getByRole('textbox', { name: '탈퇴 확인 문구' }).fill('다정록 탈퇴');
   await phone.route(`${API}/account/withdraw`, route => route.abort());
   await phone.route(`${API}/account`, route => route.abort());
   await phone.getByRole('button', { name: '탈퇴하기' }).click();
@@ -1013,6 +1046,7 @@ test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last bu
   await expect(phone.getByText('탈퇴했어요.')).toHaveCount(0);
   await phone.unroute(`${API}/account/withdraw`);
   await phone.unroute(`${API}/account`);
+  await expect(phone.getByRole('textbox', { name: '탈퇴 확인 문구' })).toHaveValue('다정록 탈퇴');
   await phone.getByRole('button', { name: '탈퇴하기' }).click();
   await expect(phone.getByText('탈퇴했어요.')).toBeVisible({ timeout: 30_000 });
   await expect(phone.getByText('탈퇴로 지울 가상 칭찬')).toHaveCount(0);
@@ -1061,8 +1095,9 @@ test('PRIV-02/03/05/06/07/08: the privacy notice comes before the first save onl
   expect((await collection('drafts').get()).size).toBe(0);
   await save(phone).click();
   await expect(popup(phone)).toContainText('내 칭찬을 안전하게 보관할게요.');
-  // No made-up links: this build has no published terms yet.
-  await expect(popup(phone)).toContainText('정식 출시 전에');
+  // In-app document buttons must work without public URLs; never show draft placeholders.
+  await expect(popup(phone).getByRole('button', { name: '이용약관 보기' })).toBeVisible();
+  await expect(popup(phone).getByRole('button', { name: '개인정보 처리방침 보기' })).toBeVisible();
   await choose(phone, '닫기'); // PRIV-06
   await expect(body(phone)).toHaveValue('안내를 보고 저장할 가상 칭찬');
   expect(await entries()).toEqual([]);
@@ -1144,7 +1179,7 @@ test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a d
   await phone.getByRole('button', { name: '꺼내보기', exact: true }).click();
   await phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
   await expect(phone.getByText('12월 가상 칭찬 0', { exact: true })).toBeVisible({ timeout: 10_000 });
-  expect(await reads() - before).toBe(42 + 1 + 1);
+  await expect.poll(async () => await reads() - before).toBe(42 + 1 + 1); // its reflections are read just after the text shows
   // FETCH-09: the next draw reuses that index: only the diary drawn and its reflections.
   const second = await reads();
   await phone.getByRole('button', { name: '닫기', exact: true }).click();
@@ -1715,6 +1750,25 @@ test('ENTRY-05: when the account check fails, the brand gives way to an error wi
   await page.getByRole('button', { name: '다시 시도' }).click();
   await expect(entryDialog(page)).toHaveAttribute('data-entry-scenario', 'first', { timeout: 30_000 });
   expect((await states(page)).slice(0, 2)).toEqual(['brand', 'error']);
+});
+
+test('ENTRY-05b: at no DOM change between the brand and the error screen is the page empty (not only at sampled frames)', async ({ browser }) => {
+  server.failAccount = 1;
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  contexts.push(context);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    (window as unknown as { __emptyMoments: number }).__emptyMoments = 0;
+    new MutationObserver(() => {
+      if (document.readyState === 'loading') return; // the brand screen is parsed after #root
+      if (!document.getElementById('boot-splash') && !document.querySelector('#root .app-shell, #root .entry-experience')) {
+        (window as unknown as { __emptyMoments: number }).__emptyMoments++;
+      }
+    }).observe(document, { subtree: true, childList: true });
+  });
+  await page.goto('/?emulatorUser=E5B');
+  await expect(page.getByText('연결하지 못했어요.')).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => (window as unknown as { __emptyMoments: number }).__emptyMoments)).toBe(0);
 });
 
 test('ENTRY-06: a broken graphics worker does not hold the introduction: it still ends on home by itself', async ({ browser }) => {

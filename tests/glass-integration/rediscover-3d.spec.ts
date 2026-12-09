@@ -85,14 +85,23 @@ test('without WebGL2, the chosen K4/R2* SVG completes the same selected-note jou
   await expect(page.locator('.rediscover-reader-bridge')).toHaveAttribute('data-phase', 'ready');
 });
 
-test('OS reduce motion uses the SVG and does not wait for a GPU scene', async ({ page }) => {
+test('OS reduce motion keeps the 3D glass and skips the optional extraction animation', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
   await rediscover(page);
-  await expect(page.locator('.rediscover-jar__canvas')).toHaveCount(0);
-  await expect(page.locator('[data-engine=svg-chosen]')).toBeVisible();
+  await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', '3d', { timeout: 20000 });
+  await expect(page.locator('.rediscover-jar--three[data-ready=true]')).toBeVisible({ timeout: 20000 });
   await readButton(page).click();
   await expect(reader(page)).toBeVisible({ timeout: 4000 });
+});
+
+test('monthly artwork motion setting does not downgrade the 3D jar', async ({ page }) => {
+  await open(page, { ...fixture, reducedMotion: true });
+  await rediscover(page);
+  await expect(page.locator('.rediscover-visual-host')).toHaveAttribute('data-active-engine', '3d', { timeout: 20000 });
+  await expect(page.locator('.rediscover-jar--three[data-ready=true]')).toBeVisible({ timeout: 20000 });
+  await readButton(page).click();
+  await expect(reader(page)).toBeVisible({ timeout: 12000 });
 });
 
 test('leaving midway disposes the GPU scene and a new visit can draw normally', async ({ page }) => {
@@ -135,7 +144,7 @@ test('small screen/200% text keeps the interactive flow operable', async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('turning on OS reduced motion mid-extraction completes via SVG instead of hanging', async ({ page }) => {
+test('turning on OS reduced motion mid-extraction completes without downgrading the 3D glass', async ({ page }) => {
   await open(page);
   await rediscover(page);
   await expect(page.locator('.rediscover-jar--three[data-ready=true]')).toBeVisible({ timeout: 20000 });

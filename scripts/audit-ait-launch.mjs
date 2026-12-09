@@ -32,21 +32,49 @@ export function assessLaunch(rootPath=root){
    '20자 이하 앱 설명·고유 appName·앱 이름 초안을 검토하세요.');
  gate('registration_confirmed',evidence.consoleAppRegistered && evidence.verifiedAvailableAppName,
    '콘솔 appName 사용 가능 확인 및 앱 등록 미완료');
- gate('publisher_contacts',Boolean(manifest.publisher.makerDisplayName && manifest.publisher.supportEmail && manifest.publisher.supportContactOrUrl),
-   '제작자·고객 문의 연락처 미입력');
+ // The Toss registration console explicitly asks for a customer support email.
+ // Keep in-app support as the only user-facing contact in the app, but do not
+ // represent that decision as satisfying the console field or legal accessibility.
+ const supportEmail=manifest.publisher.supportEmail ?? '';
+ gate('publisher_contacts',Boolean(manifest.publisher.makerDisplayName &&
+   manifest.publisher.supportContactOrUrl?.includes('설정 → 문의하기') &&
+   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)),
+   '앱인토스 콘솔 고객문의 이메일과 제작자 정보 확인 필요. 임의 이메일을 만들지 않고 앱 내 문의하기는 유지');
  gate('legal_urls',Boolean(manifest.publisher.privacyPolicyUrl && manifest.publisher.termsUrl && manifest.publisher.dataControllerLegalName && evidence.privacyTermsPublished),
    '개인정보처리방침/이용약관 실제 게시 URL 및 개인정보처리자 미확정');
+ // A published notice and the server's persisted consent version must refer to the
+ // same effective policy. Never let a "draft" server version reach a release.
+ const legalEffectiveDate = source => {
+   const match = source.match(/(?:^|\n)(?:-\s*)?시행일:\s*\*\*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일\*\*/);
+   return match ? match[1] + '-' + match[2].padStart(2,'0') + '-' + match[3].padStart(2,'0') : '';
+ };
+ const termsEffectiveDate=legalEffectiveDate(load('docs/legal/terms-draft.md'));
+ const privacyEffectiveDate=legalEffectiveDate(load('docs/legal/privacy-policy-draft.md'));
+ const noticeMatch=load('backend/functions/index.mjs').match(/\bNOTICE_VERSION\s*=\s*['"]([^'"]+)['"]/);
+ const noticeVersion=noticeMatch?.[1] ?? '';
+ gate('notice_version', Boolean(termsEffectiveDate && termsEffectiveDate===privacyEffectiveDate &&
+   (noticeVersion===termsEffectiveDate || noticeVersion.startsWith(termsEffectiveDate+'-')) &&
+   !/draft|test|temp/i.test(noticeVersion)),
+   '이용약관·개인정보처리방침의 시행일과 서버 NOTICE_VERSION을 같은 실제 공개 버전으로 확정·배포하세요. 기존 draft 버전으로 정식 출시 금지');
  const assets=manifest.assets;
- gate('marketing_assets',Boolean(assets.appIcon && assets.squareThumbnail && assets.wideThumbnail &&
-   assets.portraitScreenshots.length>=3), '앱 아이콘/대표 썸네일/실제 화면 캡처 미준비');
+ // Official non-game registration: a square 600x600 PNG logo is required.
+ // Screenshots are optional; if submitted, portrait sets contain >=3 images.
+ // The widescreen/square thumbnails documented for games are not non-game gates.
+ const portraits=Array.isArray(assets.portraitScreenshots) ? assets.portraitScreenshots : [];
+ const screenshotSelectionValid = portraits.length===0 || portraits.length>=3;
+ gate('marketing_assets',Boolean(assets.appIcon && screenshotSelectionValid),
+   '비게임 앱 600×600 불투명 배경 PNG 로고 미준비, 또는 선택 제출 스크린샷 세로 3장 미만');
  gate('ait_sdk',Boolean(evidence.aitSdkInstalledAndBuilt &&
    deps['@apps-in-toss/web-framework'] && deps['@apps-in-toss/devtools'] &&
    exists('apps-in-toss.config.ts') && pkg.scripts['bundle:ait:review']),
    'SDK 3.x apps-in-toss.config.ts / .ait 빌드의 실검수 증거 필요');
- const app=load('src/screens/App.tsx'),store=load('src/data/store.ts');
+ const app=load('src/screens/App.tsx');
+ // A local-only demo still exists for UI QA, but the real release builder forces Firebase with
+ // a verified project/API configuration and refuses missing backend settings.
  gate('production_repository',evidence.durableEntriesAndRecoveryTested &&
-   !(app.includes('loadState, saveState') && store.includes('sessionStorage')),
-   '현재 UI는 sessionStorage 데모 데이터를 사용하고, 영구 사용자 저장 연결이 없음');
+   exists('src/data/realBackend.ts') && Boolean(pkg.scripts['bundle:ait:release']) &&
+   load('scripts/build-ait-review.mjs').includes("VITE_BACKEND !== 'firebase'"),
+   '실사용자 기록 복원 검증 및 Firebase 강제 프로덕션 빌드 계약 확인 필요');
  gate('toss_verification',evidence.realTossCodeExchangeVerified,
    '실제 Apps-in-Toss SDK 인증코드 → 서버 mTLS 교환 미검증');
  gate('auth_and_cross_user',evidence.firebaseOrSupabaseAuthAndRulesVerified && evidence.crossUserPrivacyTestsPassed,

@@ -104,6 +104,8 @@ const SCHEMAS = {
   notice: { version: isText(64), ...EPOCHS },
   search: { query: isText(4 * MAX_QUERY), withReflection: v => typeof v === 'boolean', 'scopeMonth?': isMonth,
     cursor: v => v === null || isText(600)(v), limit: v => Number.isInteger(v) && v >= 1 && v <= SEARCH_PAGE, ...EPOCHS },
+  support: { requestId: isId, kind: v => v === 'question' || v === 'artwork',
+    message: isText(2000), 'month?': isMonth },
   none: {},
 };
 /** Unknown fields are refused, so a uid, time or status sent by the client can never be used by mistake. */
@@ -298,6 +300,7 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       trash: id => user.collection('trash').doc(id),
       index: id => user.collection('entryIndex').doc(id),
       preferences: user.collection('preferences').doc('current'),
+      support: id => user.collection('supportTickets').doc(id),
     };
   };
 
@@ -801,6 +804,62 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
     return { commit: receipt };
   }
 
+  // In-app questions and future-artwork ideas. Only the verified owner can submit/read.
+  // A per-account, server-clock daily counter prevents a client from bypassing the limit with new IDs.
+  // Replies are set by the operator in the Firebase Admin console, never by a user request.
+  async function submitSupport(ref, raw) {
+    const input = parse(raw, SCHEMAS.support);
+    const message = input.message.trim();
+    if (message.length < 10 || [...message].some(ch => ch.charCodeAt(0) < 32 && ch.charCodeAt(0) !== 9 && ch.charCodeAt(0) !== 10 && ch.charCodeAt(0) !== 13)) throw invalid();
+    const at = now(), today = kstDate(at);
+    if (input.kind === 'artwork'
+      ? (!input.month || input.month <= today.slice(0, 7))
+      : input.month !== undefined) throw invalid();
+    const ticket = ref.support(input.requestId);
+    const result = await db.runTransaction(async tx => {
+      const [accountDoc, existing] = await tx.getAll(ref.account, ticket);
+      const account = readAccount(accountDoc.data());
+      if (existing.exists) {
+        const previous = existing.data();
+        if (previous.kind === input.kind && previous.message === message && (previous.month ?? null) === (input.month ?? null)) {
+          return { id: input.requestId, duplicate: true, serverNow: at };
+        }
+        throw conflict('request_changed');
+      }
+      if (noticeMissing(account)) throw new ApiError(428, 'notice_required');
+      const used = account.supportDay === today ? (account.supportCount ?? 0) : 0;
+      if (used >= 5) throw new ApiError(429, 'rate_limited', { retryAfterMs: 60_000 });
+      tx.create(ticket, {
+        ownerId: ref.uid, kind: input.kind, message, ...(input.month ? { month: input.month } : {}),
+        createdAt: new Date(at), expiresAt: new Date(at + 90 * 24 * HOUR),
+        status: 'received', reply: null, repliedAt: null,
+      });
+      tx.update(ref.account, { supportDay: today, supportCount: used + 1 });
+      return { id: input.requestId, duplicate: false, serverNow: at };
+    });
+    // The operator's new-inquiry alert is a log-based metric on this line: the kind only, never the user or the message.
+    if (!result.duplicate) console.log('support_received', input.kind);
+    return result;
+  }
+  async function listSupport(ref) {
+    const account = await ref.account.get();
+    if (!account.exists) throw gone('account_missing');
+    readAccount(account.data()); // A withdrawn account must not read any residual tickets.
+    const at = now();
+    const docs = await ref.all('supportTickets').orderBy('createdAt', 'desc').limit(50).get();
+    const items = docs.docs.filter(d => millis(d.data().expiresAt) > at).slice(0, 30).map(d => {
+      const item = d.data();
+      return {
+        id: d.id, kind: item.kind, ...(item.month ? { month: item.month } : {}),
+        message: item.message, createdAt: millis(item.createdAt),
+        status: item.status === 'answered' ? 'answered' : 'received',
+        reply: typeof item.reply === 'string' ? item.reply : null,
+        repliedAt: item.repliedAt ? millis(item.repliedAt) : null,
+      };
+    });
+    return { items, serverNow: at };
+  }
+
   // ---- HTTP ----
   async function owner(request) {
     const token = /^Bearer (\S+)$/.exec(request.headers.get('Authorization') ?? '')?.[1];
@@ -848,6 +907,8 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       case 'PUT preferences 2': if (second === 'boundary-hour') return saveBoundaryHour(ref, await readJson(request)); break;
       case 'GET entries 3': if (second === 'operations') return getCommitStatus(ref, third); break;
       case 'POST archive 2': if (second === 'search') return searchArchive(ref, await readJson(request)); break;
+      case 'GET support 1': return listSupport(ref);
+      case 'POST support 1': return submitSupport(ref, await readJson(request));
       case 'GET trash 1': return listTrash(ref);
       case 'POST trash 3':
         if (third === 'restore') return restoreEntry(ref, second, await readJson(request));
@@ -885,25 +946,39 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
  * The trash query needs the collection-group purgeAt override in firestore.indexes.json. At most pageSize x maxPages of
  * each kind per run; the rest waits for the next day. */
 export async function sweepExpired({ db, deleteAuthUser, now = Date.now, pageSize = 200, maxPages = 25 }) {
-  const at = new Date(now()), removed = { trash: 0, reflections: 0, withdrawals: 0, events: 0, accounts: 0 };
-  const each = async (query, step) => {
-    for (let page = 0; page < maxPages; page++) {
-      const found = await query.limit(pageSize).get();
-      let done = 0;
-      for (const doc of found.docs) if (await step(doc)) done++;
-      if (found.size < pageSize || !done) return;
-    }
+  const at = new Date(now()), removed = { trash: 0, reflections: 0, withdrawals: 0, events: 0, accounts: 0, support: 0 };
+  const failed = [];
+  // Each kind on its own: one failing query (a missing index, say) must not stop finishing withdrawals, and one failing
+  // document must not stop the others of its kind. The run still reports it (`failed`; one structured log line with the
+  // kind, how many errors and the first error code: no paths or user IDs), so the scheduler marks the day as failed.
+  const each = async (kind, query, step) => {
+    let errors = 0, code;
+    const fail = error => { errors++; code ??= String(error?.code ?? 'unknown'); };
+    try {
+      for (let page = 0; page < maxPages; page++) {
+        const found = await query.limit(pageSize).get();
+        let done = 0;
+        for (const doc of found.docs) { try { if (await step(doc)) done++; } catch (error) { fail(error); } }
+        if (found.size < pageSize || !done) break;
+      }
+    } catch (error) { fail(error); }
+    if (!errors) return;
+    failed.push(kind);
+    console.error(JSON.stringify({ severity: 'ERROR', message: 'cleanup step failed', step: kind, errors, code }));
   };
-  await each(db.collectionGroup('trash').where('purgeAt', '<=', at), async doc => {
+  await each('trash', db.collectionGroup('trash').where('purgeAt', '<=', at), async doc => {
     removed.reflections += await removeTrashed(db, doc.ref);
     return ++removed.trash;
   });
-  await each(db.collection('userLifecycle').where('dataDeleted', '==', false), async doc => {
+  await each('support', db.collectionGroup('supportTickets').where('expiresAt', '<=', at), async doc => {
+    await doc.ref.delete(); return ++removed.support;
+  });
+  await each('withdrawals', db.collection('userLifecycle').where('dataDeleted', '==', false), async doc => {
     await finishWithdrawal(db, deleteAuthUser, doc.id);
     return ++removed.withdrawals;
   });
-  await each(db.collection('withdrawalEvents').where('retentionUntil', '<=', at), async doc => { await doc.ref.delete(); return ++removed.events; });
-  await each(db.collection('userLifecycle').where('retentionUntil', '<=', at), async doc => {
+  await each('events', db.collection('withdrawalEvents').where('retentionUntil', '<=', at), async doc => { await doc.ref.delete(); return ++removed.events; });
+  await each('accounts', db.collection('userLifecycle').where('retentionUntil', '<=', at), async doc => {
     // Only once the data is gone: without this record, leftover data would block joining instead of being deleted.
     if (doc.data().dataDeleted !== true) return false;
     // A token of the closed account can still write a setting in its last hour, or a late sign-in recreate its Firebase
@@ -918,5 +993,5 @@ export async function sweepExpired({ db, deleteAuthUser, now = Date.now, pageSiz
     });
     return ++removed.accounts;
   });
-  return removed;
+  return { ...removed, failed };
 }
