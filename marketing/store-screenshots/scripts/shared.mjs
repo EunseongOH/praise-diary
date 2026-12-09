@@ -1,7 +1,10 @@
 import { storeEntries, READING_REFLECTION } from '../fixtures/diaries.mjs';
 
 /** Real GPU (not SwiftShader): the 3D jar and its transmission pass need it, and frame timing becomes meaningful. */
-export const GPU_ARGS = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--font-render-hinting=none'];
+// Windows prefers native D3D11. CI uses ANGLE SwiftShader on headless Linux,
+// and the resulting screenshots need a visual-parity review before store upload.
+export const GPU_ARGS = ['--use-angle=' + (process.platform === 'win32' ? 'd3d11' : 'swiftshader'),
+  '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--font-render-hinting=none'];
 
 /** Review-only markers (journey badge, devtools panel) are not product UI; they never appear in a store image. */
 export const HIDE_REVIEW_UI = '.journey-review-badge,.ait-panel-root{display:none!important}'; // + the dev-only devtools panel

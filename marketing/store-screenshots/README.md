@@ -57,3 +57,15 @@ node marketing/store-screenshots/scripts/serve.mjs   # → http://127.0.0.1:5292
 - 출시 시점의 작품은 12월 눈꽃뿐이에요(1월 붉은 양과 해는 미제작). “달마다 작품으로”는 앞으로의 약속으로 읽힐 수 있어요.
 - 15일은 연구용 시각 단계예요. 앱 소개 미리보기와 같은 단계이고, 12월 목표 수치는 미정(`targetDays: null`)이에요.
 - 앱인토스 공식 가이드에 따르면 **스크린샷은 선택 제출**이고 직접 제작한 이미지도 허용해요. 등록 시 세로형은 636×1048 PNG 3장 이상, 가로형은 1504×741 PNG 1장 이상이에요. 연출이 실제 기능을 과장하지 않는지 제출 전 확인하고, `screens-only` 보수안을 유지해요. https://developers-apps-in-toss.toss.im/guide/operation/console-workspace.md
+
+## 자동 PNG 제작 (Claude Code 불필요)
+
+GitHub Actions의 **Dajeongrok store screenshot PNGs** 작업은 이 브랜치가 갱신될 때 다음을 실행해요.
+
+1. 실제 React 앱의 가상 일기 검수 화면에서 필요한 화면을 캡처합니다. 실제 Firebase·토스 계정은 사용하지 않아요.
+2. 사용자 선택 시안 2 Floating Memories(04 B안)를 렌더링합니다.
+3. 636×1048px PNG **4장**을 검사해 'dajeongrok-store-screenshots-floating-memories' Actions artifact로 보관합니다.
+
+- 결과물은 승인 전 검수 자료이며 자동으로 Toss 콘솔에 제출하지 않습니다.
+- Linux CI는 ANGLE SwiftShader를 사용하므로 실제 Windows GPU의 그림자·유리 질감과 차이가 없는지 검수 후 선택합니다.
+- 검수 기준: docs/qa/store-screenshots-2026-12-09.md.
