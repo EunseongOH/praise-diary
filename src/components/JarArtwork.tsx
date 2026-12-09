@@ -94,7 +94,6 @@ function SvgJarArtwork({ entryCount, pick = -1, onComplete, reducedMotion, previ
 export function JarArtwork(props: JarProps) {
   const [available, setAvailable] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  const [osReduced, setOsReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   // A failed capability probe should not fetch the heavy WebGL chunk at all.
   // Release the disposable probe context immediately to respect mobile GPU limits.
   const [webgl2] = useState(() => {
@@ -106,18 +105,13 @@ export function JarArtwork(props: JarProps) {
       return supported;
     } catch { return false; }
   });
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const changed = () => setOsReduced(media.matches);
-    media.addEventListener('change', changed);
-    return () => media.removeEventListener('change', changed);
-  }, []);
   const [chosen, setChosen] = useState<'svg' | '3d' | null>(null);
   const done = useRef(props.onComplete), finished = useRef(false);
   done.current = props.onComplete;
   const count = stackCount(props.entryCount), pick = props.pick ?? -1, drawing = pick >= 0 && pick < count;
-  const reduced = props.reducedMotion;
-  const webglAllowed = GLASS_3D && webgl2 && !reduced && !osReduced;
+  // Reduced-motion preferences should reduce motion, not replace a supported 3D glass jar with SVG.
+  // The host handles shortened draw timing; SVG remains the genuine WebGL failure fallback.
+  const webglAllowed = GLASS_3D && webgl2;
   const mode = !webglAllowed || unavailable || !available ? 'svg' : drawing ? (chosen ?? '3d') : '3d';
   // Avoid showing an obviously different SVG jar for a fraction of a second
   // and then swapping it for glass. Keep the same-sized calm loading stage.

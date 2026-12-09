@@ -62,3 +62,11 @@
 | GitHub Pages (공개 저장소) | `https://eunseongoh.github.io/praise-diary/privacy` | 무료 | 저장소 설정 변경. 주소에 개인 GitHub ID가 드러난다 |
 
 어느 쪽이든 공개본은 이 문서의 "운영자 확인" 1~3이 끝난 문안으로만 만든다. 앱의 링크(`VITE_PRIVACY_URL`, `VITE_TERMS_URL`)와 콘솔 등록 정보는 같은 주소를 쓴다.
+
+## 6. 2026-12-09 문안 정리 결정
+
+- 확정: Firestore·Functions 서울 리전, Firebase Auth 미국 처리, 일반 로그 30일, 필수 감사 로그 400일, 초안 TTL 12시간, 문의 90일, 휴지통 7일, 탈퇴 내역 90일.
+- 운영 선택: 기존 global 로그 보관 위치를 **변경하지 않고**, 해당 위치의 제한을 유저 문안에서 숨기지 않는다. 실제 로그의 국외 처리 국가·법적 고지 범위는 공개 전 추가 확인 대상.
+- 운영 선택: 정식 처리방침은 기존 Firebase 프로젝트의 Hosting에 게시하며, 업데이트 시 과거 버전도 같은 호스팅에서 접근 가능하게 한다. **실제 공개·배포는 아직 하지 않는다.**
+- 유일하게 남은 외부 확인: Google Cloud 결제 프로필 국가(계약 법인 확정), 계정 접근 불가 시 연락 수단, 로그 국외 이전 고지의 법적 정확성.
+- 공식 근거: https://firebase.google.com/support/privacy , https://cloud.google.com/terms/google-entity , https://www.law.go.kr/lsInfoP.do?lsId=011357

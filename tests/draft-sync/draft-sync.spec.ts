@@ -967,13 +967,13 @@ test('REAL-02: a delete that the server refuses leaves the diary on screen and o
 test('REAL-03: the motion setting is saved on the server first and follows the account to a new device', async ({ browser }) => {
   const phone = await openDevice(browser);
   await phone.getByRole('button', { name: '설정' }).click();
-  const toggle = phone.getByRole('switch', { name: '그래픽 움직임 줄이기' });
-  await phone.getByText('그래픽 움직임 줄이기').click(); // changes only after the server saved it
+  const toggle = phone.getByRole('switch', { name: '작품 움직임 줄이기' });
+  await phone.getByText('작품 움직임 줄이기').click(); // changes only after the server saved it
   await expect(toggle).toBeChecked();
   expect((await collection('preferences').doc('current').get()).data()).toMatchObject({ reducedMotion: true, boundaryHour: 0 });
   const tablet = await openDevice(browser);
   await tablet.getByRole('button', { name: '설정' }).click();
-  await expect(tablet.getByRole('switch', { name: '그래픽 움직임 줄이기' })).toBeChecked();
+  await expect(tablet.getByRole('switch', { name: '작품 움직임 줄이기' })).toBeChecked();
 });
 
 test('REAL-04, FIRE-05: "delete all" deletes on the server, starts the app again, and never touches another account', async ({ browser }) => {
@@ -1025,6 +1025,12 @@ test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last bu
   await expect(detail).toHaveCount(0);
   await next.click();
   await expect(phone.getByText('삭제한 기록은 다시 가입해도 복구할 수 없어요.')).toBeVisible();
+  const confirmPhrase = phone.getByRole('textbox', { name: '탈퇴 확인 문구' });
+  await expect(phone.getByRole('button', { name: '탈퇴하기' })).toBeDisabled();
+  await confirmPhrase.fill('잘못된 문구');
+  await expect(phone.getByRole('button', { name: '탈퇴하기' })).toBeDisabled();
+  await confirmPhrase.fill('다정록 탈퇴');
+  await expect(phone.getByRole('button', { name: '탈퇴하기' })).toBeEnabled();
   await phone.getByRole('button', { name: '계속 이용하기' }).click(); // WD-08
   await expect.poll(async () => (await lifecycle().get()).data()?.status).toBe('active');
   expect((await entries()).map(e => e.body)).toEqual(['탈퇴로 지울 가상 칭찬']);
@@ -1032,6 +1038,7 @@ test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last bu
   // WD-10: the server cannot be reached. Nothing says it is done.
   await phone.getByRole('button', { name: '탈퇴하기' }).click(); // back on 기록 관리
   await phone.getByRole('button', { name: '사유를 남기지 않고 계속하기' }).click(); // WD-07
+  await phone.getByRole('textbox', { name: '탈퇴 확인 문구' }).fill('다정록 탈퇴');
   await phone.route(`${API}/account/withdraw`, route => route.abort());
   await phone.route(`${API}/account`, route => route.abort());
   await phone.getByRole('button', { name: '탈퇴하기' }).click();
@@ -1039,6 +1046,7 @@ test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last bu
   await expect(phone.getByText('탈퇴했어요.')).toHaveCount(0);
   await phone.unroute(`${API}/account/withdraw`);
   await phone.unroute(`${API}/account`);
+  await expect(phone.getByRole('textbox', { name: '탈퇴 확인 문구' })).toHaveValue('다정록 탈퇴');
   await phone.getByRole('button', { name: '탈퇴하기' }).click();
   await expect(phone.getByText('탈퇴했어요.')).toBeVisible({ timeout: 30_000 });
   await expect(phone.getByText('탈퇴로 지울 가상 칭찬')).toHaveCount(0);

@@ -369,10 +369,6 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     }
   }, []);
   useEffect(() => {
-    document.body.classList.toggle('reduce-motion', state.reducedMotion);
-    return () => document.body.classList.remove('reduce-motion');
-  }, [state.reducedMotion]);
-  useEffect(() => {
     if (!toast) return;
     const timeout = window.setTimeout(() => setToast(null), 3300);
     return () => window.clearTimeout(timeout);
@@ -723,7 +719,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       if (found) setState(current => current.entries.some(e => e.id === found.id) ? current : { ...current, entries: [...current.entries, found] });
     } else entry = chooseDifferentEntry(state.entries, drawnId);
     if(!entry)return;
-    if(state.reducedMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches){completeDraw(entry.id);return}
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){completeDraw(entry.id);return}
     setPendingDraw({id:entry.id,pick:Math.floor(Math.random()*stackCount(total))});
     window.scrollTo(0,0);
   };
@@ -989,7 +985,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
       {page.screen === 'rediscover' && <section className="rediscover-screen" data-locked={!isUnlocked} aria-busy={isDrawing}>
         {!isUnlocked && <p className="rediscover-top-copy">{COPY.rediscover.locked.split('\n')[0]}</p>}
-        <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={state.reducedMotion}
+        <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={false}
           onComplete={()=>{if(pendingEntry)completeDraw(pendingEntry.id)}}
           handoffRoot={handoffRoot}/>
         <div className="rediscover-copy">
@@ -1039,7 +1035,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         noticeRequired={Boolean(backend?.notice.required && backend.notice.confirmed !== backend.notice.required)}
         onNotice={() => setNoticeOpen(true)}/>}
       {page.screen === 'legal' && <LegalDraftScreen kind={page.legal ?? 'terms'}
-        publishedUrl={LEGAL_LINKS.find(item => item.id === page.legal)?.url}/>} 
+        publishedUrl={LEGAL_LINKS.find(item => item.id === page.legal)?.url}
+        onSupport={() => navigate({screen:'support'})}/>} 
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
       className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}
