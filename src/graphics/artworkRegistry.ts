@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import type { DiaryEntry, MonthTheme } from '../data/types';
 import { DECEMBER_PREVIEW_ENTRIES } from '../data/brandPreviewFixtures';
 import { SNOWFLAKE_ARTWORK } from './snowflake/flags';
-import type { SnowflakeVariant, SnowflakePlayback } from './snowflake/SnowflakeArtwork';
+import type { SnowflakeVariant, SnowflakePlayback, SnowflakePreviewGrowth } from './snowflake/SnowflakeArtwork';
 
 /**
  * One registry for Home, Collection, Saved and first-of-month introduction.
@@ -17,6 +17,7 @@ export type ArtworkRendererProps = {
   reducedMotion: boolean;
   variant: SnowflakeVariant; // extend the shared viewport union when introducing a truly new renderer
   playback?: SnowflakePlayback;
+  previewGrowth?: SnowflakePreviewGrowth;
   label: string;
   onPlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void;
 };

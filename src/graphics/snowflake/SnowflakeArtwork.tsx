@@ -2,6 +2,7 @@
  * The December snowflake for ArtworkSlot. One engine for every screen:
  *   home / detail   I3 idle motion of the month state (Gate 3B R3 stage of the distinct-day count, research 15 stages)
  *   tile            the same state, still frame (no motion, no reward)
+ *   preview         same restrained I3 idle motion as home, without replay, interaction or private diary text
  *   saved + event   once per save (event id = the saved entry id):
  *     growth / addition  the day's real change S(before) → S(after) with the smooth G1 schedule (positions never move)
  *     complete           G1 growth replay (rewind → D1 … Dn) + SB-Balanced snowglobe reward, then I3.
@@ -17,6 +18,7 @@ import { distinctDays, toEngine } from './sourceAdapter';
 import { peekState, requestHistory, requestState, stateNow } from './snapshots';
 import { retainsUnchangedEntries } from './retention';
 import { SnowflakeStatic } from './SnowflakeStatic';
+import { SnowflakeOnboardingGrowth } from './SnowflakeOnboardingGrowth';
 import { SnowflakeEvent, newEventStats } from './SnowflakeEvent';
 import { EventTimeline } from './eventClock';
 import { PresentationClock, newStats } from './clock';
@@ -31,7 +33,12 @@ import type { Entry } from './core/multiHelix/engine';
 
 export type SnowflakeVariant = 'home' | 'detail' | 'tile' | 'saved' | 'preview';
 export type SnowflakePlayback = { kind: 'growth' | 'addition' | 'complete'; eventId: string };
-type Props = { entries: DiaryEntry[]; reducedMotion: boolean; variant: SnowflakeVariant; playback?: SnowflakePlayback; label: string; onPlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void };
+export type SnowflakePreviewGrowth = {
+  active: boolean; onPrepared: (ready: boolean) => void; onComplete: () => void;
+};
+type Props = { entries: DiaryEntry[]; reducedMotion: boolean; variant: SnowflakeVariant; playback?: SnowflakePlayback;
+  previewGrowth?: SnowflakePreviewGrowth; label: string;
+  onPlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void };
 
 /** one save plays once per session; a remount within 0.5 s (React StrictMode) is the same play, not a replay */
 const started = new Map<string, number>();
@@ -98,7 +105,7 @@ function SnowflakeWait({ failed, retry, interactive = true }: {
   </div>;
 }
 
-export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, label, onPlaybackState }: Props) {
+export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, previewGrowth, label, onPlaybackState }: Props) {
   const osReduced = useOsReduced();
   const still = reducedMotion || osReduced;
   const sig = entries.map(e => `${e.id}\u0000${e.entryDate}\u0000${e.createdAt}\u0000${e.body}`).join('\u0001');
@@ -125,8 +132,11 @@ export function SnowflakeArtwork({ entries, reducedMotion, variant, playback, la
   }
   if (event) return <SnowflakeSaveEvent key={event.id} id={event.id} before={event.before} after={E} complete={event.complete} kind={event.kind} label={label} fallback={state} onPlaybackState={onPlaybackState} />;
   if (!state) return <SnowflakeWait failed={failed} retry={retry} interactive={interactive} />;
+  if (variant === 'preview' && previewGrowth && !still && fresh) return <SnowflakeOnboardingGrowth
+    entries={E} final={state} active={previewGrowth.active} onPrepared={previewGrowth.onPrepared}
+    onComplete={previewGrowth.onComplete} label={label} />;
   return <div className="snowflake-artwork-frame" data-snowflake={fresh ? 'ready' : failed ? 'previous-failed' : 'previous-pending'}>
-    <SnowflakeStatic key={still ? 'still' : 'live'} snap={state} live={!still && variant !== 'tile' && variant !== 'preview'} label={label} />
+    <SnowflakeStatic key={still ? 'still' : 'live'} snap={state} live={!still && variant !== 'tile'} label={label} />
     {!fresh && (failed ? <SnowflakeWait failed retry={retry} interactive={interactive} />
       : <span className="snowflake-wait__sr" role="status">눈꽃을 이어 그리고 있어요.</span>)}
   </div>;
