@@ -102,7 +102,7 @@ html:has(.bottom-navigation) { scroll-padding-bottom: var(--page-bottom-with-tab
 .prototype-notice { font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding: 14px 22px; line-height: 1.6; }
 @media (max-width: 360px) { .app-content { padding-left: 16px; padding-right: 16px; } .app-bar { padding-inline: 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
-.reduce-motion *, .reduce-motion { animation: none !important; transition: none !important; }
+/* The settings preference now scopes motion reduction to monthly artwork renderers. */
 
 /* --------------------------------------------------------------------------
    v0.2 / IMMERSIVE CANVAS
@@ -380,9 +380,13 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .info-sheet .trash-preview { margin: 0; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .trash-actions { display: flex; flex-wrap: wrap; gap: var(--gap-controls); }
 /* 탈퇴 사유, 서비스 안내, 서버에서 읽는 중 */
-.withdraw-screen .radio-row:has(input:checked) { background: var(--accent-soft); }
+.withdraw-screen .radio-row:has(input:checked) { background: transparent; box-shadow: inset 0 0 0 2px var(--accent); border-radius: var(--radius-sm); }
+.withdraw-screen .radio-row:hover:not(:has(input:disabled)) { background: transparent; }
+.withdraw-confirmation { display: grid; gap: var(--gap-text); }
+.withdraw-confirmation .description { margin: 0; }
+.withdraw-confirmation .ui-field { width: 100%; }
 .withdraw-error { margin: 0; color: var(--ink); font-weight: 600; }
 .legal-links { display: flex; flex-wrap: wrap; gap: var(--gap-controls); }
-.legal-links a { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.legal-links :is(a,button) { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .home-loading { display: grid; justify-items: center; gap: var(--gap-controls); padding: 48px 0; text-align: center; }
 .live-test-badge { margin: 0; padding: 4px var(--gap-controls); text-align: center; }

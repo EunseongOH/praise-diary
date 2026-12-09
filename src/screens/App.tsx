@@ -62,12 +62,13 @@ const LEGAL_LINKS = [
   { id: 'terms', title: '이용약관', label: COPY.notice.terms, url: import.meta.env.VITE_TERMS_URL as string | undefined },
   { id: 'privacy', title: '개인정보 처리방침', label: COPY.notice.privacy, url: import.meta.env.VITE_PRIVACY_URL as string | undefined },
 ] as const;
-/** Only real, configured addresses. Without them the page says they are not ready, never a made-up link. */
-function LegalLinks() {
-  const ready = LEGAL_LINKS.filter(link => link.url?.startsWith('https://'));
-  return ready.length === LEGAL_LINKS.length
-    ? <div className="legal-links">{ready.map(link => <a key={link.label} className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>)}</div>
-    : <p className="small-caption">{COPY.notice.notReady}</p>;
+/** Prefer public HTTPS documents; otherwise open the complete in-app text without placeholders. */
+function LegalLinks({ onLegal }: { onLegal: (kind: 'terms' | 'privacy') => void }) {
+  return <div className="legal-links">{LEGAL_LINKS.map(link =>
+    link.url?.startsWith('https://')
+      ? <a key={link.id} className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
+      : <button key={link.id} type="button" className="text-link" onClick={() => onLegal(link.id)}>{link.label}</button>
+  )}</div>;
 }
 function restoreCopy({ draft, edit, stale }: DraftToRestore) {
   const copy = stale ? COPY.draft.stale : edit ? COPY.draft.edit : COPY.draft.new;
@@ -368,10 +369,6 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       void backend.savePreferences({ rediscoverUnlockedAt: state.letterDrawUnlockedAt }).catch(() => {});
     }
   }, []);
-  useEffect(() => {
-    document.body.classList.toggle('reduce-motion', state.reducedMotion);
-    return () => document.body.classList.remove('reduce-motion');
-  }, [state.reducedMotion]);
   useEffect(() => {
     if (!toast) return;
     const timeout = window.setTimeout(() => setToast(null), 3300);
@@ -723,7 +720,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       if (found) setState(current => current.entries.some(e => e.id === found.id) ? current : { ...current, entries: [...current.entries, found] });
     } else entry = chooseDifferentEntry(state.entries, drawnId);
     if(!entry)return;
-    if(state.reducedMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches){completeDraw(entry.id);return}
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){completeDraw(entry.id);return}
     setPendingDraw({id:entry.id,pick:Math.floor(Math.random()*stackCount(total))});
     window.scrollTo(0,0);
   };
@@ -940,7 +937,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onClick={() => setSandboxSnowflakeOpen(true)} aria-label="테스트 도구: 12월 눈꽃 렌더링 테스트">테스트 도구</button>}
     </div>}
     {aitReview && sandboxSnowflakeOpen && <SandboxSnowflakeQA onClose={() => setSandboxSnowflakeOpen(false)} />}
-    {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={state.reducedMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches}
+    {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       onFinish={artworkIntroduced => {
         if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
         if (backend) {
@@ -989,7 +986,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
 
       {page.screen === 'rediscover' && <section className="rediscover-screen" data-locked={!isUnlocked} aria-busy={isDrawing}>
         {!isUnlocked && <p className="rediscover-top-copy">{COPY.rediscover.locked.split('\n')[0]}</p>}
-        <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={state.reducedMotion}
+        <JarArtwork entryCount={total} pick={isDrawing?pendingDraw!.pick:-1} reducedMotion={false}
           onComplete={()=>{if(pendingEntry)completeDraw(pendingEntry.id)}}
           handoffRoot={handoffRoot}/>
         <div className="rediscover-copy">
@@ -1039,7 +1036,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         noticeRequired={Boolean(backend?.notice.required && backend.notice.confirmed !== backend.notice.required)}
         onNotice={() => setNoticeOpen(true)}/>}
       {page.screen === 'legal' && <LegalDraftScreen kind={page.legal ?? 'terms'}
-        publishedUrl={LEGAL_LINKS.find(item => item.id === page.legal)?.url}/>} 
+        publishedUrl={LEGAL_LINKS.find(item => item.id === page.legal)?.url}
+        onSupport={() => navigate({screen:'support'})}/>} 
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
       className="rediscover-reader-bridge" data-phase={isDrawing ? 'drawing' : 'ready'}
@@ -1057,7 +1055,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {noticeOpen && backend && <Dialog title={COPY.notice.title} description={backend.notice.confirmed ? `${COPY.notice.changed} ${COPY.notice.body}` : COPY.notice.body} cancelLabel="닫기"
       confirmLabel={backend.notice.confirmed ? COPY.notice.again : COPY.notice.first} onCancel={() => setNoticeOpen(false)}
       onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
-      <LegalLinks/></Dialog>}
+      <LegalLinks onLegal={kind => { setNoticeOpen(false); navigate({ screen: 'legal', legal: kind }); }}/></Dialog>}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
 }

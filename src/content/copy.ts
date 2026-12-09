@@ -65,7 +65,7 @@ export const COPY = {
     title: '설정', boundary: '하루가 바뀌는 시간',
     boundaryHelp: '늦게 잠드는 편이라면 하루가 끝나는 시간을 늦출 수 있어요.',
     boundarySaved: '앞으로 쓰는 일기부터 적용돼요. 이미 남긴 기록의 날짜는 그대로예요.',
-    reduceMotion: '그래픽 움직임 줄이기',
+    reduceMotion: '작품 움직임 줄이기',
     notification: '칭찬일기 알림', notificationNotReady: '준비 중이에요',
   },
   notification: {
@@ -117,6 +117,9 @@ export const COPY = {
     skip: '사유를 남기지 않고 계속하기',
     confirmTitle: '탈퇴하기 전에 확인해 주세요',
     confirmBody: '탈퇴하면 작성한 칭찬일기와 덧붙인 마음, 보관 중인 초안과 작품이 삭제돼요. 삭제한 기록은 다시 가입해도 복구할 수 없어요.',
+    typePhrase: '다정록 탈퇴',
+    typeLabel: '탈퇴 확인 문구',
+    typeHelp: "탈퇴를 진행하려면 '다정록 탈퇴'를 그대로 입력해 주세요.",
     keep: '계속 이용하기',
     working: '탈퇴하는 중이에요',
     failed: '탈퇴하지 못했어요. 기록은 그대로 있어요. 다시 시도해 주세요.',
@@ -138,7 +141,6 @@ export const COPY = {
     body: '다정록은 작성한 칭찬일기와 덧붙인 마음을 저장하고, 나만의 월별 작품을 만드는 데 사용해요.',
     terms: '이용약관 보기',
     privacy: '개인정보 처리방침 보기',
-    notReady: '이용약관과 개인정보 처리방침은 정식 출시 전에 이곳에서 볼 수 있어요.',
     first: '확인하고 첫 칭찬 저장하기',
     again: '확인하고 저장하기',
     /** Shown when an earlier version was confirmed. */

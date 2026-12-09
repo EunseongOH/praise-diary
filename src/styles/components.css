@@ -647,3 +647,7 @@
 .legal-document table{border-collapse:collapse;width:100%;font-size:var(--type-supporting)}
 .legal-document th,.legal-document td{border-bottom:1px solid var(--divider);padding:var(--space-2);text-align:start;vertical-align:top;word-break:break-word}
 .legal-document th{font-weight:600}
+
+/* Legal help references are real in-app navigation actions, not inert text. */
+.legal-document__support-link{display:inline-flex;align-items:center;min-height:var(--touch);padding:0 var(--space-1);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.legal-document__support-link:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:2px}

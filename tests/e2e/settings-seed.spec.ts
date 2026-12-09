@@ -38,8 +38,9 @@ for (const width of [320, 390, 430]) {
       expect(geometry.padding).toBe('12px');
     }
 
-    const toggle = page.getByRole('switch', { name: '그래픽 움직임 줄이기' });
+    const toggle = page.getByRole('switch', { name: '작품 움직임 줄이기' });
     await expect(toggle).toBeChecked();
+    expect(await page.evaluate(() => document.body.classList.contains('reduce-motion'))).toBe(false);
     await page.locator('.setting-switch-row').click();
     await expect(toggle).not.toBeChecked();
     await toggle.focus();
@@ -88,7 +89,7 @@ test('failed local preference saves retain original values and display persisten
   await page.evaluate(() => {
     Storage.prototype.setItem = () => { throw new Error('simulated storage failure'); };
   });
-  const toggle = page.getByRole('switch', { name: '그래픽 움직임 줄이기' });
+  const toggle = page.getByRole('switch', { name: '작품 움직임 줄이기' });
   await expect(toggle).toBeChecked();
   await page.locator('.setting-switch-row').click();
   await expect(toggle).toBeChecked();
@@ -156,4 +157,17 @@ test('settings footer stays readable, links work and no placeholder is misrepres
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   await expect(footer).toBeVisible();
+});
+
+test('terms and privacy contact controls navigate straight to the in-app inquiry', async ({ page }) => {
+  await openSettings(page);
+  const links = page.locator('footer.settings-service-footer');
+  for (const kind of ['이용약관', '개인정보 처리방침']) {
+    await links.getByRole('button', { name: kind, exact: true }).click();
+    await expect(page.getByRole('heading', { name: kind, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '문의하기로 이동' }).first().click();
+    await expect(page.getByRole('heading', { name: '문의하기' })).toBeVisible();
+    await page.getByRole('button', { name: '뒤로가기' }).click();
+    await page.getByRole('button', { name: '뒤로가기' }).click();
+  }
 });

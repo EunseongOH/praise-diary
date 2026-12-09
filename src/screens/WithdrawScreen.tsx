@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { WITHDRAW_REASONS, type WithdrawReason } from '../data/access/contract';
-import { Button, Stack, TextAction, Textarea } from '../components/ui';
+import { Button, Stack, TextAction, Textarea, TextInput } from '../components/ui';
 import { COPY } from '../content/copy';
 
 const DETAIL_MAX = 200;
@@ -16,6 +16,7 @@ export function WithdrawScreen({ onWithdraw, onKeep }: {
   const [code, setCode] = useState<Code | null>(null);
   const [detail, setDetail] = useState('');
   const [reason, setReason] = useState<WithdrawReason | null>(null);
+  const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const ready = code !== null && (code !== 'other' || detail.trim() !== '');
@@ -23,7 +24,7 @@ export function WithdrawScreen({ onWithdraw, onKeep }: {
   const chosen = (): WithdrawReason => code === 'other' ? { reasonCode: code, reasonDetail: detail.trim() } : { reasonCode: code ?? 'skipped' };
 
   const submit = async () => {
-    if (busy || !reason) return;
+    if (busy || !reason || confirmation !== COPY.withdraw.typePhrase) return;
     setBusy(true); setFailed(null);
     try { await onWithdraw(reason); } catch (error) {
       // Never "it failed" when the server may have finished: then the next start shows what happened.
@@ -35,9 +36,15 @@ export function WithdrawScreen({ onWithdraw, onKeep }: {
   if (reason) return <section className="withdraw-screen space-stack" aria-busy={busy}>
     <div className="page-intro"><h1 className="page-title">{COPY.withdraw.confirmTitle}</h1>
       <p className="description">{COPY.withdraw.confirmBody}</p></div>
+    <div className="withdraw-confirmation">
+      <label className="form-label" htmlFor="withdraw-confirmation">{COPY.withdraw.typeLabel}</label>
+      <p className="description">{COPY.withdraw.typeHelp}</p>
+      <TextInput id="withdraw-confirmation" variant="outline" value={confirmation}
+        autoComplete="off" spellCheck={false} onChange={event => setConfirmation(event.target.value)} />
+    </div>
     {failed && <p className="withdraw-error" role="alert">{failed}</p>}
     <div className="action-stack">
-      <Button className="ui-button--full" variant="danger" disabled={busy} onClick={() => void submit()}>{busy ? COPY.withdraw.working : COPY.withdraw.action}</Button>
+      <Button className="ui-button--full" variant="danger" disabled={busy || confirmation !== COPY.withdraw.typePhrase} onClick={() => void submit()}>{busy ? COPY.withdraw.working : COPY.withdraw.action}</Button>
       <Button className="ui-button--full" variant="secondary" disabled={busy} onClick={onKeep}>{COPY.withdraw.keep}</Button>
     </div>
   </section>;
