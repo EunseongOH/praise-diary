@@ -109,7 +109,10 @@ test('leaving midway disposes the GPU scene and a new visit can draw normally', 
   await rediscover(page);
   await expect(page.locator('.rediscover-jar--three[data-ready=true]')).toBeVisible({ timeout: 20000 });
   await readButton(page).click();
-  await page.getByRole('button', { name: '홈', exact: true }).click();
+  // Leave while the note is still being drawn. No actionability wait: on CI's software WebGL one frame can take seconds,
+  // so waiting for the tab to be "stable" let the whole draw finish first (run 48358932696: the reader covered the tab).
+  await page.getByRole('button', { name: '홈', exact: true }).click({ force: true });
+  await expect(reader(page)).toHaveCount(0);
   await expect(page.locator('.rediscover-jar__canvas')).toHaveCount(0);
   await rediscover(page);
   await expect(page.locator('.rediscover-jar--three[data-ready=true]')).toBeVisible({ timeout: 20000 });
