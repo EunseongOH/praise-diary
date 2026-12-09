@@ -197,7 +197,8 @@ test('entry review: first visitor sees brand and monthly introduction, reopening
   await page.screenshot({path:'test-results/entry-first-intro-390.png'});
   await expect(intro).toHaveAttribute('data-artwork-supported','true');
   await expect(intro.locator('[data-entry-artwork-preview="snowflake"]')).toHaveAttribute('data-preview-days','15',{timeout:5000});
-  await expect(intro.locator('[data-entry-artwork-preview="snowflake"] canvas')).toBeAttached({timeout:6000});
+  // Preview growth deliberately uses two canvases (the final artwork + a replay layer).
+  await expect(intro.locator('[data-entry-artwork-preview="snowflake"] .snowflake-artwork canvas').first()).toBeAttached({timeout:6000});
   await intro.getByRole('button',{name:'건너뛰기'}).click();
   await expect(intro).toHaveCount(0);
   await expect(page.getByText('8일의 칭찬')).toBeVisible();
