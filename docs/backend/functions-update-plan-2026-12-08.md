@@ -76,3 +76,22 @@ npx -y firebase-tools@15.37.0 deploy --only functions:dajeongrok --project dajeo
 - 색인: `supportTickets.expiresAt`을 컬렉션 색인 3개로, `message`를 ASC/DESC/CONTAINS로 `fields.patch`한다. 데이터 변경은 없다.
 
 남은 확인: 실제 토스 로그인 상태에서의 문의 접수·조회·타 계정 차단은 실기기 테스트 번들로만 확인할 수 있다(NOT_RUN).
+
+## 8. 3차 업데이트: dailyCleanup만 (2026-12-09, main `a0eda37` = PR #59)
+
+변경: 문서 하나의 오류가 같은 종류의 나머지 정리를 멈추지 않게 했고, 실패와 결과를 구조화 로그(JSON 한 줄)로 남긴다. diaryApi는 이 코드를 호출하지 않으므로 배포하지 않았다.
+
+| 단계 | 근거 | 결과 |
+|---|---|---|
+| 사전 | Rules `ea1dbf3c`(2026-12-04) 그대로, `drafts.expiresAt` TTL ACTIVE, `supportTickets.expiresAt` 색인 4/4 READY, 복합 색인 2개 READY, 정리 쿼리(읽기 전용) 모든 종류 0건·오류 없음 | PASS |
+| 배포 | `firebase deploy --only functions:dajeongrok:dailyCleanup --project dajeongrok-a5f49`, main a0eda37 깨끗한 작업 트리 | `dailycleanup-00005-bay`. diaryApi `-00004-vok`, tossAuth `-00003-yek` 그대로. 서비스 계정·최대 인스턴스·Origin·tossAuth 비밀값·스케줄(`30 4 * * *` Asia/Seoul) 변경 없음 |
+| 스모크 | CORS 정식·QR 204, 외부 403. 인증 없는 `/support`·`/account`·`/archive/search` 401 | PASS |
+| 정리 0건 실행 | 스케줄 작업 수동 실행 | HTTP 200, jsonPayload `{"message":"cleanup",…,"support":0,"failed":[]}`. **실행 경로만 확인한 것이며 삭제 검증은 아니다** |
+| 실제 삭제 | 전용 테스트 계정 `qa-cleanup-probe-20261209`의 가상 문의 2건(`qaProbe: true`, 본문은 출력·로그 없음): 만료 1건, 6시간 뒤 만료 1건. 생성 직후 운영 문의는 이 2건뿐 | 실행 결과 `support: 1`, `failed: []`. 만료 문서는 삭제(404), 만료 전 문서는 남음 → **PASS** |
+| 재실행 | 같은 작업 다시 실행 | `support: 0`. 만료 전 문서 그대로 → 중복 처리·잘못된 삭제 없음 **PASS** |
+| 정리 | 남은 테스트 문서 1건은 직접 삭제 | 운영 문의 0건. 테스트 데이터 남지 않음 |
+| 오류 로그 | 배포 이후 함수 ERROR 로그 | 0건 |
+
+롤백: Cloud Run 트래픽을 `dailycleanup-00004-haz`로 되돌리거나, main `174474c`에서 같은 명령으로 다시 배포한다. 데이터 변경은 없다.
+
+미검증(BLOCKED): 실제 토스 로그인 계정으로 한 일기 저장·재실행 복원·문의 접수. 함수 코드는 배포본을 내려받아 main `174474c`와 비교했다(줄바꿈 외 동일: `GET/POST /support`, 작품 제안, `support_received` 로그 포함). 실제 요청은 테스트 번들 `20261209-12`를 실기기에서 실행해야 한다.
