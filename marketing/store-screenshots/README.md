@@ -56,4 +56,4 @@ node marketing/store-screenshots/scripts/serve.mjs   # → http://127.0.0.1:5292
 
 - 출시 시점의 작품은 12월 눈꽃뿐이에요(1월 붉은 양과 해는 미제작). “달마다 작품으로”는 앞으로의 약속으로 읽힐 수 있어요.
 - 15일은 연구용 시각 단계예요. 앱 소개 미리보기와 같은 단계이고, 12월 목표 수치는 미정(`targetDays: null`)이에요.
-- 앱인토스 문서는 맞춤 이미지를 허용해요(세로 636×1048 PNG, 3장 이상). 다만 카피 합성, 목업, 화면 밖으로 나오는 연출에 대한 기준은 없어요. 그래서 `screens-only` 보수안을 함께 만들었어요.
+- 앱인토스 공식 가이드에 따르면 **스크린샷은 선택 제출**이고 직접 제작한 이미지도 허용해요. 등록 시 세로형은 636×1048 PNG 3장 이상, 가로형은 1504×741 PNG 1장 이상이에요. 연출이 실제 기능을 과장하지 않는지 제출 전 확인하고, `screens-only` 보수안을 유지해요. https://developers-apps-in-toss.toss.im/guide/operation/console-workspace.md

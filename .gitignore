@@ -55,3 +55,6 @@ artifacts/journey/
 marketing/store-screenshots/renders/
 marketing/store-screenshots/shared/app/
 marketing/store-screenshots/dist/
+
+# Generated, standalone legal Hosting files
+dist-legal/
