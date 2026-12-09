@@ -1095,8 +1095,9 @@ test('PRIV-02/03/05/06/07/08: the privacy notice comes before the first save onl
   expect((await collection('drafts').get()).size).toBe(0);
   await save(phone).click();
   await expect(popup(phone)).toContainText('내 칭찬을 안전하게 보관할게요.');
-  // No made-up links: this build has no published terms yet.
-  await expect(popup(phone)).toContainText('정식 출시 전에');
+  // In-app document buttons must work without public URLs; never show draft placeholders.
+  await expect(popup(phone).getByRole('button', { name: '이용약관 보기' })).toBeVisible();
+  await expect(popup(phone).getByRole('button', { name: '개인정보 처리방침 보기' })).toBeVisible();
   await choose(phone, '닫기'); // PRIV-06
   await expect(body(phone)).toHaveValue('안내를 보고 저장할 가상 칭찬');
   expect(await entries()).toEqual([]);

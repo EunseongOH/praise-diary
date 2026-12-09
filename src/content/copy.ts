@@ -141,7 +141,6 @@ export const COPY = {
     body: '다정록은 작성한 칭찬일기와 덧붙인 마음을 저장하고, 나만의 월별 작품을 만드는 데 사용해요.',
     terms: '이용약관 보기',
     privacy: '개인정보 처리방침 보기',
-    notReady: '이용약관과 개인정보 처리방침은 정식 출시 전에 이곳에서 볼 수 있어요.',
     first: '확인하고 첫 칭찬 저장하기',
     again: '확인하고 저장하기',
     /** Shown when an earlier version was confirmed. */

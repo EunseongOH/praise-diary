@@ -36,7 +36,7 @@ function LegalText({ content, onSupport }: { content: string; onSupport: () => v
     })}
   </article>;
 }
-/** Reviewable text from the existing legal drafts, not a publication or consent screen. */
+/** Render current legal text in-app whenever published URLs are not yet configured. */
 export function LegalDraftScreen({ kind, publishedUrl, onSupport }: { kind: 'terms' | 'privacy'; publishedUrl?: string; onSupport: () => void }) {
   if (publishedUrl?.startsWith('https://')) return <div className="legal-document">
     <h1>{kind === 'terms' ? '이용약관' : '개인정보 처리방침'}</h1>
@@ -46,7 +46,6 @@ export function LegalDraftScreen({ kind, publishedUrl, onSupport }: { kind: 'ter
   </div>;
   return <div className="legal-review">
     <h1 className="page-title">{kind === 'terms' ? '이용약관' : '개인정보 처리방침'}</h1>
-    <p className="settings-feedback" role="note">정식 공개 전 검수용 문안이에요. 수탁자·국외 이전 등 일부 정보는 아직 확정되지 않았어요.</p>
     <LegalText content={kind === 'terms' ? terms : privacy} onSupport={onSupport}/>
   </div>;
 }
