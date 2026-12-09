@@ -32,8 +32,11 @@ export function assessLaunch(rootPath=root){
    '20자 이하 앱 설명·고유 appName·앱 이름 초안을 검토하세요.');
  gate('registration_confirmed',evidence.consoleAppRegistered && evidence.verifiedAvailableAppName,
    '콘솔 appName 사용 가능 확인 및 앱 등록 미완료');
- gate('publisher_contacts',Boolean(manifest.publisher.makerDisplayName && manifest.publisher.supportEmail && manifest.publisher.supportContactOrUrl),
-   '제작자·고객 문의 연락처 미입력');
+ const supportInApp = manifest.publisher.supportContactOrUrl?.includes('설정 → 문의하기');
+ const verifiedInAppContact = supportInApp && evidence.supportChannelReady && evidence.consentAndRetentionLegallyReviewed;
+ gate('publisher_contacts',Boolean(manifest.publisher.makerDisplayName && manifest.publisher.supportContactOrUrl &&
+   (manifest.publisher.supportEmail || verifiedInAppContact)),
+   '제작자·고객센터 연락 방법 누락 또는 인앱 문의만 사용할 때 법적 접근성과 답변 경로 검증 미완료');
  gate('legal_urls',Boolean(manifest.publisher.privacyPolicyUrl && manifest.publisher.termsUrl && manifest.publisher.dataControllerLegalName && evidence.privacyTermsPublished),
    '개인정보처리방침/이용약관 실제 게시 URL 및 개인정보처리자 미확정');
  const assets=manifest.assets;
@@ -43,10 +46,13 @@ export function assessLaunch(rootPath=root){
    deps['@apps-in-toss/web-framework'] && deps['@apps-in-toss/devtools'] &&
    exists('apps-in-toss.config.ts') && pkg.scripts['bundle:ait:review']),
    'SDK 3.x apps-in-toss.config.ts / .ait 빌드의 실검수 증거 필요');
- const app=load('src/screens/App.tsx'),store=load('src/data/store.ts');
+ const app=load('src/screens/App.tsx');
+ // A local-only demo still exists for UI QA, but the real release builder forces Firebase with
+ // a verified project/API configuration and refuses missing backend settings.
  gate('production_repository',evidence.durableEntriesAndRecoveryTested &&
-   !(app.includes('loadState, saveState') && store.includes('sessionStorage')),
-   '현재 UI는 sessionStorage 데모 데이터를 사용하고, 영구 사용자 저장 연결이 없음');
+   exists('src/data/realBackend.ts') && Boolean(pkg.scripts['bundle:ait:release']) &&
+   load('scripts/build-ait-review.mjs').includes("VITE_BACKEND !== 'firebase'"),
+   '실사용자 기록 복원 검증 및 Firebase 강제 프로덕션 빌드 계약 확인 필요');
  gate('toss_verification',evidence.realTossCodeExchangeVerified,
    '실제 Apps-in-Toss SDK 인증코드 → 서버 mTLS 교환 미검증');
  gate('auth_and_cross_user',evidence.firebaseOrSupabaseAuthAndRulesVerified && evidence.crossUserPrivacyTestsPassed,
