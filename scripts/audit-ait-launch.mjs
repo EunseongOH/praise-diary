@@ -39,6 +39,20 @@ export function assessLaunch(rootPath=root){
    '제작자·고객센터 연락 방법 누락 또는 인앱 문의만 사용할 때 법적 접근성과 답변 경로 검증 미완료');
  gate('legal_urls',Boolean(manifest.publisher.privacyPolicyUrl && manifest.publisher.termsUrl && manifest.publisher.dataControllerLegalName && evidence.privacyTermsPublished),
    '개인정보처리방침/이용약관 실제 게시 URL 및 개인정보처리자 미확정');
+ // A published notice and the server's persisted consent version must refer to the
+ // same effective policy. Never let a "draft" server version reach a release.
+ const legalEffectiveDate = source => {
+   const match = source.match(/(?:^|\\n)(?:-\\s*)?시행일:\\s*\\*\\*(\\d{4})년\\s*(\\d{1,2})월\\s*(\\d{1,2})일\\*\\*/);
+   return match ? match[1] + '-' + match[2].padStart(2,'0') + '-' + match[3].padStart(2,'0') : '';
+ };
+ const termsEffectiveDate=legalEffectiveDate(load('docs/legal/terms-draft.md'));
+ const privacyEffectiveDate=legalEffectiveDate(load('docs/legal/privacy-policy-draft.md'));
+ const noticeMatch=load('backend/functions/index.mjs').match(/\\bNOTICE_VERSION\\s*=\\s*['"]([^'"]+)['"]/);
+ const noticeVersion=noticeMatch?.[1] ?? '';
+ gate('notice_version', Boolean(termsEffectiveDate && termsEffectiveDate===privacyEffectiveDate &&
+   (noticeVersion===termsEffectiveDate || noticeVersion.startsWith(termsEffectiveDate+'-')) &&
+   !/draft|test|temp/i.test(noticeVersion)),
+   '이용약관·개인정보처리방침의 시행일과 서버 NOTICE_VERSION을 같은 실제 공개 버전으로 확정·배포하세요. 기존 draft 버전으로 정식 출시 금지');
  const assets=manifest.assets;
  gate('marketing_assets',Boolean(assets.appIcon && assets.squareThumbnail && assets.wideThumbnail &&
    assets.portraitScreenshots.length>=3), '앱 아이콘/대표 썸네일/실제 화면 캡처 미준비');
