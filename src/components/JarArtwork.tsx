@@ -131,6 +131,15 @@ export function JarArtwork(props: JarProps) {
     finished.current = true;
     done.current?.();
   };
+  // A change to the OS accessibility preference finishes the current note handoff
+  // without changing the glass renderer or losing the selected diary.
+  useEffect(() => {
+    if (!drawing) return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const finish = () => { if (media.matches) complete(); };
+    media.addEventListener('change', finish);
+    return () => media.removeEventListener('change', finish);
+  }, [drawing]);
   const onReady = (ready: boolean) => {
     if (unavailable) return;
     if (!ready) setUnavailable(true);
