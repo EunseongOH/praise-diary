@@ -65,5 +65,8 @@ test('first visit gathers fictional diary phrases into a living December snowfla
 
   await expect(entry).toHaveAttribute('data-entry-phase', 'hold', { timeout: 3500 });
   await expect(entry.locator('.entry-experience__word')).toHaveCount(0);
+  await expect.poll(() => entry.locator('.entry-experience__artwork-wrap')
+    .evaluate(element => getComputedStyle(element).animationName))
+    .toContain('entry-artwork-breathe');
   await expect(entry).toHaveCount(0, { timeout: 4000 });
 });
