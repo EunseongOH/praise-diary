@@ -42,12 +42,12 @@ export function assessLaunch(rootPath=root){
  // A published notice and the server's persisted consent version must refer to the
  // same effective policy. Never let a "draft" server version reach a release.
  const legalEffectiveDate = source => {
-   const match = source.match(/(?:^|\\n)(?:-\\s*)?시행일:\\s*\\*\\*(\\d{4})년\\s*(\\d{1,2})월\\s*(\\d{1,2})일\\*\\*/);
+   const match = source.match(/(?:^|\n)(?:-\s*)?시행일:\s*\*\*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일\*\*/);
    return match ? match[1] + '-' + match[2].padStart(2,'0') + '-' + match[3].padStart(2,'0') : '';
  };
  const termsEffectiveDate=legalEffectiveDate(load('docs/legal/terms-draft.md'));
  const privacyEffectiveDate=legalEffectiveDate(load('docs/legal/privacy-policy-draft.md'));
- const noticeMatch=load('backend/functions/index.mjs').match(/\\bNOTICE_VERSION\\s*=\\s*['"]([^'"]+)['"]/);
+ const noticeMatch=load('backend/functions/index.mjs').match(/\bNOTICE_VERSION\s*=\s*['"]([^'"]+)['"]/);
  const noticeVersion=noticeMatch?.[1] ?? '';
  gate('notice_version', Boolean(termsEffectiveDate && termsEffectiveDate===privacyEffectiveDate &&
    (noticeVersion===termsEffectiveDate || noticeVersion.startsWith(termsEffectiveDate+'-')) &&
