@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+test('Legal Hosting is generated only from current checked-in policy sources', () => {
+  const stale=path.join(root,'dist-legal','not-in-legal-source.txt');
+  fs.mkdirSync(path.dirname(stale),{recursive:true});
+  fs.writeFileSync(stale,'DO NOT PUBLISH');
+  execFileSync(process.execPath, [path.join(root, 'scripts/build-legal-site.mjs')], { cwd: root, stdio:'pipe' });
+  assert.equal(fs.existsSync(stale),false,'an old file must never be sent to Firebase Hosting');
+  for (const name of ['terms','privacy']) {
+    const html = fs.readFileSync(path.join(root, 'dist-legal', name + '.html'), 'utf8');
+    assert.match(html, /<html lang="ko">/);
+    assert.match(html, /<meta name="viewport"/);
+    assert.match(html, /설정 → 문의하기/);
+    assert.doesNotMatch(html, /검수용|미확정|\[확인 필요\]|준비 중/);
+    assert.match(html, /<h1>.*<\/h1>/);
+    assert.match(html, /<nav aria-label="법률 문서">/);
+  }
+  const privacy = fs.readFileSync(path.join(root, 'dist-legal/privacy.html'), 'utf8');
+  assert.match(privacy, /Google Cloud Korea LLC/);
+  assert.match(privacy, /Google LLC/);
+  assert.match(privacy, /90일/);
+  assert.match(privacy, /<table>/);
+  assert.match(privacy, /<a href="https:\/\/support\.google\.com\//);
+  assert.doesNotMatch(privacy, /href="https:\/\/support\.google\.com\/[^"]*\)"/);
+  const terms = fs.readFileSync(path.join(root, 'dist-legal/terms.html'), 'utf8');
+  assert.match(terms, /제11조/);
+  assert.doesNotMatch(terms, /정식 출시 전/);
+  const config=JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'),'utf8'));
+  assert.equal(config.hosting.public, 'dist-legal');
+  assert.equal(config.hosting.target, 'legal', 'default Firebase Hosting is never a permitted deploy target');
+  assert.equal(config.hosting.site, undefined);
+  assert.equal(config.hosting.cleanUrls, true);
+  const allPaths=config.hosting.headers.find(rule=>rule.source==='**');
+  assert.ok(allPaths,'clean URLs need wildcard HTTP security/cache headers');
+  for (const header of ['Cache-Control','X-Content-Type-Options','Referrer-Policy','Content-Security-Policy','X-Frame-Options'])
+    assert.ok(allPaths.headers.some(item=>item.key===header),header+' must apply to /terms and /privacy, not only *.html');
+  assert.equal(config.firestore.rules, 'backend/firebase/firestore.rules');
+  assert.equal(config.functions[0].source, 'backend');
+});
+
+
+test('in-app policy content remains readable with a public HTTPS policy URL', () => {
+  const file = fs.readFileSync(path.join(root,'src/screens/LegalDraftScreen.tsx'),'utf8');
+  assert.match(file, /<LegalText content=\{kind === 'terms' \? terms : privacy\} onSupport=\{onSupport\}/);
+  assert.match(file, /publishedUrl\?\.startsWith\('https:\/\/'\) &&/);
+  assert.doesNotMatch(file, /if \(publishedUrl\?\.startsWith\('https:\/\/'\)\) return/);
+  assert.match(file, /웹에서 전문 보기/);
+});

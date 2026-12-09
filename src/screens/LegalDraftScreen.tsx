@@ -38,14 +38,13 @@ function LegalText({ content, onSupport }: { content: string; onSupport: () => v
 }
 /** Render current legal text in-app whenever published URLs are not yet configured. */
 export function LegalDraftScreen({ kind, publishedUrl, onSupport }: { kind: 'terms' | 'privacy'; publishedUrl?: string; onSupport: () => void }) {
-  if (publishedUrl?.startsWith('https://')) return <div className="legal-document">
-    <h1>{kind === 'terms' ? '이용약관' : '개인정보 처리방침'}</h1>
-    <p>공개된 문서에서 전체 내용을 확인할 수 있어요.</p>
-    <a href={publishedUrl} target="_blank" rel="noopener noreferrer" className="text-link">문서 전문 보기</a>
-    <button type="button" className="legal-document__support-link" onClick={onSupport}>문의하기로 이동</button>
-  </div>;
+  // Keep the complete current document readable inside the mini app even when
+  // a public HTTPS policy URL exists. External links are a secondary option only.
   return <div className="legal-review">
     <h1 className="page-title">{kind === 'terms' ? '이용약관' : '개인정보 처리방침'}</h1>
     <LegalText content={kind === 'terms' ? terms : privacy} onSupport={onSupport}/>
+    {publishedUrl?.startsWith('https://') && <p className="legal-document__external">
+      <a href={publishedUrl} target="_blank" rel="noopener noreferrer" className="text-link">웹에서 전문 보기</a>
+    </p>}
   </div>;
 }
