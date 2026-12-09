@@ -35,8 +35,8 @@ test('REAL-05: outside Toss the real build never shows a diary screen, never fal
   await expect.poll(() => page.evaluate(() => (window as unknown as { retried?: boolean }).retried)).toBe(true);
   await expect(page.getByRole('alert')).toContainText('연결하지 못했어요.', { timeout: 20_000 });
   await expect(page.getByRole('button', { name: '설정' })).toHaveCount(0);
-  // No Toss code was issued, so nothing was sent to the auth server, Firebase or the diary API. Only the web fonts the
-  // page always loads (index.html) went out.
-  expect(outside.filter(url => !/^https:\/\/(cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)\//.test(url))).toEqual([]);
+  // No Toss code was issued, so nothing was sent to the auth server, Firebase or the diary API, and fonts are bundled:
+  // nothing at all left the app.
+  expect(outside).toEqual([]);
   expect(outside.some(url => url.includes('placeholder'))).toBe(false);
 });

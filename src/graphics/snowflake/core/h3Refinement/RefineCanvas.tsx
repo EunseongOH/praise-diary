@@ -86,7 +86,7 @@ export function RefineCanvas({ is, clock, zoom, fx, fy, debug, label, render = '
     const trims = new WeakMap<HTMLCanvasElement, Trim>();
     const opt = render === 'optimized';
     // research knob (dev only): which optimisation parts are on — ?opt=trim,bands (default both)
-    const parts = new URLSearchParams(location.search).get('opt')?.split(',') ?? ['trim', 'bands'];
+    const parts = (import.meta.env.DEV ? new URLSearchParams(location.search).get('opt')?.split(',') : undefined) ?? ['trim', 'bands'];
     const optTrim = opt && parts.includes('trim'), optBands = opt && parts.includes('bands');
     const single = render === 'single' && !ids && !grey && !coreDbg;
     const bg = getComputedStyle(canvas).backgroundColor || theme.background;
