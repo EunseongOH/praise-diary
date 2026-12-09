@@ -102,7 +102,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
     // allow a short preparation grace period, but fail open to the finished artwork.
     const isSnowflakeGrowth = !artworkStill && theme?.artworkKey === '2026-12/snowflake-v1';
     if (phase === 'gather' && isSnowflakeGrowth) {
-      const safety = window.setTimeout(() => setPhase('hold'), growthFailed ? 400 : growthReady ? 5000 : 2200);
+      const safety = window.setTimeout(() => setPhase('hold'), growthFailed ? 400 : growthReady ? 5000 : 3500);
       return () => window.clearTimeout(safety);
     }
     const wait = index ? durations[index]! : Math.max(0, durations[0]! - brandShown);
