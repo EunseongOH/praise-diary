@@ -12,7 +12,11 @@ export default defineConfig(({ mode }) => {
   return {
     // Fixed at build time. When it is off (the default), the emulator code and the Firebase SDK are left out of the build.
     define: { 'import.meta.env.VITE_DRAFT_SYNC_EMULATOR': JSON.stringify(loadEnv(mode, '.', 'VITE_').VITE_DRAFT_SYNC_EMULATOR ?? '') },
-    plugins: [aitDevtools.vite(), react()],
+    plugins: [aitDevtools.vite(), react(), {
+      // Gowun Batang's CSS lists a .woff fallback after each .woff2; every target WebView reads woff2, so don't ship ~2 MB twice.
+      name: 'woff2-only', enforce: 'pre',
+      transform: (code, id) => id.includes('@fontsource/gowun-batang') && id.endsWith('.css') ? code.replace(/, url\([^)]+\.woff\) format\('woff'\)/g, '') : undefined,
+    }],
     server: { host: '0.0.0.0' },
     ...(journey ? { build: { rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), journey: fileURLToPath(new URL('./journey.html', import.meta.url)) } } } } : {}),
     resolve: { alias: snowflake ? [] : [{ find: /^\.\/snowflake\/SnowflakeArtwork$/, replacement: '/src/graphics/snowflake/disabled.ts' }] },

@@ -11,6 +11,10 @@ import { dropBootSplash, hasBootSplash, markBootSlow } from './lib/bootSplash';
 import { prefetchMonthlyArtwork } from './screens/MonthlyArtworkPreview';
 import { themeFor } from './data/themes';
 import { koreanClock, monthOf } from './lib/date';
+// Fonts ship inside the bundle (same Pretendard 1.3.9 / Gowun Batang files the CDNs served): no request leaves the app
+// for a font, so a blocked or slow CDN can't change the look and no visitor address reaches a font host.
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+import '@fontsource/gowun-batang/400.css';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/components.css';
