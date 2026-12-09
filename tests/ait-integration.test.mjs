@@ -16,11 +16,14 @@ test('AIT 3.x config is tied to registered dajeongrok and has no unnecessary per
   assert.ok(pkg.devDependencies['@apps-in-toss/devtools'].startsWith('^3.'));
   assert.ok(!fs.existsSync(new URL('../granite.config.ts',import.meta.url)));
 });
-test('release is fail-closed until every account, privacy and Toss QA gate is complete',()=>{
+test('release stays fail-closed despite verified real Toss login and diary restore',()=>{
   assert.ok(pkg.scripts['bundle:ait:release'].includes('audit:ait:strict'));
-  assert.equal(m.releaseEvidence.realTossCodeExchangeVerified,false);
-  assert.equal(m.releaseEvidence.durableEntriesAndRecoveryTested,false);
+  assert.equal(m.releaseEvidence.realTossCodeExchangeVerified,true);
+  assert.equal(m.releaseEvidence.durableEntriesAndRecoveryTested,true);
   assert.equal(m.releaseEvidence.crossUserPrivacyTestsPassed,false);
+  assert.equal(m.releaseEvidence.accountBCrossIsolationVerified,false);
+  assert.equal(m.releaseEvidence.operatorReplySeenOnDevice,false);
+  assert.equal(m.releaseEvidence.privacyTermsPublished,false);
 });
 test('review bundle is clearly marked, does not ship personal sample diaries or production signing secrets',()=>{
  const builder=read('scripts/build-ait-review.mjs');
