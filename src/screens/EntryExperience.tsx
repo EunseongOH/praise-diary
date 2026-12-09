@@ -3,14 +3,15 @@ import { createPortal } from 'react-dom';
 import type { MonthTheme } from '../data/types';
 import { SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { bootBrandShownMs } from '../lib/bootSplash';
-import { hasMonthlyArtworkPreview, MonthlyArtworkPreview, prefetchMonthlyArtwork } from './MonthlyArtworkPreview';
+import { hasMonthlyArtworkPreview, MonthlyArtworkPreview, prefetchMonthlyArtwork, prefetchOnboardingGrowth } from './MonthlyArtworkPreview';
 
 export type EntryScenario = 'first' | 'return' | 'empty-return' | 'new-month';
 type Phase = 'brand' | 'intro' | 'reveal' | 'gather' | 'hold' | 'fade';
 
 const phases: Phase[] = ['brand', 'intro', 'reveal', 'gather', 'hold', 'fade'];
-// Brand 1.7 s + introduction 1.8 s + title .6 s + gathering 1.5 s + living artwork 2.2 s + fade .7 s = 8.5 s.
-const durations = [1700, 1800, 600, 1500, 2200, 700];
+// Brand 1.7 s + intro 1.8 s + title .5 s + genuine day-1..15 growth 2.5 s + living hold 1.5 s + fade .5 s = 8.5 s.
+// A slow GPU/worker may add up to 2.2 s of preparation, but can never trap the visitor.
+const durations = [1700, 1800, 500, 2500, 1500, 500];
 const returnBrandDuration = 800;
 
 /** Short fragments from the public, fictional December preview entries ONLY.
@@ -63,6 +64,8 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   // 2027-01 has no live artwork yet. Do not misrepresent an unavailable preview as finished.
   const short = scenario === 'return' || scenario === 'empty-return' || !supportedArtwork;
   const [phase, setPhase] = useState<Phase>('brand');
+  const [growthReady, setGrowthReady] = useState(false);
+  const [growthFailed, setGrowthFailed] = useState(false);
   // The same brand scene was already on screen while signing in (index.html): its time counts, so nothing waits longer.
   const [brandShown] = useState(bootBrandShownMs);
   const callback = useRef(onFinish);
@@ -84,6 +87,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   useEffect(() => {
     if (short) return;
     prefetchMonthlyArtwork(theme, artworkStill);
+    if (!artworkStill) prefetchOnboardingGrowth(theme);
   }, [theme?.month, artworkStill, short]);
   useEffect(() => {
     if (reducedMotion) return;
@@ -94,11 +98,18 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
     // Each scene starts its own clock once it is on screen. Timers set all at once from the start would come due
     // together after a stall (a slow phone starting the artwork renderer) and skip the scenes that show the artwork.
     const index = phases.indexOf(phase);
+    // The gathering words must move in sync with the real, precomputed 1..15 growth;
+    // allow a short preparation grace period, but fail open to the finished artwork.
+    const isSnowflakeGrowth = !artworkStill && theme?.artworkKey === '2026-12/snowflake-v1';
+    if (phase === 'gather' && isSnowflakeGrowth) {
+      const safety = window.setTimeout(() => setPhase('hold'), growthFailed ? 400 : growthReady ? 5000 : 2200);
+      return () => window.clearTimeout(safety);
+    }
     const wait = index ? durations[index]! : Math.max(0, durations[0]! - brandShown);
     const next = phases[index + 1];
     const t = window.setTimeout(() => next ? setPhase(next) : finishRef.current(), wait);
     return () => window.clearTimeout(t);
-  }, [scenario, reducedMotion, short, phase]);
+  }, [scenario, reducedMotion, artworkStill, theme?.artworkKey, short, phase, growthReady, growthFailed]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); finishRef.current(); } };
     document.addEventListener('keydown', escape);
@@ -112,11 +123,13 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   const showBrand = short || phase === 'brand';
   const showMonthly = !short && phase !== 'brand' && phase !== 'intro';
   const isArtworkVisible = phase === 'gather' || phase === 'hold' || phase === 'fade';
-  const gatherWords = phase === 'gather' && !artworkStill && theme?.artworkKey === '2026-12/snowflake-v1';
+  const snowflakeGrowth = !artworkStill && theme?.artworkKey === '2026-12/snowflake-v1';
+  const gatherWords = phase === 'gather' && snowflakeGrowth && growthReady && !growthFailed;
   const title = theme?.title ?? '이번 달의 작품';
   return createPortal(<section ref={dialogRef} tabIndex={-1} className="entry-experience" role="dialog" aria-modal="true"
     aria-label="다정록 첫 만남" data-entry-scenario={scenario} data-entry-phase={phase}
     data-motion={reducedMotion ? 'off' : 'on'} data-artwork-motion={artworkStill ? 'off' : 'on'}
+    data-entry-growth={snowflakeGrowth ? growthFailed ? 'fallback' : growthReady ? 'ready' : 'preparing' : 'disabled'}
     data-brand-art={showBrand ? 'window' : 'none'}
     data-artwork-supported={supportedArtwork ? 'true' : 'false'}>
     {showBrand && <img className="entry-experience__brand-art"
@@ -136,7 +149,12 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
         <h2>{title}</h2>
         <div className="entry-experience__artwork-stage">
           <div className="entry-experience__artwork-wrap" aria-hidden={!isArtworkVisible}>
-            <MonthlyArtworkPreview theme={theme} reducedMotion={artworkStill} />
+            <MonthlyArtworkPreview theme={theme} reducedMotion={artworkStill}
+              growth={snowflakeGrowth ? {
+                active: phase === 'gather',
+                onPrepared: ready => { if (ready) setGrowthReady(true); else setGrowthFailed(true); },
+                onComplete: () => setPhase(current => current === 'gather' ? 'hold' : current),
+              } : undefined} />
           </div>
           {gatherWords && <div className="entry-experience__words" data-entry-words="gather" aria-hidden="true">
             {DECEMBER_PREVIEW_WORDS.map((word, index) =>

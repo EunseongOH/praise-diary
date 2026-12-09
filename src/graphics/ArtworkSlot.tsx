@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import type { DiaryEntry, MonthTheme } from '../data/types';
 import { activeArtworkFor } from './artworkRegistry';
-import type { SnowflakePlayback, SnowflakeVariant } from './snowflake/SnowflakeArtwork';
+import type { SnowflakePlayback, SnowflakeVariant, SnowflakePreviewGrowth } from './snowflake/SnowflakeArtwork';
 
 /** One integration seam for all monthly graphics, including future releases. */
 export type ArtworkSlotProps = {
@@ -15,13 +15,14 @@ export type ArtworkSlotProps = {
   fromWrittenDays?: number;
   variant?: Exclude<SnowflakeVariant, 'tile'>;
   playback?: SnowflakePlayback;
+  previewGrowth?: SnowflakePreviewGrowth;
   onPlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void;
 };
 
 export const snowflakeActive = (theme?: MonthTheme) => activeArtworkFor(theme)?.kind === 'snowflake';
 
 export function ArtworkSlot({ theme, writtenDays, small = false, entries, reducedMotion = false,
-  variant = 'home', playback, onPlaybackState }: ArtworkSlotProps) {
+  variant = 'home', playback, previewGrowth, onPlaybackState }: ArtworkSlotProps) {
   const artwork = activeArtworkFor(theme);
   const Renderer = artwork?.renderer;
   if (Renderer && artwork) {
@@ -32,7 +33,7 @@ export function ArtworkSlot({ theme, writtenDays, small = false, entries, reduce
         <span>눈꽃을 준비하고 있어요.</span>
       </div> : null}>
         <Renderer entries={entries ?? []} reducedMotion={reducedMotion} variant={small ? 'tile' : variant}
-          playback={playback} onPlaybackState={onPlaybackState} label={label} />
+          playback={playback} previewGrowth={previewGrowth} onPlaybackState={onPlaybackState} label={label} />
       </Suspense>
     </div>;
   }

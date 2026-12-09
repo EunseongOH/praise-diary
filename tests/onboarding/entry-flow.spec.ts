@@ -70,3 +70,18 @@ test('first visit gathers fictional diary phrases into a living December snowfla
     .toContain('entry-artwork-breathe');
   await expect(entry).toHaveCount(0, { timeout: 4000 });
 });
+
+
+test('first visit genuinely blooms through the fifteen real preview stages', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/?journey=new&reset=1');
+  const entry = page.getByRole('dialog', { name: '다정록 첫 만남' });
+  await expect(entry).toHaveAttribute('data-entry-growth', 'ready', { timeout: 20000 });
+  await expect(entry).toHaveAttribute('data-entry-phase', 'gather', { timeout: 15000 });
+  const cover = entry.locator('.snowflake-onboarding-growth__cover');
+  await expect(cover).toBeVisible({ timeout: 20000 });
+  await expect.poll(async () => Number(await cover.getAttribute('data-growth-day')), { timeout: 4000 })
+    .toBeGreaterThanOrEqual(2);
+  await expect(entry.locator('[data-growth-status="complete"][data-growth-day="15"]')).toBeVisible({ timeout: 15000 });
+  await expect(entry.locator('.snowflake-artwork[data-live="on"]')).toBeVisible({ timeout: 10000 });
+});
