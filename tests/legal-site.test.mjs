@@ -32,3 +32,12 @@ test('Legal Hosting is generated only from current checked-in policy sources', (
   assert.equal(config.firestore.rules, 'backend/firebase/firestore.rules');
   assert.equal(config.functions[0].source, 'backend');
 });
+
+
+test('in-app policy content remains readable with a public HTTPS policy URL', () => {
+  const file = fs.readFileSync(path.join(root,'src/screens/LegalDraftScreen.tsx'),'utf8');
+  assert.match(file, /<LegalText content=\{kind === 'terms' \? terms : privacy\} onSupport=\{onSupport\}/);
+  assert.match(file, /publishedUrl\?\.startsWith\('https:\/\/'\) &&/);
+  assert.doesNotMatch(file, /if \(publishedUrl\?\.startsWith\('https:\/\/'\)\) return/);
+  assert.match(file, /웹에서 전문 보기/);
+});
