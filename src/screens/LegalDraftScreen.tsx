@@ -4,7 +4,7 @@ import privacy from '../../docs/legal/privacy-policy-draft.md?raw';
 
 const supportLabels = new Set(['설정 → 문의하기', '다정록 앱 내 설정 → 문의하기', '다정록 설정의 문의하기']);
 function inline(text: string, onSupport: () => void): ReactNode[] {
-  return text.split(/(\\*\\*[^*]+\\*\\*|다정록 앱 내 설정 → 문의하기|다정록 설정의 문의하기|설정 → 문의하기)/g)
+  return text.split(/(\*\*[^*]+\*\*|다정록 앱 내 설정 → 문의하기|다정록 설정의 문의하기|설정 → 문의하기)/g)
     .map((span, i) => {
       const emphasized = span.startsWith('**') && span.endsWith('**');
       const content = emphasized ? span.slice(2, -2) : span;
