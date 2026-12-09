@@ -14,7 +14,7 @@
 3. 개인정보 권리 행사를 인앱 문의하기 하나로만 받는 정책이 로그인 불가·탈퇴 후 및 법정대리인 요청에서도 법적 요구를 충족하는지 판단. 검증되지 않은 상태를 법적 PASS로 표시하지 않는다.
 4. Google Cloud Logging `global` 리전 관련 국외 처리·제공 등 추가 고지 필요성 확인.
 5. 출시 체크리스트의 다크 테마 및 앱인토스 콘솔 필수 항목 확인.
-6. 홈페이지가 **기존 Hosting 사이트**를 덮어쓰지 않는지 사이트 목록과 최근 릴리스 검사. 이 구성은 기본 Hosting 사이트에 **법률 문서만** 배포하므로 기존 사이트 콘텐츠가 있다면 배포 금지.
+6. Firebase Hosting의 기존 사이트·릴리스를 조회하고 **전용 사이트와 `legal` target만 사용**한다. 기본 사이트로 배포하는 명령은 금지한다. 실사이트 생성·Target 매핑은 운영자 승인 및 프로젝트 권한 확인 뒤에만 수행한다.
 
 ## Claude Code 실행 순서
 
@@ -28,7 +28,12 @@ npm run build:legal
 npx firebase-tools hosting:sites:list --project dajeongrok-a5f49
 
 # 정식 공개를 승인하고 위 게이트를 확인한 경우에만 실행:
-npx firebase-tools deploy --only hosting --project dajeongrok-a5f49
+# 사전에 기존 사이트를 확인하고 새 법률 전용 사이트를 준비한 뒤,
+# 프로젝트의 .firebaserc에 아래와 같이 실제 site id를 매핑해야 한다.
+npx firebase-tools target:apply hosting legal <확인된-법률-전용-site-id> --project dajeongrok-a5f49
+
+# 기본 Hosting 사이트는 변경하지 않으며 legal target만 배포:
+npx firebase-tools deploy --only hosting:legal --project dajeongrok-a5f49
 ```
 
 - 2026-10-15 이후 프로젝트에는 기본 Firebase Hosting 사이트가 없을 수도 있다.
@@ -38,4 +43,5 @@ npx firebase-tools deploy --only hosting --project dajeongrok-a5f49
 - 정상 공개가 확인된 **다음** `.env.firebase.local`에서 `VITE_TERMS_URL`, `VITE_PRIVACY_URL`을 설정하고
   정식 앱인토스 번들을 새로 빌드한다. 설정값을 코드/문서에서 허구의 URL로 확정하지 않는다.
 - 이전 버전은 정책 변경 시 공개 사이트에 해당 시점의 **변경 전 문서 전문과 시행일을 함께 보존**한다.
+- 빌드 과정에서 `dist-legal/`을 초기화하고 지정된 세 문서만 생성한다. 기존 파일을 배포하는 사고를 예방한다.
 - Firebase Hosting의 배포는 법률 적합성 검토나 앱인토스 출시 승인과 동의어가 아니다.

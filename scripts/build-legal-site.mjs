@@ -70,6 +70,8 @@ function page(title, body, active) {
     '<main id="main-content"><h1>' + esc(title) + '</h1>' + body + '</main>' +
     '<footer>다정록 · 운영자 오은성<br>문의: 토스 앱 → 다정록 → 설정 → 문의하기</footer></body></html>\n';
 }
+// A legal-only deploy must never publish stale files left from an older build.
+fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 for (const { slug, title, file } of sources) {
   const content = fs.readFileSync(path.join(root, file), 'utf8');

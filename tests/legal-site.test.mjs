@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 test('Legal Hosting is generated only from current checked-in policy sources', () => {
+  const stale=path.join(root,'dist-legal','not-in-legal-source.txt');
+  fs.mkdirSync(path.dirname(stale),{recursive:true});
+  fs.writeFileSync(stale,'DO NOT PUBLISH');
   execFileSync(process.execPath, [path.join(root, 'scripts/build-legal-site.mjs')], { cwd: root, stdio:'pipe' });
+  assert.equal(fs.existsSync(stale),false,'an old file must never be sent to Firebase Hosting');
   for (const name of ['terms','privacy']) {
     const html = fs.readFileSync(path.join(root, 'dist-legal', name + '.html'), 'utf8');
     assert.match(html, /<html lang="ko">/);
@@ -28,6 +32,8 @@ test('Legal Hosting is generated only from current checked-in policy sources', (
   assert.doesNotMatch(terms, /정식 출시 전/);
   const config=JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'),'utf8'));
   assert.equal(config.hosting.public, 'dist-legal');
+  assert.equal(config.hosting.target, 'legal', 'default Firebase Hosting is never a permitted deploy target');
+  assert.equal(config.hosting.site, undefined);
   assert.equal(config.hosting.cleanUrls, true);
   assert.equal(config.firestore.rules, 'backend/firebase/firestore.rules');
   assert.equal(config.functions[0].source, 'backend');
