@@ -1,5 +1,5 @@
-/** Cloud Functions (2nd gen) entry. NOT DEPLOYED: deploying needs the Blaze plan, Secret Manager values and the user's
- * approval. Deploy only these three functions, never a bare `firebase deploy`:
+/** Cloud Functions (2nd gen) entry. Production deployment requires authorization.
+ * Deploy only the approved functions, never a bare `firebase deploy`:
  *   firebase deploy --only functions:dajeongrok --project dajeongrok-a5f49   (the codebase holds exactly these three)
  *
  *   tossAuth  POST {code}: Toss one-time code -> mTLS exchange -> HMAC user ID -> Firebase custom token.
@@ -36,9 +36,10 @@ const serviceAccount = 'dajeongrok-functions@dajeongrok-a5f49.iam.gserviceaccoun
 const common = { region: 'asia-northeast3', serviceAccount, invoker: 'public', cors: false, memory: '256MiB', timeoutSeconds: 30 };
 
 initializeApp();
-/** The privacy notice users confirm before their first save. ponytail: a draft version until the real terms and privacy
- * policy are published; changing it asks every user to confirm again before their next save. */
-const NOTICE_VERSION = '2026-12-draft';
+/** The privacy notice users confirm before their first save. The version MUST match
+ * the published terms + privacy policy effective dates. A deployed version change
+ * asks existing accounts to acknowledge again before their next save. */
+const NOTICE_VERSION = '2026-12-10';
 /** Limited retention for closed-account safety records and optional exit feedback.
  * 90 days; old records retain their original retentionUntil until separately migrated.
  * Keep the privacy notice in sync before any deployment. */
