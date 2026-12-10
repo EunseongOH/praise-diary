@@ -23,7 +23,9 @@ test('release stays fail-closed despite verified real Toss login and diary resto
   assert.equal(m.releaseEvidence.crossUserPrivacyTestsPassed,false);
   assert.equal(m.releaseEvidence.accountBCrossIsolationVerified,false);
   assert.equal(m.releaseEvidence.operatorReplySeenOnDevice,false);
-  assert.equal(m.releaseEvidence.privacyTermsPublished,false);
+  assert.equal(m.releaseEvidence.privacyTermsPublished,true);
+ assert.match(m.publisher.termsUrl,/^https:\/\/[^\s/]+\/terms$/);
+ assert.match(m.publisher.privacyPolicyUrl,/^https:\/\/[^\s/]+\/privacy$/);
 });
 test('review bundle is clearly marked, does not ship personal sample diaries or production signing secrets',()=>{
  const builder=read('scripts/build-ait-review.mjs');
