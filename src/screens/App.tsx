@@ -949,8 +949,6 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         } else if (sandboxEntryEnabled) markDeviceEntrySeen(visitStore, todayMonth, artworkIntroduced);
         setEntryScenario(null);
       }} />}
-    {/* The private test against the real server: testers see it on every screen, and enter fake diaries only. */}
-
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
     {JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
     {FULL_FLOW_DEMO && !JOURNEY && <aside className="full-flow-demo-banner">
