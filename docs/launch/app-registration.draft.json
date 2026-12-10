@@ -44,11 +44,27 @@
     "dataControllerAddressOrRequiredContact": null
   },
   "assets": {
-    "appIcon": null,
+    "appIcon": {
+      "status": "VERIFIED_IN_CONSOLE",
+      "verifiedAt": "2026-12-10",
+      "method": "ait-console miniapp_get(iconUri) 조회 후 등록된 파일을 직접 내려받아 PNG 헤더·청크 확인",
+      "format": "PNG",
+      "width": 600,
+      "height": 600,
+      "colorType": "RGB(알파 채널 없음, tRNS 없음) = 불투명 배경",
+      "corners": "정사각형(투명 모서리 불가능한 RGB)",
+      "sha256": "0db8250e530820fa3830ce375f0fac1aeeccdb9d41ff9f2e09bde67e6f636a97",
+      "note": "운영자가 콘솔에 업로드한 로고. 교체·삭제하지 않음. 콘솔 주소는 공개 저장소에 적지 않음"
+    },
     "squareThumbnail": null,
     "wideThumbnail": null,
     "portraitScreenshots": [],
-    "landscapeScreenshot": null
+    "landscapeScreenshot": null,
+    "portraitScreenshotsConsole": {
+      "status": "OPERATOR_REPORTED_NOT_VERIFIED",
+      "reportedAt": "2026-12-10",
+      "note": "운영자는 콘솔에 스크린샷을 업로드했다고 알림. 2026-12-10 콘솔 API(miniapp_get)의 images는 0장으로 응답했고, 임시 저장분은 API 응답에 포함되지 않아 Claude가 직접 확인하지 못함. 제출 전 콘솔 화면에서 세로 636×1048 PNG 3장 이상(가로는 1504×741 1장 이상)인지 운영자가 확인"
+    }
   },
   "releaseEvidence": {
     "consoleAppRegistered": true,

@@ -16,7 +16,9 @@ test('draft app info is within 20 characters with a valid immutable slug candida
 });
 test('verified Toss device login and restore do not waive remaining security and legal gates',()=>{
  assert.equal(result.status,'NOT_READY');
- for(const key of ['auth_and_cross_user','legal_urls','marketing_assets','publisher_contacts','data_controls']) {
+ // marketing_assets left this list on 2026-12-10: the console logo was verified (docs/launch/launch-blockers-2026-12-08.md E).
+ // Its gate logic is still tested below.
+ for(const key of ['auth_and_cross_user','legal_urls','publisher_contacts','data_controls']) {
   assert.ok(result.issues.some(x=>x.key===key && x.level==='blocker'),'expected blocker '+key);
  }
  assert.ok(!result.issues.some(x=>x.key==='toss_verification' || x.key==='production_repository'),
@@ -88,6 +90,7 @@ test('2026 Toss non-game policy: logo mandatory, screenshots optional, game thum
   const m=JSON.parse(fs.readFileSync(new URL('../docs/launch/app-registration.draft.json',import.meta.url),'utf8'));
   put('package.json',fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
   const flagged = key => assessLaunch(root).issues.some(issue=>issue.key===key && issue.level==='blocker');
+  m.assets.appIcon=null;
   put('docs/launch/app-registration.draft.json',JSON.stringify(m));
   assert.equal(flagged('marketing_assets'),true,'without required logo, fail');
   m.assets.appIcon='assets/approved-600x600-logo.png';
