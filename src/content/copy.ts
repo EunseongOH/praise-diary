@@ -146,7 +146,6 @@ export const COPY = {
     changed: '안내 내용이 바뀌어 다시 확인해 주세요.',
     failed: '확인 내용을 저장하지 못했어요. 작성한 글은 그대로 있어요.',
   },
-  liveTest: '비공개 테스트 · 가상의 일기만 입력해 주세요',
   /** Loading per screen (real server only). Never shown as "no diaries". */
   loading: {
     busy: '기록을 불러오고 있어요.',
