@@ -36,15 +36,13 @@ function LegalText({ content, onSupport }: { content: string; onSupport: () => v
     })}
   </article>;
 }
-/** Render current legal text in-app whenever published URLs are not yet configured. */
-export function LegalDraftScreen({ kind, publishedUrl, onSupport }: { kind: 'terms' | 'privacy'; publishedUrl?: string; onSupport: () => void }) {
-  // Keep the complete current document readable inside the mini app even when
-  // a public HTTPS policy URL exists. External links are a secondary option only.
+/** One complete, readable in-app legal document screen for settings AND first-save.
+ * The independently published HTTPS versions remain available from Toss's app
+ * registration, but no in-app link launches an external browser or traps navigation.
+ */
+export function LegalDraftScreen({ kind, onSupport }: { kind: 'terms' | 'privacy'; onSupport: () => void }) {
   return <div className="legal-review">
     <h1 className="page-title">{kind === 'terms' ? '이용약관' : '개인정보 처리방침'}</h1>
     <LegalText content={kind === 'terms' ? terms : privacy} onSupport={onSupport}/>
-    {publishedUrl?.startsWith('https://') && <p className="legal-document__external">
-      <a href={publishedUrl} target="_blank" rel="noopener noreferrer" className="text-link">웹에서 전문 보기</a>
-    </p>}
   </div>;
 }

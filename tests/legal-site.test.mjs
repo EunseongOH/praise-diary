@@ -44,10 +44,13 @@ test('Legal Hosting is generated only from current checked-in policy sources', (
 });
 
 
-test('in-app policy content remains readable with a public HTTPS policy URL', () => {
+test('in-app policy text is complete and never leaves Toss through an external link', () => {
   const file = fs.readFileSync(path.join(root,'src/screens/LegalDraftScreen.tsx'),'utf8');
   assert.match(file, /<LegalText content=\{kind === 'terms' \? terms : privacy\} onSupport=\{onSupport\}/);
-  assert.match(file, /publishedUrl\?\.startsWith\('https:\/\/'\) &&/);
-  assert.doesNotMatch(file, /if \(publishedUrl\?\.startsWith\('https:\/\/'\)\) return/);
-  assert.match(file, /웹에서 전문 보기/);
+  assert.doesNotMatch(file, /publishedUrl|target="_blank"|웹에서 전문 보기|window\.open/);
+  const app = fs.readFileSync(path.join(root,'src/screens/App.tsx'),'utf8');
+  assert.match(app, /<LegalLinks onLegal=\{openLegalFromNotice\}/);
+  assert.match(app, /const openLegalFromNotice/);
+  assert.match(app, /if \(page\.screen === 'legal' && page\.fromNotice\) setNoticeOpen\(true\)/);
+  assert.doesNotMatch(app, /link\.url\?\.startsWith\('https:\/\/'\)|href=\{link\.url\}/);
 });

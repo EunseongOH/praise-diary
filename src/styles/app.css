@@ -420,5 +420,11 @@ body { font-family: var(--font-body); font-size: var(--type-body); line-height: 
 .withdraw-confirmation .ui-field { width: 100%; }
 .withdraw-error { margin: 0; color: var(--ink); font-weight: 600; }
 .legal-links { display: flex; flex-wrap: wrap; gap: var(--gap-controls); }
-.legal-links :is(a,button) { display: inline-flex; align-items: center; min-height: var(--touch); padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dialog .legal-links button {
+  display: inline-flex; align-items: center; min-height: var(--touch);
+  padding: 0; border: 0; background: transparent; color: var(--muted);
+  font: var(--weight-medium) var(--type-supporting)/var(--leading-supporting) var(--font-body);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.dialog .legal-links button:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
 .home-loading { display: grid; justify-items: center; gap: var(--gap-controls); padding: 48px 0; text-align: center; }

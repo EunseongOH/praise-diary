@@ -41,7 +41,7 @@ import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatM
 
 type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
-type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string; legal?: 'terms' | 'privacy' };
+type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string; legal?: 'terms' | 'privacy'; fromNotice?: boolean };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
 const visitStore = JOURNEY ? journeyVisitStore : {
@@ -59,16 +59,15 @@ type LoadState = 'loading' | 'failed' | 'done';
 const ARCHIVE_SERVER_PAGE = 30;
 const newestFirst = (a: DiaryEntry, b: DiaryEntry) => b.entryDate.localeCompare(a.entryDate) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 const LEGAL_LINKS = [
-  { id: 'terms', title: '이용약관', label: COPY.notice.terms, url: import.meta.env.VITE_TERMS_URL as string | undefined },
-  { id: 'privacy', title: '개인정보 처리방침', label: COPY.notice.privacy, url: import.meta.env.VITE_PRIVACY_URL as string | undefined },
+  { id: 'terms', label: COPY.notice.terms },
+  { id: 'privacy', label: COPY.notice.privacy },
 ] as const;
-/** Prefer public HTTPS documents; otherwise open the complete in-app text without placeholders. */
+/** Both entry points (first-save notice and settings) use the same in-app document screen.
+ * Published HTTPS policy URLs are still provided for external distribution, not in-app navigation. */
 function LegalLinks({ onLegal }: { onLegal: (kind: 'terms' | 'privacy') => void }) {
-  return <div className="legal-links">{LEGAL_LINKS.map(link =>
-    link.url?.startsWith('https://')
-      ? <a key={link.id} className="text-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>
-      : <button key={link.id} type="button" className="text-link" onClick={() => onLegal(link.id)}>{link.label}</button>
-  )}</div>;
+  return <nav className="legal-links" aria-label="약관 및 개인정보 안내">{LEGAL_LINKS.map(link =>
+    <button key={link.id} type="button" onClick={() => onLegal(link.id)}>{link.label}</button>
+  )}</nav>;
 }
 function restoreCopy({ draft, edit, stale }: DraftToRestore) {
   const copy = stale ? COPY.draft.stale : edit ? COPY.draft.edit : COPY.draft.new;
@@ -395,8 +394,20 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const back = () => {
     if (savingRef.current || (page.screen === 'boundary' && boundarySavingRef.current)) return;
     if (page.screen === 'write' && (writerBody.trim() || writerTitle.trim()) && !draftSaved) { setLeaveWriting(true); return; }
+    // Returning from the first-save terms/privacy preview must reopen the notice,
+    // not discard or re-create the writer's unsaved draft.
+    if (page.screen === 'legal' && page.fromNotice) setNoticeOpen(true);
     setPage(stack.at(-1) ?? { screen: 'home' });
     setStack(previous => previous.slice(0, -1));
+    window.scrollTo(0, 0);
+  };
+  const openLegalFromNotice = (kind: 'terms' | 'privacy') => {
+    // Intentionally bypass navigate()'s leave-writing guard for this read-only
+    // subpage. The draft session and controlled writer fields stay untouched.
+    if (savingRef.current || !noticeOpen) return;
+    setNoticeOpen(false);
+    setStack(previous => [...previous, page]);
+    setPage({ screen: 'legal', legal: kind, fromNotice: true });
     window.scrollTo(0, 0);
   };
   const toTab = (tab: MainTab) => {
@@ -1036,7 +1047,6 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         noticeRequired={Boolean(backend?.notice.required && backend.notice.confirmed !== backend.notice.required)}
         onNotice={() => setNoticeOpen(true)}/>}
       {page.screen === 'legal' && <LegalDraftScreen kind={page.legal ?? 'terms'}
-        publishedUrl={LEGAL_LINKS.find(item => item.id === page.legal)?.url}
         onSupport={() => navigate({screen:'support'})}/>} 
     </main>
     {bridgeEntry && <div key={bridgeEntry.id} ref={handoffRoot}
@@ -1055,7 +1065,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {noticeOpen && backend && <Dialog title={COPY.notice.title} description={backend.notice.confirmed ? `${COPY.notice.changed} ${COPY.notice.body}` : COPY.notice.body} cancelLabel="닫기"
       confirmLabel={backend.notice.confirmed ? COPY.notice.again : COPY.notice.first} onCancel={() => setNoticeOpen(false)}
       onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
-      <LegalLinks onLegal={kind => { setNoticeOpen(false); navigate({ screen: 'legal', legal: kind }); }}/></Dialog>}
+      <LegalLinks onLegal={openLegalFromNotice}/></Dialog>}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
 }

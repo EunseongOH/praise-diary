@@ -165,6 +165,8 @@ test('terms and privacy contact controls navigate straight to the in-app inquiry
   for (const kind of ['이용약관', '개인정보 처리방침']) {
     await links.getByRole('button', { name: kind, exact: true }).click();
     await expect(page.getByRole('heading', { name: kind, exact: true })).toBeVisible();
+   // The complete in-app document is the only legal view: no external browser trap.
+   await expect(page.getByRole('link', { name: '웹에서 전문 보기' })).toHaveCount(0);
     await page.getByRole('button', { name: '문의하기로 이동' }).first().click();
     await expect(page.getByRole('heading', { name: '문의하기' })).toBeVisible();
     await page.getByRole('button', { name: '뒤로가기' }).click();
