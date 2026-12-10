@@ -48,6 +48,23 @@ npx firebase-tools deploy --only hosting:legal --project dajeongrok-a5f49
 - 빌드 과정에서 `dist-legal/`을 초기화하고 지정된 세 문서만 생성한다. 기존 파일을 배포하는 사고를 예방한다.
 - Firebase Hosting의 배포는 법률 적합성 검토나 앱인토스 출시 승인과 동의어가 아니다.
 
+## 운영 diaryApi의 동의 버전 동기화 (별도 배포)
+
+GitHub 소스 `NOTICE_VERSION=2026-12-10`, 공개 이용약관·개인정보 처리방침의 시행일이 일치하더라도 **배포된 서버는 독립적**이다. 실제 서비스에서 동의 버전 변경을 완료하려면 운영 인증이 가능한 환경에서 다음 단계가 추가로 필요하다.
+
+1. 배포 직전 PR #69가 병합되고 `main` CI가 통과했는지 확인한다.
+2. Firebase 프로젝트와 현재 `diaryApi` 설정을 읽기 전용으로 확인하고 변경 범위가 `NOTICE_VERSION`뿐인지 점검한다.
+3. 백업·삭제·Rules·tossAuth·dailyCleanup은 변경하지 않고 **해당 API 함수만 배포**한다.
+
+```bash
+git pull --ff-only
+npx firebase-tools@15.37.0 deploy --only functions:dajeongrok:diaryApi --project dajeongrok-a5f49
+```
+
+4. 토스 실기기로 인증된 별도 가상 기록 계정에서 `GET account`의 `notice.required`가 `2026-12-10`인지 확인하고, 새 동의 저장 후 `notice.confirmed` 일치 및 재실행·일기 저장을 확인한다. **일기 본문·토큰·UID를 로그로 출력하지 않는다.**
+5. 이미 예전 안내 버전을 확인한 사용자에게는 재동의 안내가 나타나는 것이 의도된 동작이다. 신규 가입·기존 사용자 모두 저장 전 안내를 확인할 수 있어야 한다.
+6. 실제 서버 동기화를 검증하기 전에는 `NOTICE_VERSION` 운영 적용 완료로 기록하거나 정식 출시 조건을 통과 처리하지 않는다.
+
 ## 앱인토스 2026-12-09 공식 등록 기준 (정정)
 
 - 비게임 **앱 로고는 600×600px PNG(배경 불투명, 모서리를 둥글게 자르지 않음)**. 사용자 승인된 완성 시안만 등록한다.
