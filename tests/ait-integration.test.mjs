@@ -23,7 +23,9 @@ test('release stays fail-closed despite verified real Toss login and diary resto
   assert.equal(m.releaseEvidence.crossUserPrivacyTestsPassed,false);
   assert.equal(m.releaseEvidence.accountBCrossIsolationVerified,false);
   assert.equal(m.releaseEvidence.operatorReplySeenOnDevice,false);
-  assert.equal(m.releaseEvidence.privacyTermsPublished,false);
+  assert.equal(m.releaseEvidence.privacyTermsPublished,true);
+ assert.match(m.publisher.termsUrl,/^https:\/\/[^\s/]+\/terms$/);
+ assert.match(m.publisher.privacyPolicyUrl,/^https:\/\/[^\s/]+\/privacy$/);
 });
 test('review bundle is clearly marked, does not ship personal sample diaries or production signing secrets',()=>{
  const builder=read('scripts/build-ait-review.mjs');
@@ -77,4 +79,15 @@ test('AIT sandbox tests REAL idle, first, growth, same-day, completion, reduced 
  assert.match(smoke,/OS prefers-reduced-motion/);
  assert.match(app,/aitReview && sandboxSnowflakeOpen/);
  assert.match(app,/sandboxSnowflakeOpen.*setSandboxSnowflakeOpen\(false\)/);
+});
+
+test('release legal URLs are sourced from the verified published manifest, not from local env overrides',()=>{
+  const builder=read('scripts/build-ait-review.mjs');
+  assert.match(builder,/const registration = JSON\.parse\(readFileSync\('docs\/launch\/app-registration\.draft\.json'/);
+  assert.match(builder,/VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl/);
+  assert.match(builder,/published terms URL mismatch/);
+  assert.match(builder,/published privacy URL mismatch/);
+  assert.equal(m.releaseEvidence.privacyTermsPublished,true);
+  assert.equal(m.publisher.termsUrl,'https://dajeongrok-legal.vercel.app/terms');
+  assert.equal(m.publisher.privacyPolicyUrl,'https://dajeongrok-legal.vercel.app/privacy');
 });

@@ -43,7 +43,7 @@
     "build:journey": "tsc --noEmit && node scripts/dev-journey.mjs build",
     "test:journey": "playwright test -c playwright.journey.config.ts",
     "build:legal": "node scripts/build-legal-site.mjs",
-    "test:legal": "node --test tests/legal-site.test.mjs"
+    "test:legal": "node --test tests/legal-site.test.mjs tests/legal-version-sync.test.mjs"
   },
   "dependencies": {
     "@apps-in-toss/web-framework": "^3.0.2",

@@ -18,10 +18,10 @@ test('verified Toss device login and restore do not waive remaining security and
  assert.equal(result.status,'NOT_READY');
  // marketing_assets left this list on 2026-12-10: the console logo was verified (docs/launch/launch-blockers-2026-12-08.md E).
  // Its gate logic is still tested below.
- for(const key of ['auth_and_cross_user','legal_urls','publisher_contacts','data_controls']) {
+ for(const key of ['auth_and_cross_user','publisher_contacts','data_controls']) {
   assert.ok(result.issues.some(x=>x.key===key && x.level==='blocker'),'expected blocker '+key);
  }
- assert.ok(!result.issues.some(x=>x.key==='toss_verification' || x.key==='production_repository'),
+ assert.ok(!result.issues.some(x=>['toss_verification','production_repository','legal_urls','notice_version'].includes(x.key)),
    'real device account A login and server restore were verified');
 });
 test('never treat local QA or a verified single Toss account as complete launch proof',()=>{
