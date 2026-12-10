@@ -92,6 +92,10 @@ if (real) {
     ...['__DAJEONGROK_REVIEW__', '검수용', 'emulatorUser', 'snowflakeDays', 'get("opt")', "get('opt')"]
       .filter(marker => js.includes(marker)).map(marker => `review/QA code (${marker})`),
     /VITE_DEMO_DATE:"[^"]/.test(js) && 'demo date',
+    // Neither private live-test nor release builds should display the old
+    // tester-only strip above the app. Build provenance remains in ait-build.json.
+    (js.includes('비공개 테스트 · 가상의 일기만 입력해 주세요') ||
+      js.includes('live-test-badge')) && 'obsolete live-test UI banner',
   ].filter(Boolean);
   if (wrong.length) throw Error(`${mode}: the built app is not the real build: ${wrong.join(', ')}`);
 }

@@ -35,6 +35,11 @@ test('review bundle is clearly marked, does not ship personal sample diaries or 
  assert.match(builder,/VITE_SNOWFLAKE_COMPLETION_REPLAY: ''/);
  assert.match(app,/실제 일기나 개인정보를 입력하지 마세요/);
  assert.match(app,/graniteEvent.addEventListener\('backEvent'/);
+ assert.doesNotMatch(app, /live-test-badge|COPY\.liveTest|비공개 테스트 · 가상의 일기만 입력해 주세요/);
+ const copy=read('src/content/copy.ts'),css=read('src/styles/app.css');
+ assert.doesNotMatch(copy,/liveTest: '비공개 테스트/);
+ assert.doesNotMatch(css,/\.live-test-badge/);
+ assert.match(builder,/obsolete live-test UI banner/);
 });
 test('App-in-Toss name, subtitle and long description meet visible console limits',()=>{
  assert.equal(m.product.englishDisplayName,'Dajeongrok');
