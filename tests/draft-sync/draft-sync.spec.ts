@@ -1084,6 +1084,46 @@ test('WD-01..10/12, REAL-07, DEL-16/18: the reason is optional, only the last bu
   expect((await lifecycle().get()).data()).toMatchObject({ status: 'withdrawn' });
 });
 
+
+// Opening either legal document from the initial notice is read-only navigation.
+// A writer's unsaved text survives; returning to the app resumes the same notice
+// without opening a leave-writing dialog or sending any diary content to the server.
+test('PRIV-NAV: first-save legal links use the settings in-app pages and back restores notice and draft', async ({ browser }) => {
+  server.notice = '2026-12-10';
+  const phone = await openDevice(browser);
+  await openWriter(phone);
+  const draftText = '약관 읽고 돌아와도 그대로 남는 가상 칭찬';
+  await body(phone).fill(draftText);
+  await save(phone).click();
+  const notice = popup(phone);
+  await expect(notice).toContainText('내 칭찬을 안전하게 보관할게요.');
+
+  const title = notice.getByRole('heading', { name: '내 칭찬을 안전하게 보관할게요.' });
+  const terms = notice.getByRole('button', { name: '이용약관 보기' });
+  const size = async (locator: ReturnType<Page['locator']>) => locator.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size(title)).toBeGreaterThan(await size(terms));
+  expect(await terms.evaluate(el => getComputedStyle(el).fontWeight)).not.toBe('700');
+  const initialUrl = phone.url();
+  for (const [label, heading] of [
+    ['이용약관 보기', '이용약관'], ['개인정보 처리방침 보기', '개인정보 처리방침'],
+  ]) {
+    await notice.getByRole('button', { name: label }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(phone.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await expect(phone.locator('.legal-document')).toBeVisible();
+    await expect(phone.getByRole('link', { name: '웹에서 전문 보기' })).toHaveCount(0);
+    await expect(phone.getByRole('alertdialog')).toHaveCount(0); // never prompts to abandon unsaved writing
+    expect(phone.url()).toBe(initialUrl); // not a Vercel domain, popup or new navigation
+    await phone.getByRole('button', { name: '뒤로가기' }).click();
+    await expect(body(phone)).toHaveValue(draftText);
+    await expect(notice).toContainText('내 칭찬을 안전하게 보관할게요.');
+  }
+  expect(await entries()).toEqual([]);
+  await choose(phone, '확인하고 첫 칭찬 저장하기');
+  await expect(savedScreen(phone)).toBeVisible();
+  expect((await entries()).map(e => e.body)).toEqual([draftText]);
+});
+
 test('PRIV-02/03/05/06/07/08: the privacy notice comes before the first save only, no text reaches the server before it, and a failed confirmation saves nothing', async ({ browser }) => {
   server.notice = 'notice-ui-1';
   const phone = await openDevice(browser);
