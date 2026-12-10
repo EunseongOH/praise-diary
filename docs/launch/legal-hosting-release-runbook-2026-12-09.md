@@ -1,4 +1,4 @@
-> **2026-12-10 공개 현황:** 아래 Firebase Hosting 절차는 예비/대체 배포 절차이며 **실제 공개 중인 법률 사이트는 별도 Vercel 프로젝트** `dajeongrok-legal`입니다. `https://dajeongrok-legal.vercel.app/terms`와 `https://dajeongrok-legal.vercel.app/privacy`를 배포한 뒤 각각 HTTP 200, 2026-12-10 시행일, 실제 전문을 확인했습니다. 이 작업은 Firebase Hosting·Firestore·Functions를 배포하지 않았습니다. GitHub 소스의 서버 `NOTICE_VERSION=2026-12-10`은 실제 `diaryApi` 재배포 전까지 운영 서버에 반영되지 않습니다. 운영 Functions 변경 여부는 별도로 확인해야 합니다.
+> **2026-12-10 공개 현황:** 아래 Firebase Hosting 절차는 예비/대체 배포 절차이며 **실제 공개 중인 법률 사이트는 별도 Vercel 프로젝트** `dajeongrok-legal`입니다. `https://dajeongrok-legal.vercel.app/terms`와 `https://dajeongrok-legal.vercel.app/privacy`를 배포한 뒤 각각 HTTP 200, 2026-12-10 시행일, 실제 전문을 확인했습니다. 이 작업은 Firebase Hosting·Firestore·Functions를 배포하지 않았습니다. 서버 `NOTICE_VERSION=2026-12-10`은 2026-12-10 `diaryApi`만 재배포하여 운영에 반영했습니다(아래 "배포 기록"). 인증된 실기기 응답 확인은 아직 남아 있습니다.
 
 # 다정록 법률 문서 전용 Firebase Hosting — 안전한 배포 절차
 
@@ -64,6 +64,21 @@ npx firebase-tools@15.37.0 deploy --only functions:dajeongrok:diaryApi --project
 4. 토스 실기기로 인증된 별도 가상 기록 계정에서 `GET account`의 `notice.required`가 `2026-12-10`인지 확인하고, 새 동의 저장 후 `notice.confirmed` 일치 및 재실행·일기 저장을 확인한다. **일기 본문·토큰·UID를 로그로 출력하지 않는다.**
 5. 이미 예전 안내 버전을 확인한 사용자에게는 재동의 안내가 나타나는 것이 의도된 동작이다. 신규 가입·기존 사용자 모두 저장 전 안내를 확인할 수 있어야 한다.
 6. 실제 서버 동기화를 검증하기 전에는 `NOTICE_VERSION` 운영 적용 완료로 기록하거나 정식 출시 조건을 통과 처리하지 않는다.
+
+### 배포 기록 (2026-12-10)
+
+| 항목 | 결과 |
+|---|---|
+| 기준 | `main` 9a794f4 (PR #69), CI 통과, 작업 트리 깨끗함 |
+| 공개 문서 | `/terms`, `/privacy` 모두 HTTPS 200(HSTS). 같은 커밋으로 로컬에서 만든 `npm run build:legal` 결과와 **바이트 단위로 동일**. 시행일 2026년 12월 10일 |
+| 배포 전 운영 | `diaryapi-00004-vok` = 커밋 174474c 소스(배포 원본 내려받아 비교), `NOTICE_VERSION='2026-12-draft'`. tossAuth `-00003-yek`, dailyCleanup `-00005-bay` |
+| 사전 검증 | `check`, `test:legal` 4/4, `test:firebase` 84/84(이전 안내 확인 계정에 새 버전 요구, 확인 전 저장 거부 포함), `test:draft-sync` 45/45(안내 확인 전에는 작성 중인 글을 기기에만 보관), `--dry-run` 통과 |
+| 명령 | `npx firebase-tools@15.37.0 deploy --only functions:dajeongrok:diaryApi --project dajeongrok-a5f49` |
+| 배포 후 | `diaryapi-00005-hig`가 트래픽 100%. 배포 원본이 9a794f4와 동일, `NOTICE_VERSION='2026-12-10'`. tossAuth·dailyCleanup 리비전과 갱신 시각 변경 없음. `ALLOWED_ORIGINS`·서비스 계정·인스턴스·메모리 동일. CLI가 관리하는 `FUNCTION_SIGNATURE_TYPE` 변수만 빠짐(새 CLI 동작, HTTP 응답 정상) |
+| 동작 | CORS: 토스 두 출처 204, 다른 출처 403. 인증 없는 요청 401. 배포 후 오류 로그 0건 |
+| 데이터 | 배포 전후 읽기 전용 메타데이터 비교 결과 동일. 쓰기 없음 |
+| 미실행 | 토스 실기기 인증 계정으로 `notice.required`·재확인·`notice.confirmed`·저장·재실행 복원 확인: 실기기 필요 |
+| 되돌리기 | Cloud Run 트래픽을 `diaryapi-00004-vok`로 되돌리거나 174474c에서 같은 명령으로 재배포. 예전 버전으로 되돌리면 새 버전을 확인한 계정에 다시 확인을 요구함 |
 
 ## 앱인토스 2026-12-09 공식 등록 기준 (정정)
 
