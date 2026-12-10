@@ -41,7 +41,7 @@ jobs:
       - name: Audit Apps-in-Toss launch blockers (report only; not deployment)
         run: |
           npm run audit:ait
-          node --test tests/launch-readiness.test.mjs tests/ait-integration.test.mjs
+          node --test tests/launch-readiness.test.mjs tests/ait-integration.test.mjs tests/ait-candidate.test.mjs
       - name: Verify prototype
         run: npm run check
       - name: Prepare actual React review package

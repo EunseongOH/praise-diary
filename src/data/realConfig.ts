@@ -1,7 +1,7 @@
 /** Public web configuration of the real build. Fails closed on anything missing or unsafe: no demo, no emulator.
- * Three builds exist: the demo (no VITE_BACKEND, sessionStorage only), the emulator tests (VITE_DRAFT_SYNC_EMULATOR, a
- * "demo-" project) and this one. This one reaches only dajeongrok-a5f49, and only as the private live test
- * (VITE_LIVE_TEST=1, fake diaries only) until the published terms and privacy policy have HTTPS addresses. */
+ * This entry point runs for live-test, release-candidate and release builds.
+ * All connect only to dajeongrok-a5f49; the launch notices are the verified
+ * publicly hosted HTTPS terms/privacy pages. Failures never fall back to demo. */
 const PROJECT = 'dajeongrok-a5f49';
 type Env = Record<string, string | boolean | undefined>;
 const https = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s/]+(\/\S*)?$/.test(value) ? value : undefined;
