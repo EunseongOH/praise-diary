@@ -3,18 +3,24 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
-/** QR sandbox ONLY (default): diaries stay in sessionStorage.
- * `live-test`: the private QR test against the real server (dajeongrok-a5f49), for fake diaries only. Its public web
- * config comes from .env.firebase.local (Vite mode "firebase") and is never printed; it needs a clean, committed tree.
- * `release`: the production bundle. Same server, no live-test flag, published terms/privacy URLs required, and only
- * from the commit at origin/main whose CI passed (npm run bundle:ait:release runs audit:ait:strict first).
- * Both Vite and ait build inherit the env; no server secret is compiled (check:secrets scans the unpacked bundle).
- * A real build checks its public config before building and what was really built afterwards: a missing
- * .env.firebase.local must never turn into a demo bundle that looks fine.
+/** Four build modes, each with an explicit purpose:
+ * sandbox (default): local-only QA fixtures, sessionStorage, never submit.
+ * live-test: real Firebase with testing label, fake diaries only, never submit.
+ * candidate: PRODUCTION-EQUIVALENT code/URLs/Firebase without test UI, but marked
+ *   releaseCandidate=true / release=false / doNotSubmit=true until full release gates pass.
+ * release: official submission artifact, available ONLY after audit:ait:strict passes.
+ *
+ * Candidate and release must use clean origin/main with successful CI and the same
+ * production build env. Public Firebase settings come from .env.firebase.local,
+ * but secret material must never be compiled (the unpacked AIT is scanned).
+ * The candidate build exists specifically to permit real-device QA before
+ * launch attestations. It cannot mark any strict launch blocker as resolved.
  */
 const mode = process.argv[2] ?? 'sandbox';
-if (!['sandbox', 'live-test', 'release'].includes(mode)) throw Error(`Unknown mode: ${mode}`);
-const live = mode === 'live-test', release = mode === 'release', real = live || release;
+if (!['sandbox', 'live-test', 'candidate', 'release'].includes(mode)) throw Error(`Unknown mode: ${mode}`);
+const live = mode === 'live-test', candidate = mode === 'candidate', release = mode === 'release';
+const productionSettings = candidate || release;
+const real = live || productionSettings;
 const PROJECT = 'dajeongrok-a5f49';
 const API = `https://asia-northeast3-${PROJECT}.cloudfunctions.net`;
 // Release URLs come from the publicly verified, versioned legal manifest.
@@ -22,8 +28,8 @@ const API = `https://asia-northeast3-${PROJECT}.cloudfunctions.net`;
 const registration = JSON.parse(readFileSync('docs/launch/app-registration.draft.json', 'utf8'));
 const termsUrl = registration.publisher.termsUrl ?? '';
 const privacyUrl = registration.publisher.privacyPolicyUrl ?? '';
-if (release && !registration.releaseEvidence.privacyTermsPublished)
-  throw Error('release: terms and privacy pages are not confirmed public');
+if (productionSettings && !registration.releaseEvidence.privacyTermsPublished)
+  throw Error(`${mode}: terms and privacy pages are not confirmed public`);
 const env = {
   ...process.env,
   VITE_AIT_REVIEW_BUILD: real ? '' : '1',
@@ -37,7 +43,7 @@ const env = {
   VITE_JOURNEY_REVIEW: '',
   VITE_FULL_FLOW_DEMO: '',
   ...(real ? { VITE_LIVE_TEST: live ? '1' : '', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
-  ...(release ? { VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl } : {}),
+  ...(productionSettings ? { VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl } : {}),
 };
 const httpsUrl = value => /^https:\/\/[^\s/]+(\/\S*)?$/.test(value ?? '');
 function run(command, args) {
@@ -53,12 +59,12 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const version = name => JSON.parse(readFileSync(`node_modules/${name}/package.json`, 'utf8')).version;
 
 if (real && git('status', '--porcelain', '--untracked-files=no') !== '') throw Error(`${mode}: commit first, so the bundle can be traced.`);
-if (release) {
+if (productionSettings) {
   git('fetch', '--quiet', 'origin', 'main');
   const head = git('rev-parse', 'HEAD');
-  if (head !== git('rev-parse', 'origin/main')) throw Error('release: build only the commit at origin/main.');
+  if (head !== git('rev-parse', 'origin/main')) throw Error(`${mode}: build only the commit at origin/main.`);
   const runs = JSON.parse(execFileSync('gh', ['run', 'list', '--commit', head, '--json', 'conclusion,status'], { encoding: 'utf8' }));
-  if (!runs.length || runs.some(r => r.status !== 'completed' || r.conclusion !== 'success')) throw Error(`release: CI has not passed for ${head}.`);
+  if (!runs.length || runs.some(r => r.status !== 'completed' || r.conclusion !== 'success')) throw Error(`${mode}: CI has not passed for ${head}.`);
 }
 if (real) {
   // What Vite will see in mode "firebase": .env.firebase.local, then this process's env on top. Values are never printed.
@@ -70,7 +76,7 @@ if (real) {
     resolved.VITE_FIREBASE_PROJECT_ID !== PROJECT && 'VITE_FIREBASE_PROJECT_ID',
     !resolved.VITE_FIREBASE_API_KEY?.trim() && 'VITE_FIREBASE_API_KEY',
     !resolved.VITE_FIREBASE_APP_ID?.trim() && 'VITE_FIREBASE_APP_ID',
-    ...['VITE_AUTH_EXCHANGE_URL', 'VITE_DIARY_API_URL', ...(release ? ['VITE_TERMS_URL', 'VITE_PRIVACY_URL'] : [])]
+    ...['VITE_AUTH_EXCHANGE_URL', 'VITE_DIARY_API_URL', ...(productionSettings ? ['VITE_TERMS_URL', 'VITE_PRIVACY_URL'] : [])]
       .filter(key => !httpsUrl(resolved[key])),
   ].filter(Boolean);
   if (wrong.length) throw Error(`${mode}: missing or wrong public config (.env.firebase.local): ${wrong.join(', ')}`);
@@ -78,7 +84,8 @@ if (real) {
 run(process.platform==='win32'?'npm.cmd':'npm',['run','build',...(real?['--','--mode','firebase']:[])]);
 // Inside the bundle, so a bundle on a phone can be traced to the exact commit. Public data only.
 const info = {
-  app: 'dajeongrok', version: JSON.parse(readFileSync('package.json', 'utf8')).version, sandboxOnly: !real, liveTest: live, release,
+  app: 'dajeongrok', version: JSON.parse(readFileSync('package.json', 'utf8')).version,
+  sandboxOnly: !real, liveTest: live, releaseCandidate: candidate, release, doNotSubmit: !release,
   commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '',
   node: process.version, webFramework: version('@apps-in-toss/web-framework'),
 };
@@ -94,8 +101,8 @@ if (real) {
     !js.includes(`"${API}/diaryApi"`) && 'diary API URL',
     /localhost|127\.0\.0\.1|demo-dajeongrok/.test(js) && 'local or demo server address',
     js.includes('VITE_LIVE_TEST:"1"') !== live && (live ? 'live-test flag missing' : 'live-test flag in a release'),
-    release && !js.includes(`VITE_TERMS_URL:"${termsUrl}"`) && 'published terms URL mismatch',
-    release && !js.includes(`VITE_PRIVACY_URL:"${privacyUrl}"`) && 'published privacy URL mismatch',
+    productionSettings && !js.includes(`VITE_TERMS_URL:"${termsUrl}"`) && 'published terms URL mismatch',
+    productionSettings && !js.includes(`VITE_PRIVACY_URL:"${privacyUrl}"`) && 'published privacy URL mismatch',
     // QA, review and research switches must be compiled out of a real build (fake data, review panels, URL knobs).
     ...['__DAJEONGROK_REVIEW__', '검수용', 'emulatorUser', 'snowflakeDays', 'get("opt")', "get('opt')"]
       .filter(marker => js.includes(marker)).map(marker => `review/QA code (${marker})`),
@@ -147,6 +154,7 @@ if (inside.commit !== info.commit) throw Error('The bundle does not contain this
 if (reader.appName !== 'dajeongrok') throw Error(`Unexpected app name: ${reader.appName}`);
 
 console.log({ sandbox: 'AIT sandbox-only bundle created:', 'live-test': 'AIT private live-test bundle (real server, fake diaries only) created:',
+  candidate: 'AIT PRODUCTION-EQUIVALENT RELEASE CANDIDATE (NOT APPROVED FOR SUBMISSION):',
   release: 'AIT production bundle created:' }[mode], bundles[0]);
 console.log(JSON.stringify({
   file: bundles[0], bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
@@ -155,4 +163,4 @@ console.log(JSON.stringify({
 }, null, 2));
 if (backslashPaths) throw Error('The bundle has "\\" in file names: the path fix (scripts/ait-posix-paths.cjs) did not apply.');
 if (info.dirty) console.log('WARNING: built from uncommitted changes. This bundle cannot be traced to a commit; do not upload it.');
-if (!release) console.log('DO NOT submit this bundle for production review: it is a test bundle.');
+if (!release) console.log('DO NOT submit this bundle for production review: full strict launch gates have NOT passed.');
