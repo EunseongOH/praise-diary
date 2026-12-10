@@ -78,3 +78,14 @@ test('AIT sandbox tests REAL idle, first, growth, same-day, completion, reduced 
  assert.match(app,/aitReview && sandboxSnowflakeOpen/);
  assert.match(app,/sandboxSnowflakeOpen.*setSandboxSnowflakeOpen\(false\)/);
 });
+
+test('release legal URLs are sourced from the verified published manifest, not from local env overrides',()=>{
+  const builder=read('scripts/build-ait-review.mjs');
+  assert.match(builder,/const registration = JSON\.parse\(readFileSync\('docs\/launch\/app-registration\.draft\.json'/);
+  assert.match(builder,/VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl/);
+  assert.match(builder,/published terms URL mismatch/);
+  assert.match(builder,/published privacy URL mismatch/);
+  assert.equal(m.releaseEvidence.privacyTermsPublished,true);
+  assert.equal(m.publisher.termsUrl,'https://dajeongrok-legal.vercel.app/terms');
+  assert.equal(m.publisher.privacyPolicyUrl,'https://dajeongrok-legal.vercel.app/privacy');
+});

@@ -38,8 +38,8 @@
     "workspaceId": null,
     "supportEmail": null,
     "supportContactOrUrl": "다정록 앱 내 설정 → 문의하기",
-    "privacyPolicyUrl": null,
-    "termsUrl": null,
+    "privacyPolicyUrl": "https://dajeongrok-legal.vercel.app/privacy",
+    "termsUrl": "https://dajeongrok-legal.vercel.app/terms",
     "dataControllerLegalName": "오은성",
     "dataControllerAddressOrRequiredContact": null
   },
@@ -77,7 +77,7 @@
     "accountDeletionAndExportTested": false,
     "currentReleaseArtworkApproved": false,
     "mobileTossSandboxQATested": false,
-    "privacyTermsPublished": false,
+    "privacyTermsPublished": true,
     "productionFlagsAndNoDemoDataVerified": false,
     "accessibilityNavigationQAVerified": false,
     "supportChannelReady": false,
@@ -100,7 +100,9 @@
     ],
     "deviceFirestoreTicketCountVerified": false,
     "operatorReplySeenOnDevice": false,
-    "accountBCrossIsolationVerified": false
+    "accountBCrossIsolationVerified": false,
+    "privacyTermsPublishedAt": "2026-12-10",
+    "privacyTermsPublishedEvidence": "Vercel dedicated dajeongrok-legal site, production HTTPS /terms and /privacy both HTTP 200, policy effective date 2026-12-10, no app/backend deployed"
   },
   "registrationEvidence": {
     "source": "user_confirmed_apps_in_toss_console_link",

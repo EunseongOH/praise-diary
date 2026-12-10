@@ -17,6 +17,13 @@ if (!['sandbox', 'live-test', 'release'].includes(mode)) throw Error(`Unknown mo
 const live = mode === 'live-test', release = mode === 'release', real = live || release;
 const PROJECT = 'dajeongrok-a5f49';
 const API = `https://asia-northeast3-${PROJECT}.cloudfunctions.net`;
+// Release URLs come from the publicly verified, versioned legal manifest.
+// A developer's local .env must not silently replace them.
+const registration = JSON.parse(readFileSync('docs/launch/app-registration.draft.json', 'utf8'));
+const termsUrl = registration.publisher.termsUrl ?? '';
+const privacyUrl = registration.publisher.privacyPolicyUrl ?? '';
+if (release && !registration.releaseEvidence.privacyTermsPublished)
+  throw Error('release: terms and privacy pages are not confirmed public');
 const env = {
   ...process.env,
   VITE_AIT_REVIEW_BUILD: real ? '' : '1',
@@ -30,6 +37,7 @@ const env = {
   VITE_JOURNEY_REVIEW: '',
   VITE_FULL_FLOW_DEMO: '',
   ...(real ? { VITE_LIVE_TEST: live ? '1' : '', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
+  ...(release ? { VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl } : {}),
 };
 const httpsUrl = value => /^https:\/\/[^\s/]+(\/\S*)?$/.test(value ?? '');
 function run(command, args) {
@@ -86,8 +94,8 @@ if (real) {
     !js.includes(`"${API}/diaryApi"`) && 'diary API URL',
     /localhost|127\.0\.0\.1|demo-dajeongrok/.test(js) && 'local or demo server address',
     js.includes('VITE_LIVE_TEST:"1"') !== live && (live ? 'live-test flag missing' : 'live-test flag in a release'),
-    release && !js.includes('VITE_TERMS_URL:"https://') && 'terms URL',
-    release && !js.includes('VITE_PRIVACY_URL:"https://') && 'privacy URL',
+    release && !js.includes(`VITE_TERMS_URL:"${termsUrl}"`) && 'published terms URL mismatch',
+    release && !js.includes(`VITE_PRIVACY_URL:"${privacyUrl}"`) && 'published privacy URL mismatch',
     // QA, review and research switches must be compiled out of a real build (fake data, review panels, URL knobs).
     ...['__DAJEONGROK_REVIEW__', '검수용', 'emulatorUser', 'snowflakeDays', 'get("opt")', "get('opt')"]
       .filter(marker => js.includes(marker)).map(marker => `review/QA code (${marker})`),

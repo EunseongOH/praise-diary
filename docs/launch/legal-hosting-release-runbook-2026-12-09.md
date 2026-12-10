@@ -1,3 +1,5 @@
+> **2026-12-10 공개 현황:** 아래 Firebase Hosting 절차는 예비/대체 배포 절차이며 **실제 공개 중인 법률 사이트는 별도 Vercel 프로젝트** `dajeongrok-legal`입니다. `https://dajeongrok-legal.vercel.app/terms`와 `https://dajeongrok-legal.vercel.app/privacy`를 배포한 뒤 각각 HTTP 200, 2026-12-10 시행일, 실제 전문을 확인했습니다. 이 작업은 Firebase Hosting·Firestore·Functions를 배포하지 않았습니다. GitHub 소스의 서버 `NOTICE_VERSION=2026-12-10`은 실제 `diaryApi` 재배포 전까지 운영 서버에 반영되지 않습니다. 운영 Functions 변경 여부는 별도로 확인해야 합니다.
+
 # 다정록 법률 문서 전용 Firebase Hosting — 안전한 배포 절차
 
 이 브랜치에는 앱 Vite 번들과 **완전히 분리된** 정적 법률 문서 호스팅 구성이 있다.
@@ -7,7 +9,7 @@
 
 ## 공개 전 필수 검수
 
-1. 실제 시행일(현재 문서 2026-12-07)과 서버 `NOTICE_VERSION`(현재 `2026-12-draft`)을 실제 게시일/공지 정책과 대조. **게시 이전 날짜부터 공개된 것으로 주장하지 않는다.**
+1. 실제 시행일(현재 문서 2026-12-10)과 서버 소스 `NOTICE_VERSION`(2026-12-10; 운영 배포 전)을 실제 게시일/공지 정책과 대조. **게시 이전 날짜부터 공개된 것으로 주장하지 않는다.**
    - `npm run audit:ait:strict`의 `notice_version` 게이트는 두 법률 문서의 시행일이 일치하고, `NOTICE_VERSION`이 해당 날짜(`YYYY-MM-DD`, 필요한 경우 `-v1` 등 개정번호)로 확정된 경우에만 통과한다.
    - 코드에 버전을 변경하는 것만으로 충분하지 않다. 실제 Functions 배포 후 서버가 반환하는 고지 버전, 저장되는 동의 버전 및 공개 HTTPS 전문이 동일한 정책인지 확인한다. 운영 Functions 업데이트는 별도 승인 대상이다.
 2. 구글 클라우드 수탁자 Google Cloud Korea LLC (운영자 확정), 미국 인증 처리 상대 Google LLC (공식 근거)를 문안에서 구별.
