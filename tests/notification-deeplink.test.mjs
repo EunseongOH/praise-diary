@@ -26,7 +26,7 @@ test('writer deep link reuses auth-ready existing draft/restore flow and leaves 
   assert.match(main,/<App backend=\{backend\} initialIntent=\{initialIntent\}/);
   assert.match(app,/if \(initialIntent\?\.screen === 'write'\) return null;/);
   assert.match(app,/startWrite\(undefined,undefined,'notification'\)/);
-  assert.match(app,/if \(found\) setDraftToRestore/); // draft restore flow must remain intact
+  assert.match(app,/found \? setDraftToRestore/); // draft restore flow must remain intact
   assert.match(app,/openOrAsk\(target\)/);
   assert.match(app,/consumedWriterLink\.current=true/);
   assert.match(app,/return \(\) => window\.clearTimeout\(timer\)/);
