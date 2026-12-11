@@ -26,24 +26,29 @@ export function campaignDeepLink({source,medium,campaign,content}){
 
 
 /** Capture only public campaign tags at cold launch. Native deep links take precedence.
- * In private QR testing, Toss can wrap parameters in URL-encoded JSON (queryParams).
+ * Toss public and private links may wrap parameters in URL-encoded JSON (queryParams).
  * A foreign/malformed native URL never borrows web query parameters. */
+function readTossQuery(search){
+  const params=new URLSearchParams(search);
+  const keys=['utm_source','utm_medium','utm_campaign','utm_content'];
+  if(keys.some(key=>params.has(key))) return readCampaign(params.toString());
+  if(!params.has('queryParams'))return {};
+  try{
+    const raw=JSON.parse(params.get('queryParams'));
+    if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
+    const tags=new URLSearchParams();
+    for(const key of keys) if(Object.hasOwn(raw,key)&&typeof raw[key]==='string')tags.set(key,raw[key]);
+    return readCampaign(tags.toString());
+  }catch{return {};}
+}
 export function readLaunchCampaign(initialURL, webSearch=''){
-  if (!initialURL) return readCampaign(webSearch);
+  if (!initialURL) return readTossQuery(webSearch);
   if (typeof initialURL!=='string'||initialURL.length>4096) return {};
   try {
     const url=new URL(initialURL);
     if (!['intoss:','intoss-private:'].includes(url.protocol)||url.hostname!=='dajeongrok'||url.username||url.password||url.port) return {};
-    const keys=['utm_source','utm_medium','utm_campaign','utm_content'];
-    if(keys.some(key=>url.searchParams.has(key))) return readCampaign(url.search);
-    if(url.protocol==='intoss-private:'&&url.searchParams.has('queryParams')){
-      const raw=JSON.parse(url.searchParams.get('queryParams'));
-      if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
-      const params=new URLSearchParams();
-      for(const key of keys) if(typeof raw[key]==='string')params.set(key,raw[key]);
-      return readCampaign(params.toString());
-    }
-    return readCampaign(webSearch);
+    if(['utm_source','utm_medium','utm_campaign','utm_content','queryParams'].some(key=>url.searchParams.has(key))) return readTossQuery(url.search);
+    return readTossQuery(webSearch);
   }catch{return {};}
 }
 
