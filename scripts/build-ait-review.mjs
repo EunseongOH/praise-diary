@@ -113,7 +113,7 @@ if (real) {
     productionSettings && !js.includes(`VITE_TERMS_URL:"${termsUrl}"`) && 'published terms URL mismatch',
     productionSettings && !js.includes(`VITE_PRIVACY_URL:"${privacyUrl}"`) && 'published privacy URL mismatch',
     // QA, review and research switches must be compiled out of a real build (fake data, review panels, URL knobs).
-    ...['__DAJEONGROK_REVIEW__', '검수용', 'emulatorUser', 'snowflakeDays', 'get("opt")', "get('opt')"]
+    ...['__DAJEONGROK_REVIEW__', 'campaign-operator-qa', '검수용', 'emulatorUser', 'snowflakeDays', 'get("opt")', "get('opt')"]
       .filter(marker => js.includes(marker)).map(marker => `review/QA code (${marker})`),
     /VITE_DEMO_DATE:"[^"]/.test(js) && 'demo date',
     // Neither private live-test nor release builds should display the old
