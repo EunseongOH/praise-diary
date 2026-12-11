@@ -10,7 +10,7 @@
 | 단계 | 이벤트 / 파라미터 | 의미/조건 |
 |---|---|---|
 | JS 부팅 | `dj_boot_started` | 엔트리 모듈 실행. index.html 정적 스플래시의 첫 페인트와 외부 SNS 클릭을 직접 측정하는 것이 **아님**. |
-| 연결 완료 | `dj_app_ready` / `has_entries`, `load_duration` | 실제 Toss 인증·계정/데이터 초기 연결 성공. `load_duration`: <2초, 2~5초, 5~10초, 10초 이상. |
+| 연결 완료 | `dj_app_ready` / `has_entries`, `first_visit`, `load_duration` | 실제 Toss 인증·계정/데이터 초기 연결 성공. `first_visit=yes`는 서버 기준 아직 첫 온보딩을 완료하지 않은 계정으로, 기기 최초 실행이나 앱 설치를 의미하지 않음. `load_duration`: <2초, 2~5초, 5~10초, 10초 이상. |
 | 연결 오류 | `dj_app_connection_failed` / `failure=unavailable` | 인증/서버 초기 연결 실패. 탈퇴 계정 재가입 요구는 예외로 정상 절차이며 오류로 카운트하지 않음. |
 | 장면별 진입 | `dj_onboarding_stage_viewed` / `entry_scenario`, `onboarding_stage`, `flow_variant`, `motion` | 아래 표의 장면이 실제 React 오버레이에 표시된 후 최초 1회. 계정 기준 `first`와 다른 방문 유형 분리. |
 | 온보딩 종료 | `dj_onboarding_finished` / `entry_scenario`, `flow_variant`, `completion_method` | 자동 종료/건너뛰기/Escape 종료 구분. **건너뛰기는 이탈 아님.** |
