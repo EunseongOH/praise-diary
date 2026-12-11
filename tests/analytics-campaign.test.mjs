@@ -36,6 +36,11 @@ test('cold launch uses the native URL, private QR JSON and safe web fallback',()
   assert.deepEqual(readLaunchCampaign(undefined,'?'+query),tags);
   const privateURL='intoss-private://dajeongrok?_deploymentId=test&queryParams='+encodeURIComponent(JSON.stringify({...tags,diary:'private'}));
   assert.deepEqual(readLaunchCampaign(privateURL),tags);
+  const wrapped='?queryParams='+encodeURIComponent(JSON.stringify({...tags,diary:'private'}));
+  assert.deepEqual(readLaunchCampaign('intoss://dajeongrok'+wrapped),tags);
+  assert.deepEqual(readLaunchCampaign(undefined,wrapped),tags);
+  assert.deepEqual(readLaunchCampaign('intoss://dajeongrok?queryParams=bad','?'+query),{});
+  assert.deepEqual(readLaunchCampaign('intoss://dajeongrok'+wrapped+'&utm_source=invalid'),{});
   assert.deepEqual(readLaunchCampaign('intoss://another-app','?'+query),{});
   assert.deepEqual(readLaunchCampaign('intoss://dajeongrok?utm_source=invalid','?'+query),{});
   assert.deepEqual(readLaunchCampaign('intoss-private://dajeongrok?queryParams=bad','?'+query),{});
@@ -47,6 +52,8 @@ test('only HTTPS SDK responses are accepted and operator UI is isolated from rel
   assert.equal(isPublicShareLink('https://user:pass@example.test'),false);
   assert.match(read('src/screens/SettingsScreen.tsx'),/VITE_AIT_REVIEW_BUILD === '1' && import.meta.env.VITE_BACKEND !== 'firebase'/);
   assert.match(read('src/screens/CampaignShareQA.tsx'),/await getTossShareLink\(deepLink\)/);
+  assert.match(read('src/screens/CampaignShareQA.tsx'),/CompactSelect<CampaignSource>/);
+  assert.doesNotMatch(read('src/screens/CampaignShareQA.tsx'),/<(?:select|option)\b/);
   assert.match(read('scripts/build-ait-review.mjs'),/campaign-operator-qa/);
   assert.match(read('src/main.tsx'),/setCampaignAttribution\(initialURL, window.location.search\)/);
 });
