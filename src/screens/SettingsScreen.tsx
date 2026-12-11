@@ -58,7 +58,7 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
         onClick={onReminder} disabled={reminderBusy}/>
       {reminderBusy && <p className="settings-feedback" role="status">알림 설정을 변경하고 있어요.</p>}
       {reminderError && <p className="settings-feedback settings-feedback--error" role="alert">알림 설정을 확인하지 못했어요. 다시 시도해 주세요.</p>}
-    </SettingsSection>
+    </SettingsSection>}
     <SettingsSection title="내 기록">
       <SettingRow title="기록 관리" onClick={onRecords}/>
     </SettingsSection>
