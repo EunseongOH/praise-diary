@@ -929,6 +929,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         const template=import.meta.env.VITE_REMINDER_TEMPLATE_CODE??'';
         const agreement=await requestDiaryReminderAgreement(template);
         if(agreement==='agreementRejected'){setToast('알림을 신청하지 않았어요.');return;}
+        if(agreement==='updateRequired'){setToast('토스 앱을 업데이트한 뒤 다시 시도해 주세요.');return;}
+        if(agreement==='termsRequired'){setToast('토스 앱에서 알림 동의를 확인한 뒤 다시 시도해 주세요.');return;}
         if(agreement!=='newAgreement'&&agreement!=='alreadyAgreed')throw Error('agreement_unavailable');
         const {code}=await User.createAnonymousKeyAuthCode();
         if(!code)throw Error('code_unavailable');
