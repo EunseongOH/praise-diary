@@ -54,10 +54,12 @@ export function reviewEntryMonth(search: string, actualMonth: string): string {
   return requested && /^20\d{2}-(0[1-9]|1[0-2])$/.test(requested) ? requested : actualMonth;
 }
 
-export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, theme, onFinish, onStage }: {
+export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, theme, onFinish, onStage, onStageFinished, onArtworkPrepared }: {
   scenario: EntryScenario; reducedMotion: boolean; artworkReducedMotion?: boolean;
   theme?: MonthTheme; onFinish: (artworkIntroduced: boolean, method: 'automatic' | 'skip' | 'escape', variant: 'short' | 'full', endingStage: Phase) => void;
   onStage?: (phase: Phase, variant: 'short' | 'full') => void;
+  onStageFinished?: (phase: Phase, elapsedMs: number) => void;
+  onArtworkPrepared?: (status: 'ready' | 'fallback' | 'timeout', elapsedMs: number) => void;
 }) {
   const supportedArtwork = hasMonthlyArtworkPreview(theme);
   // The user's setting affects only monthly artwork, not the introductory copy or the 3D jar.
@@ -73,13 +75,39 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   callback.current = onFinish;
   const stageCallback = useRef(onStage);
   stageCallback.current = onStage;
+  const stageFinishedCallback = useRef(onStageFinished);
+  stageFinishedCallback.current = onStageFinished;
+  const artworkCallback = useRef(onArtworkPrepared);
+  artworkCallback.current = onArtworkPrepared;
+  const stageStartedAt = useRef(performance.now() - brandShown);
+  const measuredPhase = useRef<Phase | null>(null);
+  const artworkStartedAt = useRef<number | null>(null);
+  const artworkReported = useRef(false);
+  const completeStage = () => {
+    if (measuredPhase.current === phase) return;
+    measuredPhase.current = phase;
+    stageFinishedCallback.current?.(phase, Math.max(0, performance.now() - stageStartedAt.current));
+  };
+  const advanceTo = (next: Phase) => {
+    completeStage();
+    stageStartedAt.current = performance.now();
+    setPhase(next);
+  };
+  const reportArtwork = (status: 'ready' | 'fallback' | 'timeout') => {
+    if (artworkReported.current) return;
+    artworkReported.current = true;
+    artworkCallback.current?.(status, Math.max(0, performance.now() - (artworkStartedAt.current ?? performance.now())));
+  };
   const completed = useRef(false);
-  useEffect(() => { stageCallback.current?.(phase, short ? 'short' : 'full'); }, [phase, short]);
+  useEffect(() => { stageCallback.current?.(phase, short ? 'short' : 'full');
+    if (phase === 'gather' && artworkStartedAt.current === null) artworkStartedAt.current = performance.now();
+  }, [phase, short]);
   const skipRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const finish = (method: 'automatic' | 'skip' | 'escape' = 'automatic') => {
     if (completed.current) return;
     completed.current = true;
+    completeStage();
     callback.current(!short && supportedArtwork, method, short ? 'short' : 'full', phase);
   };
   const finishRef = useRef(finish);
@@ -111,12 +139,15 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
     // allow a short preparation grace period, but fail open to the finished artwork.
     const isSnowflakeGrowth = !artworkStill && theme?.artworkKey === '2026-12/snowflake-v1';
     if (phase === 'gather' && isSnowflakeGrowth) {
-      const safety = window.setTimeout(() => setPhase('hold'), growthFailed ? 400 : growthReady ? 5000 : 3500);
+      const safety = window.setTimeout(() => {
+        if (!growthReady && !growthFailed) reportArtwork('timeout');
+        advanceTo('hold');
+      }, growthFailed ? 400 : growthReady ? 5000 : 3500);
       return () => window.clearTimeout(safety);
     }
     const wait = index ? durations[index]! : Math.max(0, durations[0]! - brandShown);
     const next = phases[index + 1];
-    const t = window.setTimeout(() => next ? setPhase(next) : finishRef.current(), wait);
+    const t = window.setTimeout(() => next ? advanceTo(next) : finishRef.current(), wait);
     return () => window.clearTimeout(t);
   }, [scenario, reducedMotion, artworkStill, theme?.artworkKey, short, phase, growthReady, growthFailed]);
   useEffect(() => {
@@ -125,7 +156,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
     return () => document.removeEventListener('keydown', escape);
   }, []);
   const advance = () => {
-    if (reducedMotion && !short && phase === 'brand') { setPhase('hold'); return; }
+    if (reducedMotion && !short && phase === 'brand') { advanceTo('hold'); return; }
     finish('skip');
   };
   const newMonth = scenario === 'new-month';
@@ -161,8 +192,8 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
             <MonthlyArtworkPreview theme={theme} reducedMotion={artworkStill}
               growth={snowflakeGrowth ? {
                 active: phase === 'gather',
-                onPrepared: ready => { if (ready) setGrowthReady(true); else setGrowthFailed(true); },
-                onComplete: () => setPhase(current => current === 'gather' ? 'hold' : current),
+                onPrepared: ready => { reportArtwork(ready ? 'ready' : 'fallback'); if (ready) setGrowthReady(true); else setGrowthFailed(true); },
+                onComplete: () => { if (phase === 'gather') advanceTo('hold'); },
               } : undefined} />
           </div>
           {gatherWords && <div className="entry-experience__words" data-entry-words="gather" aria-hidden="true">
