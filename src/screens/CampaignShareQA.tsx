@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { getTossShareLink, share } from '@apps-in-toss/web-framework';
-import { Button } from '../components/ui';
+import { Button, CompactSelect } from '../components/ui';
 import { campaignDeepLink, isPublicShareLink, type CampaignSource } from '../analytics/campaign.mjs';
 import { getCampaignAttribution } from '../analytics/events';
 
@@ -29,15 +29,15 @@ export function CampaignShareQA(){
   };
   return <div data-campaign-operator-qa="true">
     <p className="small-caption">운영자용 비공개 링크 검수 · 분석 전송 없음</p>
-    <label>채널 <select value={source} disabled={busy} onChange={e=>{setSource(e.target.value as CampaignSource);setResult('');setError('');}}>
-      {channels.map(([key,name])=><option key={key} value={key}>{name}</option>)}
-    </select></label>
+    <CompactSelect<CampaignSource> label="홍보 채널" value={source} disabled={busy}
+      options={channels.map(([value,label])=>({value,label}))}
+      onChange={value=>{setSource(value);setResult('');setError('');}}/>
     <p style={{overflowWrap:'anywhere'}}>{deepLink}</p>
     <Button disabled={busy} onClick={()=>void issue()}>{busy?'발급 중…':'토스 공유 링크 발급'}</Button>
     {error&&<p role="alert">{error}</p>}
     {result&&<div>
       <p role="status" style={{overflowWrap:'anywhere',userSelect:'text'}}>{result}</p>
-      <p className="small-caption">SDK 응답입니다. 정식 출시 후 외부 브라우저에서 진입 검증을 마친 뒤 게시하세요.</p>
+      <p className="small-caption">SDK 응답입니다. 실제 인스타그램 등 외부 앱에서 진입 검증을 마친 뒤 게시하세요.</p>
       <Button variant="secondary" onClick={()=>void exportLink()}>주소 공유하기</Button>
     </div>}
     <h3>이번 실행의 UTM</h3>
