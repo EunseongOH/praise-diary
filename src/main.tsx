@@ -1,7 +1,8 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './screens/App';
-import { closeView } from '@apps-in-toss/web-framework';
+import { closeView, Environment } from '@apps-in-toss/web-framework';
+import { parseLaunchIntent } from './navigation/launch-intent.mjs';
 import { Button, EmptyState, Stack } from './components/ui';
 import type { DiaryBackend } from './data/backend';
 import { WithdrawnAccount } from './data/withdrawnAccount';
@@ -20,6 +21,10 @@ import './styles/tokens.css';
 import './styles/app.css';
 import './styles/components.css';
 
+// Read once, before auth/load finishes. Never use a web pathname to bypass a foreign Toss app URL.
+let initialURL: string | undefined;
+try { initialURL = Environment.initialURL; } catch { /* Browser preview or unsupported Toss environment. */ }
+const initialIntent = parseLaunchIntent(initialURL, window.location.pathname);
 const bootStartedAt=performance.now();
 installAnalyticsLifecycle();
 // JS entry point, not proof that the first static pixel was painted or the SNS link was clicked.
@@ -29,7 +34,7 @@ followSafeArea();
 prefetchMonthlyArtwork(themeFor(monthOf(koreanClock(new Date()).date)), matchMedia('(prefers-reduced-motion: reduce)').matches);
 const root = createRoot(document.getElementById('root')!);
 const show = (backend?: DiaryBackend) => root.render(
-  <React.StrictMode><App backend={backend} /></React.StrictMode>,
+  <React.StrictMode><App backend={backend} initialIntent={initialIntent} /></React.StrictMode>,
 );
 // After an account change or "delete all", the screen is removed at once, and the reload clears all memory, including
 // artwork made from diary text.
