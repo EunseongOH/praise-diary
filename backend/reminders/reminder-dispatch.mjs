@@ -38,12 +38,13 @@ export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400})
           if(account.data()?.status!=='active' || !row?.enabled || row.minuteOfDay!==minuteOfDay
              || typeof row.anonKey!=='string' || !row.anonKey){return null;}
           const day=serviceDayKst(at,preference.data()?.boundaryHour??0);
-          if(row.lastAttemptServiceDate===day){return null;}
+          const wallDay=serviceDayKst(at,0);
+          if(row.lastAttemptServiceDate===day || row.lastAttemptKstDate===wallDay){return null;}
           // Index contains no body/title. It is updated atomically with the diary commit.
           const sameDay=userRef.collection('entryIndex').where('entryDate','==',day).limit(1);
           const written=await tx.get(sameDay);
           if(!written.empty){return null;}
-          tx.update(doc.ref,{lastAttemptServiceDate:day});
+          tx.update(doc.ref,{lastAttemptServiceDate:day,lastAttemptKstDate:wallDay});
           return {anonKey:row.anonKey,day};
         });
       }catch{failed++;continue;}
@@ -51,6 +52,9 @@ export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400})
       attempted++;
       // This is a verified, user-initiated schedule. No advertising or content personalization.
       try{
+        // Best-effort recheck immediately before network I/O, after any user opt-out.
+        const latest=(await doc.ref.get()).data();
+        if(!latest?.enabled || latest.minuteOfDay!==minuteOfDay || latest.anonKey!==claim.anonKey){skipped++;continue;}
         const result=await sendMessage({anonKey:claim.anonKey});
         if(result===false)throw Error('not_accepted');
         accepted++;
