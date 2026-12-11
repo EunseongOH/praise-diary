@@ -13,7 +13,7 @@
 | 연결 완료 | `dj_app_ready` / `has_entries`, `first_visit`, `load_duration` | 실제 Toss 인증·계정/데이터 초기 연결 성공. `first_visit=yes`는 서버 기준 아직 첫 온보딩을 완료하지 않은 계정으로, 기기 최초 실행이나 앱 설치를 의미하지 않음. `load_duration`: <2초, 2~5초, 5~10초, 10초 이상. |
 | 연결 오류 | `dj_app_connection_failed` / `failure=unavailable` | 인증/서버 초기 연결 실패. 탈퇴 계정 재가입 요구는 예외로 정상 절차이며 오류로 카운트하지 않음. |
 | 장면별 진입 | `dj_onboarding_stage_viewed` / `entry_scenario`, `onboarding_stage`, `flow_variant`, `motion` | 아래 표의 장면이 실제 React 오버레이에 표시된 후 최초 1회. 계정 기준 `first`와 다른 방문 유형 분리. |
-| 온보딩 종료 | `dj_onboarding_finished` / `entry_scenario`, `flow_variant`, `completion_method` | 자동 종료/건너뛰기/Escape 종료 구분. **건너뛰기는 이탈 아님.** |
+| 온보딩 종료 | `dj_onboarding_finished` / `entry_scenario`, `flow_variant`, `completion_method`, `onboarding_stage` | 자동 종료/건너뛰기/Escape 종료 및 그때 보던 장면 구분. **건너뛰기는 이탈 아님.** |
 | 홈 노출 | `dj_screen_viewed` / `screen=home` | 온보딩 오버레이를 닫은 뒤 실제 홈이 드러난 시점. 이전에는 React 홈이 뒤에 있어도 집계하지 않음. |
 | 첫 홈 안내 | `dj_home_hint_viewed` → `dj_home_hint_dismissed` / `hint_action=write\|dismiss` | 처음 기록이 없는 이용자의 홈 안내 노출·닫기 또는 작성으로 이동을 구분. 작성기 진입의 필수 단계는 아님. |
 | 작성 시작 | `dj_writer_opened` / `mode=new` | 새 일기 작성기 실제로 열림. 편집은 `mode=edit`로 분리. |
