@@ -42,6 +42,9 @@ const env = {
   VITE_DRAFT_SYNC_EMULATOR: '',
   VITE_JOURNEY_REVIEW: '',
   VITE_FULL_FLOW_DEMO: '',
+  // Analytics rollout requires separate published notice/legal review and real-console verification.
+  // Never activate collection through a developer's local .env or a candidate bundle.
+  VITE_BEHAVIOR_ANALYTICS: '',
   ...(real ? { VITE_LIVE_TEST: live ? '1' : '', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
   ...(productionSettings ? { VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl } : {}),
 };

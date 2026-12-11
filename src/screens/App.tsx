@@ -37,6 +37,7 @@ import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artwor
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
+import { track } from '../analytics/events';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
 type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
@@ -234,6 +235,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteAllStage, setDeleteAllStage] = useState<0 | 1 | 2 | 3>(0);
   const [noticeOpen, setNoticeOpen] = useState(false);
+  useEffect(() => { if (backend && noticeOpen) track('dj_notice_viewed',{},true); },[backend,noticeOpen]);
   const [withdrawn, setWithdrawn] = useState(false);
   const [deletePhrase, setDeletePhrase] = useState('');
   const [drawnId, setDrawnId] = useState<string | null>(null);
@@ -350,6 +352,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const currentMonth = page.month ?? todayMonth;
   const monthTheme = themeFor(currentMonth);
   const activeMainTab: MainTab = mainScreens.includes(page.screen) ? page.screen as MainTab : 'home';
+  useEffect(() => {
+    if (backend && ['home','write','rediscover','collection','list','month','graphic','legal'].includes(page.screen))
+      track('dj_screen_viewed',{screen:page.screen as 'home'|'write'|'rediscover'|'collection'|'list'|'month'|'graphic'|'legal'});
+  },[backend,page.screen]);
 
   const persist = (next: PrototypeState) => {
     if (!backend && !saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
@@ -467,6 +473,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setDraftSaved(false);
     setWriteSaveError(null);
     navigate({ screen: 'write', editId: edit?.id });
+    if (backend) track('dj_writer_opened',{mode:edit?'edit':'new'});
   };
   /** Only a draft for this exact write or edit button. Rejects if the drafts cannot be checked safely. */
   const findDraft = async (edit?: DiaryEntry) => {
@@ -549,6 +556,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       savingRef.current = true; setSaving(true);
       try {
         receipt = await writer.commit({ entryDate: writerDate, title: writerTitle, body: writerBody, referencePrompt: selectedPromptText });
+        if (backend) track('dj_diary_saved',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
       } catch (error) {
         const code = error instanceof DraftSyncError ? error.code : 'unavailable';
         setWriteSaveError(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
@@ -705,6 +713,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const lastOnDate = entryToDelete ? artworkEntries(state.entries, monthOf(entryToDelete.entryDate)).filter(e => e.entryDate === entryToDelete.entryDate).length === 1 : false;
   const drawn = state.entries.find(e => e.id === drawnId);
   const completeDraw = (id:string) => {
+    if (backend) track('dj_rediscover_completed');
     setPendingDraw(null);
     setDrawnId(id);
     navigate({screen:'memory'});
@@ -952,6 +961,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
       onFinish={artworkIntroduced => {
+        if (backend) track('dj_onboarding_finished');
         if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
         if (backend) {
           void backend.visit.mark('first').catch(() => {});
@@ -1064,7 +1074,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
     {noticeOpen && backend && <Dialog title={COPY.notice.title} description={backend.notice.confirmed ? `${COPY.notice.changed} ${COPY.notice.body}` : COPY.notice.body} cancelLabel="닫기"
       confirmLabel={backend.notice.confirmed ? COPY.notice.again : COPY.notice.first} onCancel={() => setNoticeOpen(false)}
-      onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
+      onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { track('dj_notice_confirmed'); setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
       <LegalLinks onLegal={openLegalFromNotice}/></Dialog>}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
