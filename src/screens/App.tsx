@@ -28,6 +28,7 @@ import { ReminderOfferDialog } from './ReminderOfferDialog';
 import { requestDiaryReminderAgreement } from '../notifications/tossAgreement';
 import { reminderTimeText } from '../notifications/reminder-time.mjs';
 import type { ReminderState } from '../data/access/reminderGateway';
+import type { LaunchIntent } from '../navigation/launch-intent.mjs';
 import { SupportScreen } from './SupportScreen';
 import { LegalDraftScreen } from './LegalDraftScreen';
 import { TrashScreen } from './TrashScreen';
@@ -85,7 +86,7 @@ function restoreCopy({ draft, edit, stale }: DraftToRestore) {
 /** With a backend, diaries stay in memory only and a save succeeds only after the server confirms it.
  * Without one, this is the sessionStorage demo, and drafts stay on this device.
  */
-export default function App({ backend }: { backend?: DiaryBackend }) {
+export default function App({ backend, initialIntent = null }: { backend?: DiaryBackend; initialIntent?: LaunchIntent }) {
   const [state, setState] = useState<PrototypeState>(() => backend
     ? { ...initialState(), entries: backend.entries, reflections: [],
       boundaryHour: backend.preferences.boundaryHour, reducedMotion: backend.preferences.reducedMotion,
@@ -208,6 +209,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const sandboxEntryEnabled = !backend && (import.meta.env.VITE_AIT_REVIEW_BUILD === '1' || import.meta.env.VITE_ENTRY_ONBOARDING === '1');
   const entryEnabled = Boolean(backend) || sandboxEntryEnabled;
   const [entryScenario, setEntryScenario] = useState<EntryScenario | null>(() => {
+    if (initialIntent?.screen === 'write') return null; // A requested editor is not first-run onboarding.
     const month = monthOf(todayAndYesterday(readClock(), state.boundaryHour).today);
     const hasEntries = total > 0;
     return reviewEntryScenario(window.location.search, hasEntries, month)
@@ -282,6 +284,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [saving, setSaving] = useState(false);
   const [writeSaveError,setWriteSaveError] = useState<string|null>(null);
   const openingDraftRef = useRef(false);
+  const writerLaunchRef = useRef(false);
+  const consumedWriterLink = useRef(false);
   const [draftToRestore, setDraftToRestore] = useState<DraftToRestore | null>(null);
   const nativeBackRef = useRef<() => void>(() => {});
   const [writerTitle, setWriterTitle] = useState('');
@@ -520,7 +524,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       source==='home'?(homeMode==='calendar'?'calendar':'home'):
       source==='list'?'archive':source==='rediscover'?'rediscover':
       source==='detail'||source==='memory'?'record':source==='saved'?'saved':'other';
-    writerOrigin.current=entryContext;
+    writerOrigin.current=writerLaunchRef.current?'notification':entryContext;
+    writerLaunchRef.current=false;
     const now = readClock();
     setNowForPreview(now);
     const draft = restored ?? drafts.create(edit ? contentOf(edit) : { entryDate: requestedDate.current ?? datesAt(now).today, title: '', body: '' },
@@ -581,11 +586,26 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       return () => found ? setDraftToRestore({ ...found, edit, stale: isStale(found, edit) }) : openWriter(edit);
     });
   };
-  const startWrite = (target?: DiaryEntry, date?: string) => {
+  const startWrite = (target?: DiaryEntry, date?: string, origin?: 'notification') => {
     if (draftToRestore) return;
+    writerLaunchRef.current=origin==='notification';
     requestedDate.current = date; // set even if a lookup is still running, so the newest choice is used
     openOrAsk(target);
   };
+  // The authenticated backend is ready before this runs. Reuse the ordinary draft lookup/restore UI:
+  // no new draft session is created if the user already has one. React StrictMode remount cleanup
+  // must not consume the link before the successful scheduled callback actually runs.
+  useEffect(() => {
+    if (initialIntent?.screen!=='write' || consumedWriterLink.current) return;
+    const timer=window.setTimeout(() => {
+      if(consumedWriterLink.current || pageRef.current.screen!=='home' ||
+        openingDraftRef.current || savingRef.current) return;
+      consumedWriterLink.current=true;
+      startWrite(undefined,undefined,'notification');
+    },0);
+    return () => window.clearTimeout(timer);
+  },[initialIntent?.screen]);
+
   const resumeDraft = () => {
     if (!draftToRestore) return;
     const { edit, stale } = draftToRestore;
