@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button } from '../components/ui';
+import { Button, CompactSelect, SegmentedChoice } from '../components/ui';
 import { RECOMMENDED_REMINDERS, reminderTimeText, validReminderMinute } from '../notifications/reminder-time.mjs';
 import './ReminderSettingsScreen.css';
 
@@ -57,16 +57,18 @@ export function ReminderSettingsScreen({ value, currentEnabled = false, saving =
     <p className="small-caption settings-help">알림 시간은 30분 단위로 설정할 수 있어요.</p>
     {choice === 'custom' && <div className="reminder-settings__custom">
       <div className="reminder-settings__time-controls">
-        <label>시간
-          <select value={hour} disabled={saving} onChange={e=>{setHour(Number(e.target.value));setPreview(false);}}>
-            {Array.from({length:24},(_,h)=><option key={h} value={h}>{h<12?'오전':'오후'} {h%12||12}시</option>)}
-          </select>
-        </label>
-        <label>분
-          <select value={minute} disabled={saving} onChange={e=>{setMinute(Number(e.target.value));setPreview(false);}}>
-            <option value={0}>00분</option><option value={30}>30분</option>
-          </select>
-        </label>
+        <div className="reminder-settings__time-field">
+          <span className="small-caption">시간</span>
+          <CompactSelect label="알림 시간" value={String(hour)} disabled={saving}
+            options={Array.from({length:24},(_,h)=>({value:String(h),label:`${h<12?'오전':'오후'} ${h%12||12}시`}))}
+            onChange={value=>{setHour(Number(value));setPreview(false);}}/>
+        </div>
+        <div className="reminder-settings__time-field">
+          <span className="small-caption">분</span>
+          <SegmentedChoice label="알림 분" value={String(minute)} disabled={saving}
+            options={[{value:'0',label:'00분'},{value:'30',label:'30분'}]}
+            onChange={value=>{setMinute(Number(value));setPreview(false);}}/>
+        </div>
       </div>
     </div>}
     <p className="small-caption settings-help">{reminderTimeText(chosen)}에 알려드려요. 이미 칭찬일기를 작성한 날은 보내지 않아요.</p>
