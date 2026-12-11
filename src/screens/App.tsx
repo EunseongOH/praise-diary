@@ -1110,6 +1110,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onClick={() => setSandboxSnowflakeOpen(true)} aria-label="테스트 도구: 12월 눈꽃 렌더링 테스트">테스트 도구</button>}
     </div>}
     {aitReview && sandboxSnowflakeOpen && <SandboxSnowflakeQA onClose={() => setSandboxSnowflakeOpen(false)} />}
+    {reminderOfferVisible && page.screen==='home' && !entryScenario &&
+      <ReminderOfferDialog onChoose={()=>{setReminderOfferVisible(false);navigate({screen:'reminder'});}}
+        onDismiss={()=>setReminderOfferVisible(false)}/>}
+
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
       onStageFinished={(stage, elapsedMs) => { if (backend) track('dj_onboarding_stage_finished',{
@@ -1203,10 +1207,18 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
         motionSaving={motionSaving} motionError={motionError} onBoundary={() => { setBoundaryError(false); navigate({screen:'boundary'}); }}
         onReducedMotion={checked => void saveReducedMotion(checked)}
-        {...(REMINDER_UI_PREVIEW?{onReminder:() => navigate({screen:'reminder'})}:{})}
+        {...(reminderAvailable?{onReminder:()=>{setReminderError(false);navigate({screen:'reminder'});},
+          onReminderToggle:toggleReminder,reminderEnabled:reminderValue.enabled,
+          reminderTime:reminderValue.enabled && reminderValue.minuteOfDay!==null?reminderTimeText(reminderValue.minuteOfDay):null,
+          reminderBusy:reminderSaving||reminderLoading,reminderError}:{})}
         onRecords={() => navigate({screen:'records'})} onSupport={() => navigate({screen:'support'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
-      {REMINDER_UI_PREVIEW && page.screen === 'reminder' && <ReminderSettingsScreen value={null} onCancel={back}/>}
+      {reminderAvailable && page.screen === 'reminder' && <ReminderSettingsScreen
+        value={reminderValue.enabled?reminderValue.minuteOfDay:null}
+        saving={reminderSaving||reminderLoading} error={reminderError}
+        onConfirm={minute=>{void chooseReminderTime(minute);}}
+        previewMode={!backend?.reminder}
+        onCancel={back}/>} 
       {page.screen === 'boundary' && <BoundarySettingsScreen hour={state.boundaryHour}
         saving={boundarySaving} error={boundaryError}
         onSave={hour => { void saveBoundary(hour).then(saved => { if (saved) back(); }); }}
