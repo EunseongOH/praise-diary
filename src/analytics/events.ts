@@ -8,6 +8,7 @@ const enabled=import.meta.env.VITE_BACKEND==='firebase'&&import.meta.env.VITE_BE
 export type FunnelEvent =
   | 'dj_boot_started' | 'dj_app_ready' | 'dj_app_connection_failed'
   | 'dj_onboarding_stage_viewed' | 'dj_onboarding_finished'
+  | 'dj_home_hint_viewed' | 'dj_home_hint_dismissed'
   | 'dj_writer_opened' | 'dj_writer_save_attempted'
   | 'dj_notice_viewed' | 'dj_notice_confirmed' | 'dj_notice_confirm_failed' | 'dj_diary_saved'
   | 'dj_diary_save_failed' | 'dj_screen_viewed' | 'dj_rediscover_completed'
@@ -27,6 +28,7 @@ export type FunnelProperties={
   motion?:'default'|'reduced';
   completion_method?:'automatic'|'skip'|'escape';
   load_duration?:'lt_2s'|'2_to_5s'|'5_to_10s'|'gte_10s';
+  hint_action?:'write'|'dismiss';
   last_step?:FunnelStep;
   last_onboarding_stage?:OnboardingStage;
 };
@@ -39,6 +41,7 @@ const allowed:Record<keyof FunnelProperties,readonly string[]>={
   flow_variant:['full','short'],motion:['default','reduced'],
   completion_method:['automatic','skip','escape'],
   load_duration:['lt_2s','2_to_5s','5_to_10s','gte_10s'],
+  hint_action:['write','dismiss'],
   last_step:['boot','connection','onboarding','home','writer','notice','save','saved'],
   last_onboarding_stage:['brand','intro','reveal','gather','hold','fade'],
 };
