@@ -47,7 +47,7 @@
     "audit:ait:candidate": "node scripts/audit-ait-candidate.mjs",
     "bundle:ait:candidate": "npm run audit:ait:candidate && node scripts/build-ait-review.mjs candidate && npm run check:secrets",
     "test:ait:candidate": "node --test tests/ait-candidate.test.mjs",
-    "test:analytics": "node --test tests/analytics-campaign.test.mjs tests/analytics-first-visit.test.mjs"
+    "test:analytics": "node --test tests/analytics-campaign.test.mjs tests/analytics-first-visit.test.mjs tests/analytics-retention.test.mjs"
   },
   "dependencies": {
     "@apps-in-toss/web-framework": "^3.0.2",
