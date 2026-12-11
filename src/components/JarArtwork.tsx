@@ -6,7 +6,8 @@ import { JOURNEY_NO_GPU } from '../data/journeyReview';
 import { chosenExposedRoll, pileFor, registerPileTable, svgPile } from '../dev/glassLab/pile';
 import nestedTable from '../dev/glassLab/pile-nested-table.json';
 
-// Only the precomputed B positions are shipped (3D and its SVG fallback). Do not simulate 15-note gravity on a phone.
+// All approved 3D B poses, including the 2-roll exception, are precomputed at build time.
+// The SVG fallback shares this exact table. No live gravity simulation on the user's phone.
 registerPileTable(nestedTable as Record<string, number[]>);
 
 /**

@@ -6,6 +6,7 @@ import path from 'node:path';
 /** Four build modes, each with an explicit purpose:
  * sandbox (default): local-only QA fixtures, sessionStorage, never submit.
  * live-test: real Firebase with testing label, fake diaries only, never submit.
+ * reminder-qa: PRIVATE real-account device QA with approved reminder consent and UI ON; sending still OFF.
  * candidate: PRODUCTION-EQUIVALENT code/URLs/Firebase without test UI, but marked
  *   releaseCandidate=true / release=false / doNotSubmit=true until full release gates pass.
  * release: official submission artifact, available ONLY after audit:ait:strict passes.
@@ -17,8 +18,9 @@ import path from 'node:path';
  * launch attestations. It cannot mark any strict launch blocker as resolved.
  */
 const mode = process.argv[2] ?? 'sandbox';
-if (!['sandbox', 'live-test', 'candidate', 'release'].includes(mode)) throw Error(`Unknown mode: ${mode}`);
-const live = mode === 'live-test', candidate = mode === 'candidate', release = mode === 'release';
+if (!['sandbox', 'live-test', 'reminder-qa', 'candidate', 'release'].includes(mode)) throw Error(`Unknown mode: ${mode}`);
+const live = mode === 'live-test', reminderQA = mode === 'reminder-qa';
+const candidate = mode === 'candidate' || reminderQA, release = mode === 'release';
 const productionSettings = candidate || release;
 const real = live || productionSettings;
 const PROJECT = 'dajeongrok-a5f49';
@@ -46,11 +48,11 @@ const env = {
   // Never activate collection through a developer's local .env or a candidate bundle.
   VITE_BEHAVIOR_ANALYTICS: '',
   // Deliberately fail-closed for all distributable bundles. A separate reviewed rollout enables these.
-  VITE_REMINDER_FEATURE_ENABLED: '',
+  VITE_REMINDER_FEATURE_ENABLED: reminderQA ? '1' : '',
   VITE_REMINDER_UI_PREVIEW: '',
   VITE_REMINDER_SENDING_ENABLED: '',
-  VITE_REMINDER_API_URL: '',
-  VITE_REMINDER_TEMPLATE_CODE: '',
+  VITE_REMINDER_API_URL: reminderQA ? `${API}/reminderApi` : '',
+  VITE_REMINDER_TEMPLATE_CODE: reminderQA ? 'dajeongrok-diary-reminder' : '',
   ...(real ? { VITE_LIVE_TEST: live ? '1' : '', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
   ...(productionSettings ? { VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl } : {}),
 };
@@ -93,7 +95,7 @@ if (real) {
 run(process.platform==='win32'?'npm.cmd':'npm',['run','build',...(real?['--','--mode','firebase']:[])]);
 // Inside the bundle, so a bundle on a phone can be traced to the exact commit. Public data only.
 const info = {
-  app: 'dajeongrok', version: JSON.parse(readFileSync('package.json', 'utf8')).version,
+  app: 'dajeongrok', reminderQA, version: JSON.parse(readFileSync('package.json', 'utf8')).version,
   sandboxOnly: !real, liveTest: live, releaseCandidate: candidate, release, doNotSubmit: !release,
   commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '',
   node: process.version, webFramework: version('@apps-in-toss/web-framework'),
@@ -164,6 +166,7 @@ if (reader.appName !== 'dajeongrok') throw Error(`Unexpected app name: ${reader.
 
 console.log({ sandbox: 'AIT sandbox-only bundle created:', 'live-test': 'AIT private live-test bundle (real server, fake diaries only) created:',
   candidate: 'AIT PRODUCTION-EQUIVALENT RELEASE CANDIDATE (NOT APPROVED FOR SUBMISSION):',
+  'reminder-qa': 'AIT PRIVATE REMINDER QA — TESTER DEVICE ONLY (NOT FOR PRODUCTION):',
   release: 'AIT production bundle created:' }[mode], bundles[0]);
 console.log(JSON.stringify({
   file: bundles[0], bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
