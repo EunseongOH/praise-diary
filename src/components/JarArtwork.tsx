@@ -6,8 +6,19 @@ import { JOURNEY_NO_GPU } from '../data/journeyReview';
 import { chosenExposedRoll, pileFor, registerPileTable, svgPile } from '../dev/glassLab/pile';
 import nestedTable from '../dev/glassLab/pile-nested-table.json';
 
-// Only the precomputed B positions are shipped (3D and its SVG fallback). Do not simulate 15-note gravity on a phone.
-registerPileTable(nestedTable as Record<string, number[]>);
+// Only precomputed B positions are shipped (3D and SVG). Never settle a pile on a phone.
+// The 2-roll stage takes the pre-settled left/right pair remaining after removing the third
+// roll from the validated 3-roll B pile. That pair is supported by the glass floor.
+// Reuse the individual poses after a draw: extracting either independent roll doesn't shift the other.
+const table = nestedTable as Record<string, number[]>;
+const twoRolls = table['nested:3:3.5:0'];
+if (!twoRolls || twoRolls.length !== 12) throw new Error('two-note pile table is missing');
+registerPileTable({
+  ...table,
+  'nested:2:3.5:-1': [...twoRolls],
+  'nested:2:3.5:0': twoRolls.slice(6),
+  'nested:2:3.5:1': twoRolls.slice(0, 6),
+});
 
 /**
  * WebGL is deliberately opt-in until real iOS/Android Toss WebView verification.
