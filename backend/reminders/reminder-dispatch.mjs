@@ -14,8 +14,9 @@ export const serviceDayKst = (at,boundaryHour=0) => {
   return new Date(adjusted+KST_OFFSET_MS).toISOString().slice(0,10);
 };
 
-export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400}) {
-  if(!db||typeof sendMessage!=='function'||!Number.isInteger(maxUsers)||maxUsers<1||maxUsers>1000)throw Error('reminder_config');
+export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400,maxConcurrent=8}) {
+  if(!db||typeof sendMessage!=='function'||!Number.isInteger(maxUsers)||maxUsers<1||maxUsers>1000
+    || !Number.isInteger(maxConcurrent)||maxConcurrent<1||maxConcurrent>16)throw Error('reminder_config');
   return async function dispatch() {
     const at=now(), minuteOfDay=minuteSlotKst(at);
     // Firestore composite COLLECTION_GROUP index: enabled ASC, minuteOfDay ASC.
@@ -23,7 +24,11 @@ export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400})
       .where('minuteOfDay','==',minuteOfDay).limit(maxUsers+1).get();
     const docs=list.docs.slice(0,maxUsers);
     let skipped=0,attempted=0,accepted=0,failed=0;
-    for(const doc of docs){
+    // Bounded concurrency: a slow 5s API response must not delay 400 users beyond the 540s scheduler timeout.
+    // Each document is claimed under a Firestore transaction before it reaches the network.
+    let index=0;
+    const worker=async()=>{while(index<docs.length){
+      const doc=docs[index++];
       if(doc.id!=='current'){skipped++;continue;}
       const userRef=doc.ref.parent.parent;
       if(!userRef || userRef.parent.id!=='users'){skipped++;continue;}
@@ -60,13 +65,17 @@ export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400})
         const life=(await db.collection('userLifecycle').doc(uid).get()).data();
         if(life?.status!=='active' || !latest?.enabled || latest.contentEpoch!==life.contentEpoch ||
            latest.minuteOfDay!==minuteOfDay || latest.anonKey!==claim.anonKey){skipped++;continue;}
+        // A diary may be saved after the transactional claim; skip it if it appeared before dispatch.
+        const newlyWritten=await userRef.collection('entryIndex').where('entryDate','==',claim.day).limit(1).get();
+        if(!newlyWritten.empty){skipped++;continue;}
         const result=await sendMessage({anonKey:claim.anonKey});
         if(result===false)throw Error('not_accepted');
         accepted++;
         // A concurrent disable should never resurrect the target key or enable reminders.
         await doc.ref.update({lastSuccessServiceDate:claim.day}).catch(()=>{});
       }catch{failed++;}
-    }
+    }};
+    await Promise.all(Array.from({length:Math.min(maxConcurrent,docs.length)},()=>worker()));
     return {slot:minuteOfDay,eligible:docs.length,attempted,accepted,skipped,failed,
       truncated:list.size>maxUsers};
   };
