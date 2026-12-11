@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
+import { closeView, graniteEvent, User } from '@apps-in-toss/web-framework';
 import { DraftSyncError, type ArchiveSearchRequest, type CommitReceipt, type EntryIndex, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
 import type { DiaryBackend, LoadedEntries } from '../data/backend';
 import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } from '../data/draftRecovery';
@@ -24,6 +24,10 @@ import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
 import { SettingsScreen, BoundarySettingsScreen, RecordsSettingsScreen } from './SettingsScreen';
 import { ReminderSettingsScreen } from './ReminderSettingsScreen';
+import { ReminderOfferDialog } from './ReminderOfferDialog';
+import { requestDiaryReminderAgreement } from '../notifications/tossAgreement';
+import { reminderTimeText } from '../notifications/reminder-time.mjs';
+import type { ReminderState } from '../data/access/reminderGateway';
 import { SupportScreen } from './SupportScreen';
 import { LegalDraftScreen } from './LegalDraftScreen';
 import { TrashScreen } from './TrashScreen';
@@ -292,6 +296,24 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [leaveWriting, setLeaveWriting] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
   const [artworkPhase, setArtworkPhase] = useState<'preparing'|'replaying'|'settled'>('settled');
+  const [reminderValue,setReminderValue]=useState<ReminderState>({enabled:false,minuteOfDay:null,offered:false});
+  const [reminderLoading,setReminderLoading]=useState(Boolean(backend?.reminder));
+  const [reminderSaving,setReminderSaving]=useState(false);
+  const reminderSavingRef=useRef(false);
+  const [reminderError,setReminderError]=useState(false);
+  const [reminderOfferEntryId,setReminderOfferEntryId]=useState<string|null>(null);
+  const [reminderOfferVisible,setReminderOfferVisible]=useState(false);
+  const reminderAvailable=Boolean(backend?.reminder)||REMINDER_UI_PREVIEW;
+  useEffect(()=>{
+    if(!backend?.reminder)return;
+    let current=true;
+    void backend.reminder.get().then(value=>{
+      if(current){setReminderValue(value);setReminderLoading(false);setReminderError(false);}
+    },()=>{
+      if(current){setReminderLoading(false);setReminderError(true);}
+    });
+    return()=>{current=false;};
+  },[backend?.reminder]);
   const [showArtworkWait, setShowArtworkWait] = useState(false);
   const [motionSaving, setMotionSaving] = useState(false);
   const motionSavingRef = useRef(false);
@@ -299,6 +321,31 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [boundarySaving, setBoundarySaving] = useState(false);
   const boundarySavingRef = useRef(false);
   const [boundaryError, setBoundaryError] = useState(false);
+
+  // First real save only. Wait until the saved artwork reports settled plus 2.5s.
+  // An unavailable server, a backgrounded page or a previous offer must NEVER create a fake opt-in.
+  useEffect(()=>{
+    if(!reminderOfferEntryId || !reminderAvailable || page.screen!=='home' ||
+       homeFeedback?.eventId!==reminderOfferEntryId || artworkPhase!=='settled' ||
+       reminderLoading || reminderError || reminderValue.offered || reminderValue.enabled)return;
+    let active=true;
+    const timer=window.setTimeout(()=>{
+      if(backend?.reminder){
+        void backend.reminder.markOffer().then(first=>{
+          if(!active)return;
+          setReminderValue(current=>({...current,offered:true}));
+          setReminderOfferEntryId(null);
+          if(first && pageRef.current.screen==='home')setReminderOfferVisible(true);
+        },()=>{if(active)setReminderOfferEntryId(null);});
+      }else if(REMINDER_UI_PREVIEW){
+        setReminderValue(current=>({...current,offered:true}));
+        setReminderOfferEntryId(null);
+        setReminderOfferVisible(true);
+      }
+    },2500);
+    return()=>{active=false;window.clearTimeout(timer);};
+  },[reminderOfferEntryId,reminderAvailable,page.screen,homeFeedback?.eventId,
+    artworkPhase,reminderLoading,reminderError,reminderValue.offered,reminderValue.enabled,backend?.reminder]);
 
   // Announce the new screen after a save; a removed submit button must not leave
   // screen-reader and keyboard users without a meaningful focus target.
