@@ -638,7 +638,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // An incomplete server month cannot establish how many distinct days existed before save.
     // Keep the confirmed record but do not invent a growth step from partial history.
     const mode = closed || !monthReady ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
-    if (backend && !page.editId && mode === 'complete' && target)
+    if (backend && receipt && !page.editId && mode === 'complete' && target)
       track('dj_monthly_goal_reached');
     const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (backend) {
