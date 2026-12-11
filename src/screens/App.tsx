@@ -966,11 +966,11 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
       onStage={(stage, variant) => {
-        if (backend) track('dj_onboarding_stage_viewed',{entry_scenario:entryScenario,onboarding_stage:stage,flow_variant:variant,
+        if (backend) track('dj_onboarding_stage_viewed',{entry_scenario:entryScenario ?? undefined,onboarding_stage:stage,flow_variant:variant,
           motion:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'reduced':'default'},true);
       }}
       onFinish={(artworkIntroduced, method, variant) => {
-        if (backend) track('dj_onboarding_finished',{entry_scenario:entryScenario,completion_method:method,flow_variant:variant});
+        if (backend) track('dj_onboarding_finished',{entry_scenario:entryScenario ?? undefined,completion_method:method,flow_variant:variant});
         if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
         if (backend) {
           void backend.visit.mark('first').catch(() => {});
