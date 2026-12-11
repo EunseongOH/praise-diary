@@ -268,6 +268,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     ? { storage: { ...createDeviceStorage(nativeNav), scope: backend.scope, migrateV1: false }, sync: backend }
     : { storage: createDeviceStorage(nativeNav, JOURNEY ? journeyDraftScope() : FULL_FLOW_DEMO ? 'full-flow-preview' : 'browser-preview') }));
   const draftWriter = useRef<DraftSession | null>(null);
+  const writerOrigin = useRef<'home'|'calendar'|'archive'|'rediscover'|'record'|'saved'|'other'>('other');
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [writeSaveError,setWriteSaveError] = useState<string|null>(null);
@@ -462,6 +463,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   }, [nativeNav]);
 
   const openWriter = (edit?: DiaryEntry, restored?: LocalDraftV2) => {
+    const source=pageRef.current.screen;
+    const entryContext:typeof writerOrigin.current =
+      source==='home'?(homeMode==='calendar'?'calendar':'home'):
+      source==='list'?'archive':source==='rediscover'?'rediscover':
+      source==='detail'||source==='memory'?'record':source==='saved'?'saved':'other';
+    writerOrigin.current=entryContext;
     const now = readClock();
     setNowForPreview(now);
     const draft = restored ?? drafts.create(edit ? contentOf(edit) : { entryDate: requestedDate.current ?? datesAt(now).today, title: '', body: '' },
@@ -481,7 +488,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setDraftSaved(false);
     setWriteSaveError(null);
     navigate({ screen: 'write', editId: edit?.id });
-    if (backend) track('dj_writer_opened',{mode:edit?'edit':'new'});
+    if (backend) track('dj_writer_opened',{mode:edit?'edit':'new',entry_context:entryContext});
   };
   /** Only a draft for this exact write or edit button. Rejects if the drafts cannot be checked safely. */
   const findDraft = async (edit?: DiaryEntry) => {
@@ -558,7 +565,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
     // A user tap, NOT the automatic retry after accepting first-save privacy/terms.
-    if (backend && !afterNotice) track('dj_writer_save_attempted',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
+    if (backend && !afterNotice) track('dj_writer_save_attempted',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',entry_context:writerOrigin.current});
     // The privacy notice comes before the first save on the server. The text on screen stays as it is.
     if (backend?.notice.required && backend.notice.confirmed !== backend.notice.required) { setNoticeOpen(true); return; }
     let receipt: CommitReceipt | undefined;
@@ -574,7 +581,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
           if (!page.editId) {
             const day=relativeDay(writerDate,serviceDate(new Date(backend.now()),state.boundaryHour));
             track('dj_diary_written',{entry_day:day==='past'?'older':day,
-              write_count_band:currentWriteCountBand(total)});
+              write_count_band:currentWriteCountBand(total),entry_context:writerOrigin.current});
           }
         }
       } catch (error) {
