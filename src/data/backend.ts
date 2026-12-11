@@ -1,6 +1,7 @@
 import type { AccountEpochs, ArchiveSearchPage, ArchiveSearchRequest, DraftSyncGateway, EntryIndex, EntryRecord, NoticeState, ReflectionRecord, SupportInput, SupportTicket, TrashedEntry, UserPreferences, WithdrawReason } from './access/contract.ts';
 import type { FirestoreDiaryRepository } from './access/firestoreRepository.ts';
 import type { MonthId } from './types.ts';
+import type { ReminderGateway } from './access/reminderGateway.ts';
 
 /** What this account has already seen. Stored per account on the server (artworkSeen), never per device. */
 export type AccountVisit = {
@@ -26,6 +27,8 @@ export type DiaryBackend = {
    * "delete all", so the app starts again from the server. */
   onAccountChanged: () => void;
   preferences: UserPreferences;
+  /** Only available when the real notification endpoint and approved template are configured. */
+  reminder?:ReminderGateway;
   visit: AccountVisit;
   /** The month on the home screen at start, already loaded: its diaries and their reflection counts. */
   startMonth: MonthId;
