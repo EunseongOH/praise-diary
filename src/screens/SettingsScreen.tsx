@@ -29,10 +29,12 @@ export function formatBoundaryHour(hour: number): string {
 }
 
 export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, motionError,
-  onBoundary, onReducedMotion, onRecords, onSupport, onLegal }: {
+  onBoundary, onReducedMotion, onRecords, onSupport, onLegal, onReminder }: {
   boundaryHour: number; reducedMotion: boolean; motionSaving: boolean; motionError: boolean;
   onBoundary: () => void; onReducedMotion: (checked: boolean) => void;
   onRecords: () => void; onSupport: () => void; onLegal: (kind: 'terms' | 'privacy') => void;
+  /** Preview-only until server persistence, template approval and delivery are deployed. */
+  onReminder?: () => void;
 }) {
   return <div className="settings-screen">
     <SettingsSection title="기록과 사용 환경">
@@ -45,6 +47,7 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
         변경하지 못했어요. 다시 시도해 주세요.
       </p>}
     </SettingsSection>
+    {onReminder && <SettingsSection title="알림"><SettingRow title="칭찬 기록 알림" description="원하는 시간에 하루 한 번, 나를 위한 다정한 한 줄을 떠올려요." onClick={onReminder}/></SettingsSection>}
     <SettingsSection title="내 기록">
       <SettingRow title="기록 관리" onClick={onRecords}/>
     </SettingsSection>
