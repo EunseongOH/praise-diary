@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "appName": "dajeongrok",
+  "campaign": {
+    "medium": "organic_social",
+    "name": "launch_2026_12",
+    "content": "profile_01",
+    "issuedAt": "2026-12-12",
+    "evidence": "운영자가 SDK 발급 결과 4개를 전달. 링크 대상 및 UTM 실기기/콘솔 수신 미검증.",
+    "links": {
+      "instagram": "https://tossminiapp.com/s/BCp6xbws",
+      "youtube": "https://tossminiapp.com/s/b9LGxaUr",
+      "tiktok": "https://tossminiapp.com/s/tTONhdcl",
+      "x": "https://tossminiapp.com/s/F0jqXIf6"
+    }
+  },
+  "behaviorAnalytics": {
+    "requested": true,
+    "approved": false,
+    "privacyNoticePublishedRef": null,
+    "platformProcessingReviewRef": null,
+    "lawfulBasisAndConsentReviewRef": null,
+    "verificationPlanRef": null
+  },
+  "automaticReminder": {
+    "requested": false,
+    "reason": "토스 템플릿 승인 보고와 실제 운영 API/기기 수신 검증은 별개. 자동 발송은 별도 운영 전환."
+  }
+}
