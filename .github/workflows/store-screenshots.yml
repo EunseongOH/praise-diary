@@ -1,0 +1,60 @@
+name: Dajeongrok store screenshot PNGs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/store-screenshots-20261209]
+    paths:
+      - 'marketing/store-screenshots/**'
+      - '.github/workflows/store-screenshots.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  create-marketing-pngs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Capture only fake diary screens
+        run: node marketing/store-screenshots/scripts/capture-app.mjs
+      - name: Generate approved Floating Memories concepts
+        run: node marketing/store-screenshots/scripts/render.mjs floating-memories
+      - name: Verify 4 output PNGs and exact dimensions
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const base='marketing/store-screenshots/renders/floating-memories/serif/';
+          for(const id of ['01','02','03','04']){
+            const file=base+id+'.png', b=fs.readFileSync(file);
+            const signature=Buffer.from('89504e470d0a1a0a','hex');
+            if(!b.subarray(0,8).equals(signature)||b.readUInt32BE(16)!==636||b.readUInt32BE(20)!==1048)
+              throw Error('Bad screenshot output '+file);
+            console.log(file, b.length, 'bytes - PNG 636x1048');
+          }
+          NODE
+      - name: Upload review PNGs (not a public release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dajeongrok-store-screenshots-floating-memories
+          path: |
+            marketing/store-screenshots/renders/floating-memories/serif/01.png
+            marketing/store-screenshots/renders/floating-memories/serif/02.png
+            marketing/store-screenshots/renders/floating-memories/serif/03.png
+            marketing/store-screenshots/renders/floating-memories/serif/04.png
+          if-no-files-found: error
+          retention-days: 14

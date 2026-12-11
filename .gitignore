@@ -54,3 +54,8 @@ artifacts/journey/
 
 # Generated, standalone legal Hosting files
 dist-legal/
+
+# Store screenshots: generated (reproducible with the scripts in marketing/store-screenshots)
+marketing/store-screenshots/renders/
+marketing/store-screenshots/shared/app/
+marketing/store-screenshots/dist/
