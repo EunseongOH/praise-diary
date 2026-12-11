@@ -18,6 +18,7 @@ export type OnboardingStage='brand'|'intro'|'reveal'|'gather'|'hold'|'fade';
 type FunnelStep='boot'|'connection'|'onboarding'|'home'|'writer'|'notice'|'save'|'saved';
 export type FunnelProperties={
   has_entries?:'yes'|'no';
+  first_visit?:'yes'|'no';
   mode?:'new'|'edit';
   first_record?:'yes'|'no';
   screen?:'home'|'write'|'rediscover'|'collection'|'list'|'month'|'graphic'|'legal';
@@ -33,7 +34,7 @@ export type FunnelProperties={
   last_onboarding_stage?:OnboardingStage;
 };
 const allowed:Record<keyof FunnelProperties,readonly string[]>={
-  has_entries:['yes','no'],mode:['new','edit'],first_record:['yes','no'],
+  has_entries:['yes','no'],first_visit:['yes','no'],mode:['new','edit'],first_record:['yes','no'],
   screen:['home','write','rediscover','collection','list','month','graphic','legal'],
   failure:['unavailable','conflict','expired','other'],
   entry_scenario:['first','return','empty-return','new-month'],
