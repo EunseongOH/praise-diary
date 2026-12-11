@@ -23,6 +23,7 @@ import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot 
 import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
 import { SettingsScreen, BoundarySettingsScreen, RecordsSettingsScreen } from './SettingsScreen';
+import { ReminderSettingsScreen } from './ReminderSettingsScreen';
 import { SupportScreen } from './SupportScreen';
 import { LegalDraftScreen } from './LegalDraftScreen';
 import { TrashScreen } from './TrashScreen';
@@ -40,10 +41,12 @@ import { makeId } from '../lib/id';
 import { currentWriteCountBand, shortDurationBucket, track } from '../analytics/events';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
-type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
+type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'reminder' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string; legal?: 'terms' | 'privacy'; fromNotice?: boolean };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
+// UI review only: no permission SDK call and no persistence/dispatch while previewing.
+const REMINDER_UI_PREVIEW = import.meta.env.VITE_REMINDER_UI_PREVIEW === '1' && import.meta.env.VITE_LIVE_TEST !== '1';
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
 const visitStore = JOURNEY ? journeyVisitStore : {
   getItem: (key: string) => window.localStorage.getItem(key),
@@ -878,7 +881,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     home: COPY.appName, rediscover: '꺼내보기', memory: '꺼내보기', collection: '도감',
     month: formatMonth(currentMonth), graphic: formatMonth(currentMonth), list: page.day ? `${formatDay(page.day)}의 칭찬` : page.month ? `${formatMonth(page.month)}의 칭찬` : '내가 남긴 칭찬',
     detail: '칭찬일기', write: page.editId ? '칭찬 수정하기' : COPY.write.title, saved: '칭찬 남기기',
-    settings: '설정', boundary: '하루가 바뀌는 시간', 'locked-month': formatMonth(currentMonth),
+    settings: '설정', boundary: '하루가 바뀌는 시간', reminder: '칭찬 기록 알림', 'locked-month': formatMonth(currentMonth),
     idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, support: '문의하기', legal: page.legal === 'privacy' ? '개인정보 처리방침' : '이용약관',
   };
   const isTabPage = mainScreens.includes(page.screen);
@@ -1101,8 +1104,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
         motionSaving={motionSaving} motionError={motionError} onBoundary={() => { setBoundaryError(false); navigate({screen:'boundary'}); }}
         onReducedMotion={checked => void saveReducedMotion(checked)}
+        {...(REMINDER_UI_PREVIEW?{onReminder:() => navigate({screen:'reminder'})}:{})}
         onRecords={() => navigate({screen:'records'})} onSupport={() => navigate({screen:'support'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
+      {REMINDER_UI_PREVIEW && page.screen === 'reminder' && <ReminderSettingsScreen value={null} onCancel={back}/>}
       {page.screen === 'boundary' && <BoundarySettingsScreen hour={state.boundaryHour}
         saving={boundarySaving} error={boundaryError}
         onSave={hour => { void saveBoundary(hour).then(saved => { if (saved) back(); }); }}
