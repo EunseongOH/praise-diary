@@ -29,12 +29,15 @@ export function formatBoundaryHour(hour: number): string {
 }
 
 export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, motionError,
-  onBoundary, onReducedMotion, onRecords, onSupport, onLegal, onReminder }: {
+  onBoundary, onReducedMotion, onRecords, onSupport, onLegal, onReminder,
+  reminderEnabled = false, reminderTime = null, reminderBusy = false, reminderError = false, onReminderToggle }: {
   boundaryHour: number; reducedMotion: boolean; motionSaving: boolean; motionError: boolean;
   onBoundary: () => void; onReducedMotion: (checked: boolean) => void;
   onRecords: () => void; onSupport: () => void; onLegal: (kind: 'terms' | 'privacy') => void;
-  /** Preview-only until server persistence, template approval and delivery are deployed. */
+  /** Existing design system Toggle and SettingRow; never mark enabled before server confirmation. */
   onReminder?: () => void;
+  reminderEnabled?: boolean; reminderTime?: string | null; reminderBusy?: boolean; reminderError?: boolean;
+  onReminderToggle?: (checked:boolean) => void;
 }) {
   return <div className="settings-screen">
     <SettingsSection title="기록과 사용 환경">
@@ -47,7 +50,15 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
         변경하지 못했어요. 다시 시도해 주세요.
       </p>}
     </SettingsSection>
-    {onReminder && <SettingsSection title="알림"><SettingRow title="칭찬 기록 알림" description="알림 시간을 설정하거나 변경해요." onClick={onReminder}/></SettingsSection>}
+    {onReminder && <SettingsSection title="알림">
+      {onReminderToggle && <Toggle label="칭찬 기록 알림" checked={reminderEnabled}
+        disabled={reminderBusy} onChange={onReminderToggle}/>}
+      <SettingRow title="알림 시간" detail={reminderEnabled ? reminderTime ?? undefined : undefined}
+        description={reminderEnabled ? undefined : '알림 시간을 선택할 수 있어요.'}
+        onClick={onReminder} disabled={reminderBusy}/>
+      {reminderBusy && <p className="settings-feedback" role="status">알림 설정을 변경하고 있어요.</p>}
+      {reminderError && <p className="settings-feedback settings-feedback--error" role="alert">알림 설정을 확인하지 못했어요. 다시 시도해 주세요.</p>}
+    </SettingsSection>
     <SettingsSection title="내 기록">
       <SettingRow title="기록 관리" onClick={onRecords}/>
     </SettingsSection>
