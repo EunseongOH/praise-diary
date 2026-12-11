@@ -45,6 +45,12 @@ const env = {
   // Analytics rollout requires separate published notice/legal review and real-console verification.
   // Never activate collection through a developer's local .env or a candidate bundle.
   VITE_BEHAVIOR_ANALYTICS: '',
+  // Deliberately fail-closed for all distributable bundles. A separate reviewed rollout enables these.
+  VITE_REMINDER_FEATURE_ENABLED: '',
+  VITE_REMINDER_UI_PREVIEW: '',
+  VITE_REMINDER_SENDING_ENABLED: '',
+  VITE_REMINDER_API_URL: '',
+  VITE_REMINDER_TEMPLATE_CODE: '',
   ...(real ? { VITE_LIVE_TEST: live ? '1' : '', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
   ...(productionSettings ? { VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl } : {}),
 };
