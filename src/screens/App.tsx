@@ -270,6 +270,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const draftWriter = useRef<DraftSession | null>(null);
   const writerOrigin = useRef<'home'|'calendar'|'archive'|'rediscover'|'record'|'saved'|'other'>('other');
   const savingRef = useRef(false);
+  /** Client-session deduplication of the server-confirmed commit receipt; never sent as a log parameter. */
+  const observedCommitMutations = useRef(new Set<string>());
   const [saving, setSaving] = useState(false);
   const [writeSaveError,setWriteSaveError] = useState<string|null>(null);
   const openingDraftRef = useRef(false);
@@ -574,7 +576,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       savingRef.current = true; setSaving(true);
       try {
         receipt = await writer.commit({ entryDate: writerDate, title: writerTitle, body: writerBody, referencePrompt: selectedPromptText });
-        if (backend) {
+        if (backend && !observedCommitMutations.current.has(receipt.mutationId)) {
+          observedCommitMutations.current.add(receipt.mutationId);
           track('dj_diary_saved',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
           // ONLY a verified NEW server commit is evidence of diary-writing activity.
           // Event timestamps, not the selected entry date, define write-day retention.
