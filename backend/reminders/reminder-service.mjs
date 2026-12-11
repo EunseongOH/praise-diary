@@ -40,6 +40,7 @@ export function makeReminderApi({db,verifyIdToken,exchangeCodeWithToss,deriveApp
   const withAccount = async uid => {
     const life=await db.collection('userLifecycle').doc(uid).get();
     if (!life.exists || life.data()?.status!=='active') throw err(410,'account_unavailable');
+    return life.data();
   };
   return async request => {
     const origin=request.headers.get('Origin');
@@ -54,10 +55,14 @@ export function makeReminderApi({db,verifyIdToken,exchangeCodeWithToss,deriveApp
       let user;try {user=await verifyIdToken(token);}catch{throw err(401,'unauthorized');}
       if(!isUid(user?.uid) || user?.firebase?.sign_in_provider!=='custom') throw err(401,'unauthorized');
       const uid=user.uid;
-      await withAccount(uid);
+      const activeAccount=await withAccount(uid);
       const ref=db.collection('users').doc(uid).collection('reminders').doc('current');
       const route=new URL(request.url).pathname;
-      if(request.method==='GET' && route==='/reminder')return status(200,{...summary((await ref.get()).data()),serverNow:now()},origin);
+      if(request.method==='GET' && route==='/reminder'){
+        const saved=(await ref.get()).data();
+        const active=saved?.contentEpoch===activeAccount.contentEpoch?saved:null;
+        return status(200,{...summary(active),serverNow:now()},origin);
+      }
       if(request.method==='POST' && route==='/reminder/offer'){
         const body=await readBody(request);if(!allowedFields(body,[]))throw err(422,'invalid');
         // Only after an actual diary commit, not an arbitrary page visit.
@@ -91,7 +96,7 @@ export function makeReminderApi({db,verifyIdToken,exchangeCodeWithToss,deriveApp
           const existing=await tx.get(db.collection('users').doc(uid).collection('entryIndex').limit(1));
           if(existing.empty)throw err(409,'not_written');
           const prev=saved.data()??{}, at=new Date(now());
-          const next={enabled:true,minuteOfDay:body.minuteOfDay,anonKey:verified.subject,
+          const next={enabled:true,minuteOfDay:body.minuteOfDay,contentEpoch:life.data().contentEpoch,anonKey:verified.subject,
             offeredAt:prev.offeredAt??at,consentAt:at,lastAttemptServiceDate:prev.lastAttemptServiceDate??null,
             lastAttemptKstDate:prev.lastAttemptKstDate??null,lastSuccessServiceDate:prev.lastSuccessServiceDate??null,updatedAt:at,version:(prev.version??0)+1};
           tx.set(ref,next);
@@ -106,7 +111,7 @@ export function makeReminderApi({db,verifyIdToken,exchangeCodeWithToss,deriveApp
           const [life,saved]=await tx.getAll(db.collection('userLifecycle').doc(uid),ref);
           if(life.data()?.status!=='active')throw err(410,'account_unavailable');
           const prev=saved.data();
-          if(!prev?.enabled || typeof prev.anonKey!=='string')throw err(409,'not_enabled');
+          if(!prev?.enabled || typeof prev.anonKey!=='string' || prev.contentEpoch!==life.data().contentEpoch)throw err(409,'not_enabled');
           if(prev.minuteOfDay===body.minuteOfDay)return summary(prev);
           tx.update(ref,{minuteOfDay:body.minuteOfDay,updatedAt:new Date(now()),version:(prev.version??0)+1});
           return summary({...prev,minuteOfDay:body.minuteOfDay});
