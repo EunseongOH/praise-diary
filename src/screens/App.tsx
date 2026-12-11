@@ -1214,7 +1214,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onRecords={() => navigate({screen:'records'})} onSupport={() => navigate({screen:'support'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
       {reminderAvailable && page.screen === 'reminder' && <ReminderSettingsScreen
-        value={reminderValue.enabled?reminderValue.minuteOfDay:null}
+        value={reminderValue.minuteOfDay} currentEnabled={reminderValue.enabled}
         saving={reminderSaving||reminderLoading} error={reminderError}
         onConfirm={minute=>{void chooseReminderTime(minute);}}
         previewMode={!backend?.reminder}
