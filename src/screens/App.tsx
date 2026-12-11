@@ -563,7 +563,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       } catch (error) {
         const code = error instanceof DraftSyncError ? error.code : 'unavailable';
         if (backend) track('dj_diary_save_failed',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',
-          failure:code==='expired'?'expired':code==='revision_changed'?'conflict':code==='unavailable'?'unavailable':'other'});
+          failure:code==='expired'?'expired':['conflict','version_conflict','slot_conflict','revision_changed'].includes(code)?'conflict':code==='unavailable'?'unavailable':'other'});
         setWriteSaveError(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
         return;
       } finally { savingRef.current = false; setSaving(false); }
