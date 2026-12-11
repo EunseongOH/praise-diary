@@ -56,7 +56,7 @@ export function reviewEntryMonth(search: string, actualMonth: string): string {
 
 export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, theme, onFinish, onStage }: {
   scenario: EntryScenario; reducedMotion: boolean; artworkReducedMotion?: boolean;
-  theme?: MonthTheme; onFinish: (artworkIntroduced: boolean, method: 'automatic' | 'skip' | 'escape', variant: 'short' | 'full') => void;
+  theme?: MonthTheme; onFinish: (artworkIntroduced: boolean, method: 'automatic' | 'skip' | 'escape', variant: 'short' | 'full', endingStage: Phase) => void;
   onStage?: (phase: Phase, variant: 'short' | 'full') => void;
 }) {
   const supportedArtwork = hasMonthlyArtworkPreview(theme);
@@ -80,7 +80,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   const finish = (method: 'automatic' | 'skip' | 'escape' = 'automatic') => {
     if (completed.current) return;
     completed.current = true;
-    callback.current(!short && supportedArtwork, method, short ? 'short' : 'full');
+    callback.current(!short && supportedArtwork, method, short ? 'short' : 'full', phase);
   };
   const finishRef = useRef(finish);
   finishRef.current = finish;
