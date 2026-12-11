@@ -4,12 +4,12 @@ import { NOTE_STAGES, stackCount, notePositions, pileOrder, jarMarkup } from '..
 import { computePile, gap, jarInterior, ROLL_L, ROLL_R } from '../../src/dev/glassLab/pile.ts';
 
 const stages: [number,number,number][] = [
-  [0,0,0],[1,2,1],[3,5,3],[6,9,5],
+  [0,0,0],[1,1,1],[2,2,2],[3,5,3],[6,9,5],
   [10,14,7],[15,24,9],[25,39,11],[40,59,13],[60,120,15],
 ];
 
 test('visible notes are monotone, capped at fifteen, and not the count of selectable diaries', () => {
-  assert.equal(NOTE_STAGES.length,8);
+  assert.equal(NOTE_STAGES.length,9);
   for (const [start,end,count] of stages) {
     for (let diaries=start;diaries<=end;diaries++)
       assert.equal(stackCount(diaries),count,`diaries ${diaries}`);
@@ -19,7 +19,7 @@ test('visible notes are monotone, capped at fifteen, and not the count of select
 });
 
 test('each density has unique notes and a matching paper in the SVG fallback', () => {
-  for (const n of [0,1,3,5,7,9,11,13,15]) {
+  for (const n of [0,1,2,3,5,7,9,11,13,15]) {
     const positions=notePositions(n), order=pileOrder(n);
     assert.equal(positions.length,n);
     assert.equal(order.length,n);
