@@ -1,6 +1,6 @@
 # 다정록 — 실제 일기 작성 기반 활성·리텐션 및 제품 행동 이벤트 (2026-12-12)
 
-기반: 최초 방문 퍼널 Draft PR #75. 본 문서는 그 위에 쌓는 확장 PR의 이벤트 계약이다.
+기반: 최초 방문 퍼널 Draft PR #75. 본 문서는 그 위에 쌓는 확장 PR의 이벤트 계약이다. PR #76은 GitHub Actions 전체 검증을 위해 임시로 main을 기준으로 하며, PR #75를 먼저 병합한 뒤 변경 사항만 순서대로 검토한다.
 **운영 수집 OFF**: `VITE_BACKEND=firebase` + 명시적인 `VITE_BEHAVIOR_ANALYTICS=1`에서만 SDK 호출을 준비하며,
 AIT 패키지 빌더는 `VITE_BEHAVIOR_ANALYTICS:''`을 강제한다. 개인정보처리방침·SDK·Android/iOS 콘솔 실제 이벤트 및 params 검증 없이 활성화하지 않는다.
 
