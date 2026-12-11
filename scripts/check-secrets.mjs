@@ -24,6 +24,10 @@ const RULES = [
   ['local-secret-path', /[A-Z]:[\\/]+Users[\\/]+[^\\/\s]+[\\/]+[^\s"'`]*secret/i],
 ];
 
+/** The Apps in Toss security review rejects any `eval` or `Function` constructor call in the bundle, even inside a library
+ * (re2js under Firestore was one). Method names that merely end in "Function(" are fine. */
+const DYNAMIC_CODE = /(?<![\w$])eval\s*\(|\(\s*0\s*,\s*eval\s*\)|\bnew\s+Function\s*\(|(?<![\w$.])Function\s*\(/;
+
 /** The local emulator sign-in accepts any user name, so it must never be in the normal app build. */
 const EMULATOR_ONLY = /demo-dajeongrok-local|emulatorUser/;
 
@@ -31,7 +35,7 @@ const EMULATOR_ONLY = /demo-dajeongrok-local|emulatorUser/;
 export function findSecrets(file, text) {
   const bundled = /^(?:src|dist[^/]*)\//.test(file);
   const rules = [...RULES, ...(bundled ? [['server-only-name-in-app', SERVER_ONLY]] : []),
-    ...(/^dist(?:-ait-unpacked)?\//.test(file) ? [['emulator-code-in-app', EMULATOR_ONLY]] : [])];
+    ...(/^dist(?:-ait-unpacked)?\//.test(file) ? [['emulator-code-in-app', EMULATOR_ONLY], ['eval-in-app', DYNAMIC_CODE]] : [])];
   return rules.flatMap(([rule, pattern]) => {
     const match = pattern.exec(text);
     return match ? [`${file}:${text.slice(0, match.index).split('\n').length} ${rule}`] : [];
