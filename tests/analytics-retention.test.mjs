@@ -71,6 +71,18 @@ test('artwork logs only where a real renderer is registered; monthly goal has co
   assert.match(app,/track\('dj_rediscover_started'/);
 });
 
+test('diary deletion and restoration tracking is based on server outcomes, with exact bounded bulk count',()=>{
+  assert.match(events,/\| 'dj_diary_deleted' \| 'dj_diary_restored' \| 'dj_all_diaries_deleted'/);
+  assert.match(events,/Number\.isSafeInteger\(properties\.deleted_count\)/);
+  assert.match(events,/sanitized\.deleted_count=String\(properties\.deleted_count\)/);
+  assert.match(app,/removedOnServer = removed; return true;/);
+  assert.match(app,/if \(removedOnServer\) track\('dj_diary_deleted'\)/);
+  assert.match(app,/track\('dj_diary_restored'\)/);
+  assert.match(app,/track\('dj_all_diaries_deleted',\{deleted_count:Math\.max\(0,total\)\}\)/);
+  assert.ok(app.indexOf("track('dj_all_diaries_deleted'") > app.indexOf('backend.deleteAll().then('));
+  assert.doesNotMatch(events,/entryId|draftId|userId|tossUserId/);
+});
+
 test('retention signals remain nonidentifying, SDK errors fail open, candidate bundle stays OFF',()=>{
   for(const name of ['dj_diary_written','dj_draft_restored','dj_writer_discarded','dj_artwork_viewed',
     'dj_search_used','dj_monthly_goal_reached','dj_collection_month_opened','dj_rediscover_started',
