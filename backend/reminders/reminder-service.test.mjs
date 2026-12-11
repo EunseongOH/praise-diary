@@ -72,6 +72,7 @@ test('dispatcher skips already-written dates and never sends twice',async()=>{
  data.set('userLifecycle/u_A',{status:'active'});
  data.set('users/u_A/preferences/current',{boundaryHour:0});
  data.set('users/u_A/reminders/current',{enabled:true,minuteOfDay:1230,anonKey:'anon-A'});
+ data.set('users/u_A/entryIndex/id0',{entryDate:'2026-12-11'});
  data.set('userLifecycle/u_B',{status:'active'});
  data.set('users/u_B/preferences/current',{boundaryHour:0});
  data.set('users/u_B/reminders/current',{enabled:true,minuteOfDay:1230,anonKey:'anon-B'});
