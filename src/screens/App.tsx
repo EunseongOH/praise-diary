@@ -353,9 +353,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const monthTheme = themeFor(currentMonth);
   const activeMainTab: MainTab = mainScreens.includes(page.screen) ? page.screen as MainTab : 'home';
   useEffect(() => {
-    if (backend && ['home','write','rediscover','collection','list','month','graphic','legal'].includes(page.screen))
+    // The home React shell exists behind onboarding; it is not a visible home visit until onboarding ends.
+    if (backend && !entryScenario && ['home','write','rediscover','collection','list','month','graphic','legal'].includes(page.screen))
       track('dj_screen_viewed',{screen:page.screen as 'home'|'write'|'rediscover'|'collection'|'list'|'month'|'graphic'|'legal'});
-  },[backend,page.screen]);
+  },[backend,page.screen,entryScenario]);
 
   const persist = (next: PrototypeState) => {
     if (!backend && !saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
@@ -542,12 +543,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // The other device's version is offered next. Only the draft in this popup was discarded.
     if (keptOther) void discarded.then(() => openOrAsk(edit)); else openWriter(edit);
   };
-  const saveEntry = async () => {
+  const saveEntry = async (afterNotice = false) => {
     const writer = draftWriter.current;
     if (!writerBody.trim() || savingRef.current) return;
     setWriteSaveError(null);
     const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
+    // A user tap, NOT the automatic retry after accepting first-save privacy/terms.
+    if (backend && !afterNotice) track('dj_writer_save_attempted',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
     // The privacy notice comes before the first save on the server. The text on screen stays as it is.
     if (backend?.notice.required && backend.notice.confirmed !== backend.notice.required) { setNoticeOpen(true); return; }
     let receipt: CommitReceipt | undefined;
@@ -559,6 +562,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         if (backend) track('dj_diary_saved',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
       } catch (error) {
         const code = error instanceof DraftSyncError ? error.code : 'unavailable';
+        if (backend) track('dj_diary_save_failed',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',
+          failure:code==='expired'?'expired':code==='revision_changed'?'conflict':code==='unavailable'?'unavailable':'other'});
         setWriteSaveError(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
         return;
       } finally { savingRef.current = false; setSaving(false); }
@@ -960,8 +965,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {aitReview && sandboxSnowflakeOpen && <SandboxSnowflakeQA onClose={() => setSandboxSnowflakeOpen(false)} />}
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
-      onFinish={artworkIntroduced => {
-        if (backend) track('dj_onboarding_finished');
+      onStage={(stage, variant) => {
+        if (backend) track('dj_onboarding_stage_viewed',{entry_scenario:entryScenario,onboarding_stage:stage,flow_variant:variant,
+          motion:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'reduced':'default'},true);
+      }}
+      onFinish={(artworkIntroduced, method, variant) => {
+        if (backend) track('dj_onboarding_finished',{entry_scenario:entryScenario,completion_method:method,flow_variant:variant});
         if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
         if (backend) {
           void backend.visit.mark('first').catch(() => {});
@@ -1074,7 +1083,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
     {noticeOpen && backend && <Dialog title={COPY.notice.title} description={backend.notice.confirmed ? `${COPY.notice.changed} ${COPY.notice.body}` : COPY.notice.body} cancelLabel="닫기"
       confirmLabel={backend.notice.confirmed ? COPY.notice.again : COPY.notice.first} onCancel={() => setNoticeOpen(false)}
-      onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { track('dj_notice_confirmed'); setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
+      onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { track('dj_notice_confirmed'); setNoticeOpen(false); void saveEntry(true); }, () => { track('dj_notice_confirm_failed',{failure:'unavailable'}); setToast(COPY.notice.failed); })}>
       <LegalLinks onLegal={openLegalFromNotice}/></Dialog>}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;
