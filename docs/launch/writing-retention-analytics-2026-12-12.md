@@ -34,7 +34,8 @@ Toss 콘솔은 커스텀 이벤트와 파라미터를 활성 지표에 사용할
 
 - `dj_diary_written`은 성공한 신규 기록 저장 시 **매번 발생**한다. 사용자별 일일 중복 제거와 일간 코호트는 대시보드가 해야 한다.
 - `entry_day=today|yesterday|older`는 작성된 일기가 귀속되는 **선택 날짜**에 관한 분류다. 실제 작성 날짜는 이벤트 발생 시각 기준(KST 및 해당 데이터 플랫폼의 타임존 설정 확인)이다.
-- `write_count_band=first_current|2_to_4_current|5_to_9_current|10_plus_current`는 저장 직전 보유 기록의 개수다. UI 표시는 없고, 개인정보 원문도 보내지 않는다.
+- `write_count_band=first_current|2_to_4_current|5_to_9_current|10_plus_current`는 저장 직전 클라이언트가 마지막으로 확인한 **현재 보유** 기록의 개수다. 다른 기기에서 기록을 변경했다면 잠시 뒤처질 수 있으므로 정식 누적 작성 이력에 사용하지 않는다. UI 표시는 없고, 개인정보 원문도 보내지 않는다.
+- `entry_context=home|calendar|archive|rediscover|record|saved|other`는 작성 화면에 진입한 맥락만 나타낸다. URL·정확한 기록·선택 텍스트는 포함하지 않는다.
 - 기존 `dj_diary_saved(mode=new|edit)`는 총 저장 성공을 보되 신규 작성 활성 지표에는 `dj_diary_written`을 사용한다.
 - 첫 관측 기록 이후 D1/D7/D30 분석은 **관측 시작일/코호트 완성 기간/마지막 집계일**을 고려해 미성숙 코호트를 제외한다.
 
@@ -42,7 +43,7 @@ Toss 콘솔은 커스텀 이벤트와 파라미터를 활성 지표에 사용할
 
 | 이벤트 | 언제 발생하는가 | 안전한 파라미터 |
 |---|---|---|
-| `dj_diary_written` | 실제 신규 기록 서버 저장 성공 때마다(수정 제외) | `entry_day`, `write_count_band` |
+| `dj_diary_written` | 실제 신규 기록 서버 저장 성공 때마다(수정 제외) | `entry_day`, `write_count_band`, `entry_context` |
 | `dj_draft_restored` | 보관 중인 유효한 초안을 선택해 실제 작성기로 복원 | `mode` |
 | `dj_writer_discarded` | 작성 중단 확인 대화상자에서 실제 '작성 그만하기' 확정 | `mode` |
 | `dj_onboarding_stage_finished` | 온보딩 장면 종료 / 건너뛰기로 완료할 때 | `onboarding_stage`, `entry_scenario`, `duration_bucket` |
