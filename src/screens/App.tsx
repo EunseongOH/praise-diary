@@ -211,7 +211,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   useLayoutEffect(dropBootSplash, []);
   const [homeHintVisible, setHomeHintVisible] = useState(() => entryEnabled && total === 0
     && !(backend ? backend.visit.homeHint : hasSeenHomeHint(visitStore)));
-  const dismissHomeHint = () => {
+  const dismissHomeHint = (action: 'write' | 'dismiss' = 'dismiss') => {
+    if (backend && homeHintVisible) track('dj_home_hint_dismissed',{hint_action:action});
     // Best effort: if it is not saved, the hint may show once more. It never blocks writing.
     if (backend) void backend.visit.mark('home').catch(() => {}); else markHomeHintSeen(visitStore);
     setHomeHintVisible(false);
@@ -228,6 +229,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [stack, setStack] = useState<Page[]>([]);
   const [homeMonth, setHomeMonth] = useState<MonthId | null>(null);
   const [homeMode, setHomeMode] = useState<HomeMode>('art');
+  useEffect(() => {
+    if (backend && !entryScenario && page.screen==='home' && homeMode==='art' && homeHintVisible && total===0)
+      track('dj_home_hint_viewed',{},true);
+  },[backend,entryScenario,page.screen,homeMode,homeHintVisible,total]);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [homeFeedback, setHomeFeedback] = useState<HomeSaveFeedback | null>(null);
   const [sandboxSnowflakeOpen, setSandboxSnowflakeOpen] = useState(false);
@@ -992,9 +997,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         saveFeedback={homeFeedback?.month === viewMonth ? homeFeedback : null}
         onSavePlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)}
         onMonth={month => { setHomeFeedback(null); setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeFeedback(null); setHomeMode(mode); setSelectedDay(null); }}
-        onWrite={() => { if (homeHintVisible) dismissHomeHint(); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
+        onWrite={() => { if (homeHintVisible) dismissHomeHint('write'); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
         firstVisitHint={entryEnabled && homeHintVisible && !entryScenario && total === 0 && homeMode === 'art'}
-        onDismissFirstVisitHint={dismissHomeHint}
+        onDismissFirstVisitHint={() => dismissHomeHint('dismiss')}
         onDay={day => navigate({screen:'list', month:viewMonth, day})}
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
         onAllEntries={() => navigate({screen:'list'})}
