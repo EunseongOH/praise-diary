@@ -89,6 +89,6 @@ test('retention signals remain nonidentifying, SDK errors fail open, candidate b
     'dj_onboarding_stage_finished','dj_onboarding_artwork_prepared'])
     assert.match(events,new RegExp("'"+name+"'"));
   assert.match(events,/Analytics\.log\(\{log_name:event,log_type:'event',params:\{\.\.\.tags,\.\.\.sanitized\}\}\)/);
-  assert.match(builder,/VITE_BEHAVIOR_ANALYTICS: ''/);
+  assert.match(builder,/VITE_BEHAVIOR_ANALYTICS: behaviorAnalytics/);
   assert.doesNotMatch(events,/writerBody|writerTitle|entryId|draftId|searchQuery|userId|tossUserId/);
 });
