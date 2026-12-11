@@ -12,6 +12,17 @@ export { shortDurationBucket, currentWriteCountBand } from './metrics.mjs';
 /** Analytics remains OFF until policy, SDK and console QA; never send diary content or identifiers. */
 const enabled=import.meta.env.VITE_BACKEND==='firebase'&&import.meta.env.VITE_BEHAVIOR_ANALYTICS==='1'
   &&import.meta.env.VITE_LIVE_TEST!=='1';
+/** True only in a build that can send usage statistics; the settings toggle is shown only then. */
+export const analyticsAvailable=enabled;
+
+/** Device-level refusal (privacy policy: "거부 방법"). No consent popup; stored on this device only. */
+const OPT_OUT_KEY='dj_analytics_opt_out';
+let optedOut=(()=>{try{return localStorage.getItem(OPT_OUT_KEY)==='1';}catch{return false;}})();
+export function isAnalyticsOptedOut():boolean{return optedOut;}
+export function setAnalyticsOptOut(value:boolean):void{
+  optedOut=value;
+  try{if(value)localStorage.setItem(OPT_OUT_KEY,'1');else localStorage.removeItem(OPT_OUT_KEY);}catch{/* memory only */}
+}
 
 export type FunnelEvent =
   | 'dj_boot_started' | 'dj_app_ready' | 'dj_app_connection_failed'
@@ -22,7 +33,8 @@ export type FunnelEvent =
   | 'dj_diary_save_failed' | 'dj_diary_written' | 'dj_diary_deleted' | 'dj_diary_restored' | 'dj_all_diaries_deleted' | 'dj_monthly_goal_reached'
   | 'dj_screen_viewed' | 'dj_artwork_viewed' | 'dj_collection_month_opened'
   | 'dj_search_used' | 'dj_rediscover_started' | 'dj_rediscover_completed'
-  | 'dj_app_backgrounded';
+  | 'dj_app_backgrounded'
+  | 'dj_reminder_enabled' | 'dj_reminder_time_changed' | 'dj_reminder_disabled' | 'dj_reminder_failed';
 
 export type OnboardingStage='brand'|'intro'|'reveal'|'gather'|'hold'|'fade';
 type FunnelStep='boot'|'connection'|'onboarding'|'home'|'writer'|'notice'|'save'|'saved';
@@ -51,6 +63,8 @@ export type FunnelProperties={
   artwork_surface?:'home'|'detail';
   search_kind?:'text'|'reflection'|'both';
   search_scope?:'all'|'month';
+  /** Recommended slot or custom; never the exact minute. */
+  reminder_choice?:'recommended_1830'|'recommended_2030'|'custom';
   /** Cached count of active diaries cleared by a successful delete-all; no IDs or content. */
   deleted_count?:number;
 };
@@ -73,12 +87,16 @@ const allowed:Record<Exclude<keyof FunnelProperties,'deleted_count'>,readonly st
   entry_context:['home','calendar','archive','rediscover','record','saved','notification','other'],
   month_relation:['past','current','future'],artwork_surface:['home','detail'],
   search_kind:['text','reflection','both'],search_scope:['all','month'],
+  reminder_choice:['recommended_1830','recommended_2030','custom'],
 };
 const oncePerPage=new Set<string>();
 let lastStep:FunnelStep='boot';
 let lastOnboardingStage:OnboardingStage|undefined;
 let backgroundReported=false;
 
+export function reminderChoice(minuteOfDay:number):NonNullable<FunnelProperties['reminder_choice']>{
+  return minuteOfDay===1110?'recommended_1830':minuteOfDay===1230?'recommended_2030':'custom';
+}
 export function loadDurationBucket(ms:number):NonNullable<FunnelProperties['load_duration']>{
   return ms<2000?'lt_2s':ms<5000?'2_to_5s':ms<10000?'5_to_10s':'gte_10s';
 }
@@ -96,7 +114,7 @@ function observe(event:FunnelEvent,properties:FunnelProperties):void{
 
 /** Per-property deduplication prevents React remounts duplicating an onboarding phase. */
 export function track(event:FunnelEvent,properties:FunnelProperties={},once=false):void {
-  if(!enabled)return;
+  if(!enabled||optedOut)return;
   const sanitized:Record<string,string>={};
   for(const [key,values] of Object.entries(allowed)){
     const value=properties[key as keyof FunnelProperties];

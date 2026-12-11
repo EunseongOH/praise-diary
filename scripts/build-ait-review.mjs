@@ -2,7 +2,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { resolveBehaviorAnalytics } from './resolve-behavior-analytics.mjs';
+import { resolveBehaviorAnalytics, resolveReminderFeature } from './resolve-behavior-analytics.mjs';
 
 /** Four build modes, each with an explicit purpose:
  * sandbox (default): local-only QA fixtures, sessionStorage, never submit.
@@ -31,6 +31,7 @@ const API = `https://asia-northeast3-${PROJECT}.cloudfunctions.net`;
 const registration = JSON.parse(readFileSync('docs/launch/app-registration.draft.json', 'utf8'));
 const rollout = JSON.parse(readFileSync('docs/launch/update-rollout-2026-12-12.json', 'utf8'));
 const behaviorAnalytics = resolveBehaviorAnalytics(mode, rollout, registration);
+const reminderFeature = resolveReminderFeature(mode, rollout, registration) === '1';
 const termsUrl = registration.publisher.termsUrl ?? '';
 const privacyUrl = registration.publisher.privacyPolicyUrl ?? '';
 if (productionSettings && !registration.releaseEvidence.privacyTermsPublished)
@@ -51,11 +52,11 @@ const env = {
   // Private QA builds remain OFF even when the public rollout is approved.
   VITE_BEHAVIOR_ANALYTICS: behaviorAnalytics,
   // Deliberately fail-closed for all distributable bundles. A separate reviewed rollout enables these.
-  VITE_REMINDER_FEATURE_ENABLED: reminderQA ? '1' : '',
+  VITE_REMINDER_FEATURE_ENABLED: reminderFeature ? '1' : '',
   VITE_REMINDER_UI_PREVIEW: '',
   VITE_REMINDER_SENDING_ENABLED: '',
-  VITE_REMINDER_API_URL: reminderQA ? `${API}/reminderApi` : '',
-  VITE_REMINDER_TEMPLATE_CODE: reminderQA ? 'dajeongrok-diary-reminder' : '',
+  VITE_REMINDER_API_URL: reminderFeature ? `${API}/reminderApi` : '',
+  VITE_REMINDER_TEMPLATE_CODE: reminderFeature ? 'dajeongrok-diary-reminder' : '',
   ...(real ? { VITE_LIVE_TEST: live ? '1' : '', VITE_AUTH_EXCHANGE_URL: `${API}/tossAuth`, VITE_DIARY_API_URL: `${API}/diaryApi` } : {}),
   ...(productionSettings ? { VITE_TERMS_URL: termsUrl, VITE_PRIVACY_URL: privacyUrl } : {}),
 };
@@ -98,7 +99,7 @@ if (real) {
 run(process.platform==='win32'?'npm.cmd':'npm',['run','build',...(real?['--','--mode','firebase']:[])]);
 // Inside the bundle, so a bundle on a phone can be traced to the exact commit. Public data only.
 const info = {
-  app: 'dajeongrok', reminderQA, behaviorAnalytics: behaviorAnalytics === '1', version: JSON.parse(readFileSync('package.json', 'utf8')).version,
+  app: 'dajeongrok', reminderQA, reminderFeature, behaviorAnalytics: behaviorAnalytics === '1', version: JSON.parse(readFileSync('package.json', 'utf8')).version,
   sandboxOnly: !real, liveTest: live, releaseCandidate: candidate, release, doNotSubmit: !release,
   commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '',
   node: process.version, webFramework: version('@apps-in-toss/web-framework'),

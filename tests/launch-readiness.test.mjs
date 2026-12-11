@@ -109,3 +109,30 @@ test('2026 Toss non-game policy: logo mandatory, screenshots optional, game thum
   assert.equal(flagged('publisher_contacts'),false,'a syntactically valid console email clears only this static field gate');
  } finally { fs.rmSync(root,{recursive:true,force:true}); }
 });
+
+test('legal review: operator self-review is recorded as such, needs the operator to confirm the current version', () => {
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'dajeongrok-legal-'));
+ const put=(name,body)=>{const t=path.join(root,name);fs.mkdirSync(path.dirname(t),{recursive:true});fs.writeFileSync(t,body);};
+ try {
+  const m=JSON.parse(fs.readFileSync(new URL('../docs/launch/app-registration.draft.json',import.meta.url),'utf8'));
+  put('package.json',fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+  put('docs/legal/privacy-policy-draft.md','# 다정록 개인정보 처리방침\n\n- 시행일: **2026년 12월 20일**\n');
+  const issues=()=>assessLaunch(root).issues;
+  const blocked=()=>issues().some(x=>x.key==='legal_review'&&x.level==='blocker');
+  const write=()=>put('docs/launch/app-registration.draft.json',JSON.stringify(m));
+  // Checked-in state: drafted, not confirmed by the operator.
+  assert.equal(m.legalReview.method,'operator_self');
+  assert.equal(m.legalReview.confirmedByOperator,false);
+  assert.equal(m.legalReview.externalCounsel,false);
+  m.releaseEvidence.consentAndRetentionLegallyReviewed=true;
+  m.legalReview={...m.legalReview,confirmedByOperator:false,confirmedAt:'2026-12-20',documentVersion:'2026-12-20'};
+  write();assert.equal(blocked(),true,'the flag alone is not a review');
+  m.legalReview.confirmedByOperator=true;m.legalReview.documentVersion='2026-12-10';
+  write();assert.equal(blocked(),true,'a confirmation of an older policy version does not carry over');
+  m.legalReview.documentVersion='2026-12-20';
+  write();assert.equal(blocked(),false);
+  assert.equal(issues().some(x=>x.key==='legal_review_scope'&&x.level==='warning'),true,'self-review stays visibly not-counsel');
+  m.legalReview.method='external_counsel';m.legalReview.counselRef='';
+  write();assert.equal(blocked(),true,'external counsel claim needs a reference');
+ } finally { fs.rmSync(root,{recursive:true,force:true}); }
+});

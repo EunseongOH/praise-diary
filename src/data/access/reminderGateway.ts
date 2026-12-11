@@ -30,6 +30,11 @@ export function createReminderGateway({baseUrl,isCurrentUser,getIdToken,request=
         redirect:'error',signal:AbortSignal.timeout(10000)});
     }catch{check();throw Error('reminder_unavailable');}
     check();
+    if(response.status===409){
+      // Server-defined state codes only (no user data): not_written = no diary yet, not_enabled = stale ON state.
+      const code=await response.json().then((v:{error?:unknown})=>v?.error).catch(()=>null);check();
+      throw Error(code==='not_written'?'reminder_not_written':code==='not_enabled'?'reminder_not_enabled':'reminder_unavailable');
+    }
     if(!response.ok)throw Error('reminder_unavailable');
     const payload=await response.json() as T;check();
     return payload;

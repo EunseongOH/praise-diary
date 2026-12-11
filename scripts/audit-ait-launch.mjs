@@ -96,8 +96,18 @@ export function assessLaunch(rootPath=root){
    '외부 CSS/폰트 CDN 로딩 허용 여부·번들 대체·폰트 라이선스 확인 필요' : '외부 리소스 정책 검증 필요');
  gate('native_navigation',evidence.nativeNavigationIntegrated,
    '현재 자체 AppBar/뒤로만 있으며 공식 Toss NavigationBar와 backEvent 미연결');
- gate('legal_review',evidence.consentAndRetentionLegallyReviewed,
-   '사용자 자유 입력의 민감정보·미성년자/개인정보 처리위탁·국외 이전·파기 정책 최종 검토 필요');
+ // Who reviewed matters: an operator self-review is valid for this solo service but is NOT legal counsel.
+ // The gate passes only after the operator confirms the exact policy version that is published.
+ const review=manifest.legalReview??{};
+ const reviewMethods=['operator_self','external_counsel'];
+ const reviewOk=evidence.consentAndRetentionLegallyReviewed===true && reviewMethods.includes(review.method) &&
+   review.confirmedByOperator===true && /^\d{4}-\d{2}-\d{2}$/.test(review.confirmedAt??'') &&
+   review.documentVersion===privacyEffectiveDate &&
+   (review.method!=='external_counsel' || (typeof review.counselRef==='string' && review.counselRef.trim().length>0));
+ gate('legal_review',reviewOk,
+   '개인정보처리방침·약관 개정안을 운영자가 직접 확인하고 legalReview(method, confirmedByOperator, confirmedAt, documentVersion=현재 시행일)를 기록하세요. 운영자 자체 검토는 외부 법률 자문이 아닙니다');
+ if(reviewOk && review.method==='operator_self')
+   gate('legal_review_scope',false,'법률 검토 방식: 운영자 자체 검토(외부 전문 법률 자문 아님). 미해결 쟁점은 legalReview.openQuestionsRef 참조','warning');
  gate('artwork_production',evidence.currentReleaseArtworkApproved &&
    !graphics.includes('Production default: OFF'), '월간 눈꽃은 현재 리뷰 플래그 중심이고 출시 빌드/완성 목표 미확정');
  gate('future_months',!load('src/graphics/artworkRegistry.ts').includes("release: 'planned'") && evidence.currentReleaseArtworkApproved,

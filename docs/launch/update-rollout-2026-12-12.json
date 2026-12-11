@@ -22,8 +22,18 @@
     "lawfulBasisAndConsentReviewRef": null,
     "verificationPlanRef": null
   },
+  "reminderFeature": {
+    "requested": true,
+    "approved": false,
+    "templateApprovalRef": null,
+    "deviceSmokeRef": null,
+    "privacyNoticePublishedRef": null,
+    "note": "번들의 알림 설정 화면 노출 여부. 자동 발송과 별개. 운영자 실기기 테스트 발송 수신·클릭·저장 확인 전에는 approved=false."
+  },
   "automaticReminder": {
-    "requested": false,
-    "reason": "토스 템플릿 승인 보고와 실제 운영 API/기기 수신 검증은 별개. 자동 발송은 별도 운영 전환."
+    "requested": true,
+    "approved": false,
+    "controlledBy": "서버: REMINDER_SENDING_ENABLED 배포 파라미터 + Firestore ops/reminderDispatch(off|allowlist|all). 번들 플래그 아님.",
+    "reason": "토스 템플릿 승인 보고와 실제 운영 API/기기 수신 검증은 별개. 정식 출시 승인 후 조건 충족 시 운영 전환."
   }
 }

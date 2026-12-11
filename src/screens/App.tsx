@@ -43,7 +43,7 @@ import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artwor
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
-import { currentWriteCountBand, shortDurationBucket, track } from '../analytics/events';
+import { currentWriteCountBand, reminderChoice, shortDurationBucket, track } from '../analytics/events';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
 type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'reminder' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
@@ -956,9 +956,18 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
         if(!code)throw Error('code_unavailable');
         next=await backend.reminder.enable(minuteOfDay,code);
       }
+      track(reminderValue.enabled?'dj_reminder_time_changed':'dj_reminder_enabled',{reminder_choice:reminderChoice(minuteOfDay)});
       setReminderValue(next);setToast('알림 시간을 설정했어요.');back();
-    }catch{
+    }catch(error){
+      const reason=error instanceof Error?error.message:'';
+      if(reason==='reminder_not_written'){setToast('칭찬일기를 한 편 쓴 뒤에 알림을 켤 수 있어요.');return;}
+      if(reason==='reminder_not_enabled'){
+        // Server says OFF (e.g. turned off elsewhere): show the truth instead of a stale ON state.
+        setReminderValue(current=>({...current,enabled:false,minuteOfDay:null}));
+        setToast('알림이 꺼져 있어요. 알림을 다시 켜 주세요.');return;
+      }
       setReminderError(true);
+      track('dj_reminder_failed',{failure:'other'});
       setToast('알림 설정을 저장하지 못했어요. 다시 시도해 주세요.');
     }finally{reminderSavingRef.current=false;setReminderSaving(false);}
   };
@@ -972,6 +981,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
       }
       if(!backend?.reminder)throw Error('not_available');
       const next=await backend.reminder.disable();
+      track('dj_reminder_disabled');
       setReminderValue(next);setToast('칭찬 기록 알림을 껐어요.');
     }catch{setReminderError(true);setToast('알림을 끄지 못했어요. 다시 시도해 주세요.');}
     finally{reminderSavingRef.current=false;setReminderSaving(false);}
