@@ -30,6 +30,8 @@ test('new-diary writing activity requires verified server commit and excludes ed
   assert.ok(commit>0 && success>commit && writing>success);
   assert.match(app,/if \(!page\.editId\) \{\s*const day=relativeDay\(writerDate,serviceDate\(new Date\(backend\.now\(\)\),state\.boundaryHour\)\)/);
   assert.match(app,/track\('dj_diary_written',\{entry_day:day==='past'\?'older':day,/);
+  assert.match(app,/!observedCommitMutations\.current\.has\(receipt\.mutationId\)/);
+  assert.match(app,/observedCommitMutations\.current\.add\(receipt\.mutationId\)/);
   assert.match(app,/write_count_band:currentWriteCountBand\(total\)/);
   assert.match(app,/entry_context:writerOrigin\.current/);
   assert.match(app,/track\('dj_writer_opened',\{mode:edit\?'edit':'new',entry_context:entryContext\}\)/);
