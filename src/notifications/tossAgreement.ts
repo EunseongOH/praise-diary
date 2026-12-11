@@ -30,7 +30,6 @@ export function requestDiaryReminderAgreement(templateCode: string): Promise<Dia
         },
         onError: () => finish('error'),
       });
-      if (done) { try { cleanup(); } catch { /* already released */ } }
     } catch {
       finish('unavailable');
     }
