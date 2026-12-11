@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { MonthTile, MonthVisual, type MonthVisualState } from '../components/content';
 import { Button, Stack, TextAction, Textarea } from '../components/ui';
 import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
+import { activeArtworkFor } from '../graphics/artworkRegistry';
 import { GestureArtwork } from '../components/GestureArtwork';
 import { collectionGroups, themeFor } from '../data/themes';
 import { artworkEntries, writtenDays } from '../data/store';
@@ -19,12 +21,18 @@ export function CollectionScreen({months,current,entries,reducedMotion,onOpen}:{
  </section>;
 }
 /** Shared C-02 / graphic route. The real renderer and gesture viewer are connected later. */
-export function MonthlyGraphicDetail({month,entries,reducedMotion,onList}:{
- month:MonthId;entries:DiaryEntry[];reducedMotion:boolean;onList:()=>void;
+export function MonthlyGraphicDetail({month,entries,reducedMotion,onList,onViewed}:{
+ month:MonthId;entries:DiaryEntry[];reducedMotion:boolean;onList:()=>void;onViewed?:()=>void;
 }){
  const theme=themeFor(month),records=artworkEntries(entries,month),days=writtenDays(entries,month);
  const hasRecords=entries.some(e=>monthOf(e.entryDate)===month);
  const state:MonthVisualState=!theme?'preparing':days===0?'empty':'recorded';
+ const viewed=useRef(onViewed);
+ viewed.current=onViewed;
+ useEffect(()=>{
+  // Ready renderer only: do not count "artwork viewed" for a planned placeholder or an empty month.
+  if(state==='recorded' && activeArtworkFor(theme)) viewed.current?.();
+ },[month,days,state]);
  return <section className="collection-detail">
   <div className="collection-detail-heading">
    {theme&&<h2 className="collection-artwork-title">{theme.title}</h2>}
