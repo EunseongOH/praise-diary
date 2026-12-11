@@ -34,6 +34,15 @@ test('the emulator sign-in is refused in the normal app build only', () => {
   assert.deepEqual(rules(text, 'dist-draft-sync/assets/a.js'), []);
 });
 
+test('eval and the Function constructor are refused in the app build, also as a library method', () => {
+  for (const text of ['x.prefilter.ev' + 'al(t,e)', 'ev' + 'al("1")', '(0,ev' + 'al)(s)', 'new Func' + 'tion("return 1")', 'Func' + 'tion("a","b")']) {
+    assert.deepEqual(rules(text, 'dist-ait-unpacked/assets/a.js'), ['eval-in-app'], text);
+  }
+  for (const text of ['evaluate(t)', 'wrapUserFunction(t)', 'MSApp.execUnsafeLocalFunction(f)', 'retrieval(x)', '{evaluate:()=>1}']) {
+    assert.deepEqual(rules(text, 'dist/assets/a.js'), [], text);
+  }
+});
+
 test('reports the place and rule but never the secret', () => {
   assert.deepEqual(findSecrets('a.txt', `one\ntwo\n${pem('PRIVATE KEY')}`), ['a.txt:3 pem-block']);
 });

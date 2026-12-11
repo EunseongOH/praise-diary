@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => {
     }],
     server: { host: '0.0.0.0' },
     ...(journey ? { build: { rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), journey: fileURLToPath(new URL('./journey.html', import.meta.url)) } } } } : {}),
-    resolve: { alias: snowflake ? [] : [{ find: /^\.\/snowflake\/SnowflakeArtwork$/, replacement: '/src/graphics/snowflake/disabled.ts' }] },
+    // re2js (pulled in by Firestore for Pipeline regex only) contains an `eval` method that the Apps in Toss review rejects.
+    resolve: { alias: [{ find: /^re2js$/, replacement: '/src/data/re2jsDisabled.ts' },
+      ...(snowflake ? [] : [{ find: /^\.\/snowflake\/SnowflakeArtwork$/, replacement: '/src/graphics/snowflake/disabled.ts' }])] },
   };
 });
