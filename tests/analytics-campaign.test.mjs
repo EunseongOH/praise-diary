@@ -24,7 +24,8 @@ test('SDK uses the typed envelope, defaults off in release builder, and cannot c
   const sdk=read('src/analytics/events.ts'),builder=read('scripts/build-ait-review.mjs');
   assert.match(sdk,/Analytics\.log\(\{log_name:event,log_type:'event',params:\{\.\.\.tags,\.\.\.sanitized\}\}\)/);
   assert.match(sdk,/VITE_BEHAVIOR_ANALYTICS==='1'/);
-  assert.match(builder,/VITE_BEHAVIOR_ANALYTICS: ''/);
+  assert.match(builder,/VITE_BEHAVIOR_ANALYTICS: behaviorAnalytics/);
+  assert.match(builder,/resolveBehaviorAnalytics\(mode, rollout, registration\)/);
   assert.doesNotMatch(sdk,/writerBody|writerTitle|uid|entryId|draftId|searchQuery|query:/);
 });
 
