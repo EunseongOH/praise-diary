@@ -47,7 +47,7 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
         변경하지 못했어요. 다시 시도해 주세요.
       </p>}
     </SettingsSection>
-    {onReminder && <SettingsSection title="알림"><SettingRow title="칭찬 기록 알림" description="원하는 시간에 하루 한 번, 나를 위한 다정한 한 줄을 떠올려요." onClick={onReminder}/></SettingsSection>}
+    {onReminder && <SettingsSection title="알림"><SettingRow title="칭찬 기록 알림" description="알림 시간을 설정하거나 변경해요." onClick={onReminder}/></SettingsSection>}
     <SettingsSection title="내 기록">
       <SettingRow title="기록 관리" onClick={onRecords}/>
     </SettingsSection>
