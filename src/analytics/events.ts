@@ -1,5 +1,6 @@
 import { Analytics } from '@apps-in-toss/web-framework';
 import { readCampaign } from './campaign.mjs';
+export { shortDurationBucket, currentWriteCountBand } from './metrics.mjs';
 
 /** Analytics remains OFF until policy, SDK and console QA; never send diary content or identifiers. */
 const enabled=import.meta.env.VITE_BACKEND==='firebase'&&import.meta.env.VITE_BEHAVIOR_ANALYTICS==='1'
@@ -67,13 +68,6 @@ let lastStep:FunnelStep='boot';
 let lastOnboardingStage:OnboardingStage|undefined;
 let backgroundReported=false;
 
-export function shortDurationBucket(ms:number):NonNullable<FunnelProperties['duration_bucket']>{
-  return ms<1000?'lt_1s':ms<3000?'1_to_3s':ms<6000?'3_to_6s':'gte_6s';
-}
-/** CURRENT number of active diaries, not lifetime cumulative: deletion resets this band. */
-export function currentWriteCountBand(before:number):NonNullable<FunnelProperties['write_count_band']>{
-  return before===0?'first_current':before<4?'2_to_4_current':before<9?'5_to_9_current':'10_plus_current';
-}
 export function loadDurationBucket(ms:number):NonNullable<FunnelProperties['load_duration']>{
   return ms<2000?'lt_2s':ms<5000?'2_to_5s':ms<10000?'5_to_10s':'gte_10s';
 }
