@@ -88,6 +88,8 @@ export function makeReminderApi({db,verifyIdToken,exchangeCodeWithToss,deriveApp
         const result=await db.runTransaction(async tx=>{
           const [life,saved]=await tx.getAll(db.collection('userLifecycle').doc(uid),ref);
           if(life.data()?.status!=='active')throw err(410,'account_unavailable');
+          const existing=await tx.get(db.collection('users').doc(uid).collection('entryIndex').limit(1));
+          if(existing.empty)throw err(409,'not_written');
           const prev=saved.data()??{}, at=new Date(now());
           const next={enabled:true,minuteOfDay:body.minuteOfDay,anonKey:verified.subject,
             offeredAt:prev.offeredAt??at,consentAt:at,lastAttemptServiceDate:prev.lastAttemptServiceDate??null,
