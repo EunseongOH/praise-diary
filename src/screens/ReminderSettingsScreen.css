@@ -1,6 +1,7 @@
 .reminder-settings__custom{background:var(--color-surface-secondary,#f7f6f9);border-radius:var(--radius-card,12px);padding:var(--space-4,16px);display:grid;gap:var(--space-3,12px)}
-.reminder-settings__time-controls{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3,12px)}
-.reminder-settings__time-controls label{display:grid;gap:6px;font-size:13px}
-.reminder-settings__time-controls select{min-height:44px;width:100%;padding:0 12px;border:1px solid var(--color-border,#d7d4dc);border-radius:10px;background:var(--color-surface,#fff);color:inherit;font:inherit}
-.reminder-settings__time-controls select:focus-visible{outline:2px solid var(--color-primary,#7444af);outline-offset:2px}
-.reminder-settings__time-controls select:disabled{opacity:.5}
+.reminder-settings__time-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-3,12px)}
+.reminder-settings__time-field{min-width:0;display:flex;flex-direction:column;gap:var(--space-2,8px)}
+.reminder-settings__time-field .ui-compact-select__trigger{min-height:44px;width:100%}
+.reminder-settings__time-field .segmented-choice{width:100%}
+.reminder-settings__time-field .segmented-choice__item{min-width:0;flex:1}
+@media(max-width:370px){.reminder-settings__time-controls{grid-template-columns:1fr}}
