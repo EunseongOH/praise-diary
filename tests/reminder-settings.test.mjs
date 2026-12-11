@@ -17,7 +17,7 @@ test('reminder settings screen can never silently grant or save agreement', () =
  assert.match(s, /미리보기에서는 실제 알림이 신청되지 않아요/);
  assert.match(s, /알림 시간은 30분 단위로 설정할 수 있어요\./);
  assert.doesNotMatch(s, /하루를 마무리할 무렵|저녁의 여유로운 시간/);
- assert.match(s, /value===null\?'알림 받기':'시간 변경하기'/);
+ assert.match(s, /currentEnabled\?'시간 변경하기':'알림 받기'/);
  assert.match(s, /onConfirm\?/);
  assert.match(s, /disabled=\{saving\}/);
 });
