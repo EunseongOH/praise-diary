@@ -23,3 +23,35 @@ export function campaignDeepLink({source,medium,campaign,content}){
   if(content)p.set('utm_content',content);
   return 'intoss://dajeongrok?'+p.toString();
 }
+
+
+/** Capture only public campaign tags at cold launch. Native deep links take precedence.
+ * In private QR testing, Toss can wrap parameters in URL-encoded JSON (queryParams).
+ * A foreign/malformed native URL never borrows web query parameters. */
+export function readLaunchCampaign(initialURL, webSearch=''){
+  if (!initialURL) return readCampaign(webSearch);
+  if (typeof initialURL!=='string'||initialURL.length>4096) return {};
+  try {
+    const url=new URL(initialURL);
+    if (!['intoss:','intoss-private:'].includes(url.protocol)||url.hostname!=='dajeongrok'||url.username||url.password||url.port) return {};
+    const keys=['utm_source','utm_medium','utm_campaign','utm_content'];
+    if(keys.some(key=>url.searchParams.has(key))) return readCampaign(url.search);
+    if(url.protocol==='intoss-private:'&&url.searchParams.has('queryParams')){
+      const raw=JSON.parse(url.searchParams.get('queryParams'));
+      if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
+      const params=new URLSearchParams();
+      for(const key of keys) if(typeof raw[key]==='string')params.set(key,raw[key]);
+      return readCampaign(params.toString());
+    }
+    return readCampaign(webSearch);
+  }catch{return {};}
+}
+
+/** Validate the official SDK return without inventing or modifying the URL. */
+export function isPublicShareLink(value){
+  try {
+    if(typeof value!=='string'||value.trim()!==value)return false;
+    const url=new URL(value);
+    return url.protocol==='https:'&&!!url.hostname&&!url.username&&!url.password;
+  }catch{return false;}
+}
