@@ -31,6 +31,8 @@ test('new-diary writing activity requires verified server commit and excludes ed
   assert.match(app,/if \(!page\.editId\) \{\s*const day=relativeDay\(writerDate,serviceDate\(new Date\(backend\.now\(\)\),state\.boundaryHour\)\)/);
   assert.match(app,/track\('dj_diary_written',\{entry_day:day==='past'\?'older':day,/);
   assert.match(app,/write_count_band:currentWriteCountBand\(total\)/);
+  assert.match(app,/entry_context:writerOrigin\.current/);
+  assert.match(app,/track\('dj_writer_opened',\{mode:edit\?'edit':'new',entry_context:entryContext\}\)/);
   assert.match(app,/if \(backend && !page\.editId && mode === 'complete' && target\)/);
   assert.doesNotMatch(app.slice(writing,writing+200),/body:|title:|entryId:|userId:|uid:/);
 });
