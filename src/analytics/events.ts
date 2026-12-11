@@ -12,7 +12,7 @@ export type FunnelEvent =
   | 'dj_home_hint_viewed' | 'dj_home_hint_dismissed'
   | 'dj_writer_opened' | 'dj_writer_save_attempted' | 'dj_writer_discarded' | 'dj_draft_restored'
   | 'dj_notice_viewed' | 'dj_notice_confirmed' | 'dj_notice_confirm_failed' | 'dj_diary_saved'
-  | 'dj_diary_save_failed' | 'dj_diary_written' | 'dj_monthly_goal_reached'
+  | 'dj_diary_save_failed' | 'dj_diary_written' | 'dj_diary_deleted' | 'dj_diary_restored' | 'dj_all_diaries_deleted' | 'dj_monthly_goal_reached'
   | 'dj_screen_viewed' | 'dj_artwork_viewed' | 'dj_collection_month_opened'
   | 'dj_search_used' | 'dj_rediscover_started' | 'dj_rediscover_completed'
   | 'dj_app_backgrounded';
@@ -44,8 +44,10 @@ export type FunnelProperties={
   artwork_surface?:'home'|'detail';
   search_kind?:'text'|'reflection'|'both';
   search_scope?:'all'|'month';
+  /** Cached count of active diaries cleared by a successful delete-all; no IDs or content. */
+  deleted_count?:number;
 };
-const allowed:Record<keyof FunnelProperties,readonly string[]>={
+const allowed:Record<Exclude<keyof FunnelProperties,'deleted_count'>,readonly string[]>={
   has_entries:['yes','no'],first_visit:['yes','no'],mode:['new','edit'],first_record:['yes','no'],
   screen:['home','write','rediscover','collection','list','month','graphic','legal'],
   failure:['unavailable','conflict','expired','other'],
@@ -94,6 +96,9 @@ export function track(event:FunnelEvent,properties:FunnelProperties={},once=fals
     if(typeof value==='string'&&values.includes(value))sanitized[key]=value;
   }
   // Boot/ready/notice are one-time milestones. Stage events dedupe by phase and visit subtype.
+  if(typeof properties.deleted_count==='number' && Number.isSafeInteger(properties.deleted_count)
+    && properties.deleted_count>=0 && properties.deleted_count<=100000)
+    sanitized.deleted_count=String(properties.deleted_count);
   const onceKey=['dj_boot_started','dj_app_ready','dj_notice_viewed','dj_home_hint_viewed'].includes(event)
     ?event:event+':'+JSON.stringify(sanitized);
   if(once){if(oncePerPage.has(onceKey))return;oncePerPage.add(onceKey);}
