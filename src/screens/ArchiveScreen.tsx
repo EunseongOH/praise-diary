@@ -25,10 +25,11 @@ type Result=SearchPage&{key:string;status:'loading'|'done'|'failed'|'limited'|'m
  * failed read is never shown as "nothing". */
 type Server={total:number;complete:boolean;status?:'loading'|'failed';onMore:()=>void;onRetry:()=>void};
 type Props={entries:DiaryEntry[];reflectionCounts:ReadonlyMap<string,number>;scopeMonth?:string;heading:string;initial?:ArchiveSnapshot|null;
- search:Search;searchCache:SearchCache;onBack:()=>void;onOpen:(entry:DiaryEntry,snapshot:ArchiveSnapshot,reflectionCount:number)=>void;onWrite:()=>void}&Partial<Server>;
+ search:Search;searchCache:SearchCache;onBack:()=>void;onOpen:(entry:DiaryEntry,snapshot:ArchiveSnapshot,reflectionCount:number)=>void;onWrite:()=>void;
+ onSearchPerformed?:(kind:'text'|'reflection'|'both',scope:'all'|'month')=>void}&Partial<Server>;
 const isActive=(query:string,withReflection:boolean)=>Boolean(searchKey(query)||withReflection);
 const tooLong=(query:string)=>Array.from(searchKey(query)).length>MAX_QUERY;
-export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initial,search,searchCache,onBack,onOpen,onWrite,total,status,onMore,onRetry}:Props){
+export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initial,search,searchCache,onBack,onOpen,onWrite,onSearchPerformed,total,status,onMore,onRetry}:Props){
  const keyOf=(query:string,withReflection:boolean)=>JSON.stringify([searchKey(query),withReflection,scopeMonth??null]);
  const [searchOpen,setSearchOpen]=useState(initial?.searchOpen??false);
  const [query,setQuery]=useState(initial?.query??'');
@@ -75,6 +76,8 @@ export function ArchiveScreen({entries,reflectionCounts,scopeMonth,heading,initi
    const next={items:[...(before?.items??[]),...page.items.filter(item=>!seen.has(item.entry.id))],nextCursor:page.nextCursor};
    if(searchCache.epoch===epoch){searchCache.pages.delete(key);searchCache.pages.set(key,next);for(const old of searchCache.pages.keys()){if(searchCache.pages.size<=SEARCHES_KEPT)break;searchCache.pages.delete(old)}}
    setResult({...next,key,status:'done'});
+   // Executed search only: no raw query, snippets, IDs or cache hits in analytics.
+   if(!more)onSearchPerformed?.(searchKey(committed)?withReflection?'both':'text':'reflection',scopeMonth?'month':'all');
   }catch(error){
    if(latest.current!==token)return;
    const code=error instanceof DraftSyncError?error.code:null;

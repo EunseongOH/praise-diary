@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { closeView, graniteEvent } from '@apps-in-toss/web-framework';
+import { closeView, graniteEvent, User } from '@apps-in-toss/web-framework';
 import { DraftSyncError, type ArchiveSearchRequest, type CommitReceipt, type EntryIndex, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
 import type { DiaryBackend, LoadedEntries } from '../data/backend';
 import { draftExpiresAt, formatDraftExpiry, sameContent, type LocalDraftV2 } from '../data/draftRecovery';
@@ -13,7 +13,7 @@ import { DiaryContent } from '../components/DiaryContent';
 import { JarArtwork } from '../components/JarArtwork';
 import { stackCount } from '../graphics/rediscover-motion.mjs';
 import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
-import { clearArtworkCaches } from '../graphics/artworkRegistry';
+import { activeArtworkFor, clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode, type HomeSaveFeedback } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
@@ -23,6 +23,12 @@ import { ArchiveScreen, createSearchCache, forgetSearches, type ArchiveSnapshot 
 import { searchEntries } from '../data/archive.mjs';
 import { WriterLayout } from './WriterLayout';
 import { SettingsScreen, BoundarySettingsScreen, RecordsSettingsScreen } from './SettingsScreen';
+import { ReminderSettingsScreen } from './ReminderSettingsScreen';
+import { ReminderOfferDialog } from './ReminderOfferDialog';
+import { requestDiaryReminderAgreement } from '../notifications/tossAgreement';
+import { reminderTimeText } from '../notifications/reminder-time.mjs';
+import type { ReminderState } from '../data/access/reminderGateway';
+import type { LaunchIntent } from '../navigation/launch-intent.mjs';
 import { SupportScreen } from './SupportScreen';
 import { LegalDraftScreen } from './LegalDraftScreen';
 import { TrashScreen } from './TrashScreen';
@@ -37,13 +43,15 @@ import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artwor
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
-import { track } from '../analytics/events';
+import { currentWriteCountBand, shortDurationBucket, track } from '../analytics/events';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
-type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
+type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'reminder' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string; legal?: 'terms' | 'privacy'; fromNotice?: boolean };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
+// UI review only: no permission SDK call and no persistence/dispatch while previewing.
+const REMINDER_UI_PREVIEW = import.meta.env.VITE_REMINDER_UI_PREVIEW === '1' && import.meta.env.VITE_LIVE_TEST !== '1';
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
 const visitStore = JOURNEY ? journeyVisitStore : {
   getItem: (key: string) => window.localStorage.getItem(key),
@@ -78,7 +86,7 @@ function restoreCopy({ draft, edit, stale }: DraftToRestore) {
 /** With a backend, diaries stay in memory only and a save succeeds only after the server confirms it.
  * Without one, this is the sessionStorage demo, and drafts stay on this device.
  */
-export default function App({ backend }: { backend?: DiaryBackend }) {
+export default function App({ backend, initialIntent = null }: { backend?: DiaryBackend; initialIntent?: LaunchIntent }) {
   const [state, setState] = useState<PrototypeState>(() => backend
     ? { ...initialState(), entries: backend.entries, reflections: [],
       boundaryHour: backend.preferences.boundaryHour, reducedMotion: backend.preferences.reducedMotion,
@@ -201,6 +209,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const sandboxEntryEnabled = !backend && (import.meta.env.VITE_AIT_REVIEW_BUILD === '1' || import.meta.env.VITE_ENTRY_ONBOARDING === '1');
   const entryEnabled = Boolean(backend) || sandboxEntryEnabled;
   const [entryScenario, setEntryScenario] = useState<EntryScenario | null>(() => {
+    if (initialIntent?.screen === 'write') return null; // A requested editor is not first-run onboarding.
     const month = monthOf(todayAndYesterday(readClock(), state.boundaryHour).today);
     const hasEntries = total > 0;
     return reviewEntryScenario(window.location.search, hasEntries, month)
@@ -211,11 +220,6 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   useLayoutEffect(dropBootSplash, []);
   const [homeHintVisible, setHomeHintVisible] = useState(() => entryEnabled && total === 0
     && !(backend ? backend.visit.homeHint : hasSeenHomeHint(visitStore)));
-  const dismissHomeHint = () => {
-    // Best effort: if it is not saved, the hint may show once more. It never blocks writing.
-    if (backend) void backend.visit.mark('home').catch(() => {}); else markHomeHintSeen(visitStore);
-    setHomeHintVisible(false);
-  };
 
   useEffect(() => {
     if (import.meta.env.VITE_DEMO_DATE) return;
@@ -228,6 +232,18 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [stack, setStack] = useState<Page[]>([]);
   const [homeMonth, setHomeMonth] = useState<MonthId | null>(null);
   const [homeMode, setHomeMode] = useState<HomeMode>('art');
+  const dismissHomeHint = (action: 'write' | 'dismiss' = 'dismiss') => {
+    // The flag may remain true on the calendar, where the hint is not actually visible.
+    if (backend && homeHintVisible && page.screen==='home' && homeMode==='art' && !entryScenario && total===0)
+      track('dj_home_hint_dismissed',{hint_action:action});
+    // Best effort: if it is not saved, the hint may show once more. It never blocks writing.
+    if (backend) void backend.visit.mark('home').catch(() => {}); else markHomeHintSeen(visitStore);
+    setHomeHintVisible(false);
+  };
+  useEffect(() => {
+    if (backend && !entryScenario && page.screen==='home' && homeMode==='art' && homeHintVisible && total===0)
+      track('dj_home_hint_viewed',{},true);
+  },[backend,entryScenario,page.screen,homeMode,homeHintVisible,total]);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [homeFeedback, setHomeFeedback] = useState<HomeSaveFeedback | null>(null);
   const [sandboxSnowflakeOpen, setSandboxSnowflakeOpen] = useState(false);
@@ -261,10 +277,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     ? { storage: { ...createDeviceStorage(nativeNav), scope: backend.scope, migrateV1: false }, sync: backend }
     : { storage: createDeviceStorage(nativeNav, JOURNEY ? journeyDraftScope() : FULL_FLOW_DEMO ? 'full-flow-preview' : 'browser-preview') }));
   const draftWriter = useRef<DraftSession | null>(null);
+  const writerOrigin = useRef<'home'|'calendar'|'archive'|'rediscover'|'record'|'saved'|'notification'|'other'>('other');
   const savingRef = useRef(false);
+  /** Client-session deduplication of the server-confirmed commit receipt; never sent as a log parameter. */
+  const observedCommitMutations = useRef(new Set<string>());
   const [saving, setSaving] = useState(false);
   const [writeSaveError,setWriteSaveError] = useState<string|null>(null);
   const openingDraftRef = useRef(false);
+  const writerLaunchRef = useRef(false);
+  const consumedWriterLink = useRef(false);
   const [draftToRestore, setDraftToRestore] = useState<DraftToRestore | null>(null);
   const nativeBackRef = useRef<() => void>(() => {});
   const [writerTitle, setWriterTitle] = useState('');
@@ -279,6 +300,24 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [leaveWriting, setLeaveWriting] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
   const [artworkPhase, setArtworkPhase] = useState<'preparing'|'replaying'|'settled'>('settled');
+  const [reminderValue,setReminderValue]=useState<ReminderState>({enabled:false,minuteOfDay:null,offered:false});
+  const [reminderLoading,setReminderLoading]=useState(Boolean(backend?.reminder));
+  const [reminderSaving,setReminderSaving]=useState(false);
+  const reminderSavingRef=useRef(false);
+  const [reminderError,setReminderError]=useState(false);
+  const [reminderOfferEntryId,setReminderOfferEntryId]=useState<string|null>(null);
+  const [reminderOfferVisible,setReminderOfferVisible]=useState(false);
+  const reminderAvailable=Boolean(backend?.reminder)||REMINDER_UI_PREVIEW;
+  useEffect(()=>{
+    if(!backend?.reminder)return;
+    let current=true;
+    void backend.reminder.get().then(value=>{
+      if(current){setReminderValue(value);setReminderLoading(false);setReminderError(false);}
+    },()=>{
+      if(current){setReminderLoading(false);setReminderError(true);}
+    });
+    return()=>{current=false;};
+  },[backend?.reminder]);
   const [showArtworkWait, setShowArtworkWait] = useState(false);
   const [motionSaving, setMotionSaving] = useState(false);
   const motionSavingRef = useRef(false);
@@ -286,6 +325,31 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [boundarySaving, setBoundarySaving] = useState(false);
   const boundarySavingRef = useRef(false);
   const [boundaryError, setBoundaryError] = useState(false);
+
+  // First real save only. Wait until the saved artwork reports settled plus 2.5s.
+  // An unavailable server, a backgrounded page or a previous offer must NEVER create a fake opt-in.
+  useEffect(()=>{
+    if(!reminderOfferEntryId || !reminderAvailable || page.screen!=='home' ||
+       homeFeedback?.eventId!==reminderOfferEntryId || artworkPhase!=='settled' ||
+       reminderLoading || reminderError || reminderValue.offered || reminderValue.enabled)return;
+    let active=true;
+    const timer=window.setTimeout(()=>{
+      if(backend?.reminder){
+        void backend.reminder.markOffer().then(first=>{
+          if(!active)return;
+          setReminderValue(current=>({...current,offered:true}));
+          setReminderOfferEntryId(null);
+          if(first && pageRef.current.screen==='home')setReminderOfferVisible(true);
+        },()=>{if(active)setReminderOfferEntryId(null);});
+      }else if(REMINDER_UI_PREVIEW){
+        setReminderValue(current=>({...current,offered:true}));
+        setReminderOfferEntryId(null);
+        setReminderOfferVisible(true);
+      }
+    },2500);
+    return()=>{active=false;window.clearTimeout(timer);};
+  },[reminderOfferEntryId,reminderAvailable,page.screen,homeFeedback?.eventId,
+    artworkPhase,reminderLoading,reminderError,reminderValue.offered,reminderValue.enabled,backend?.reminder]);
 
   // Announce the new screen after a save; a removed submit button must not leave
   // screen-reader and keyboard users without a meaningful focus target.
@@ -353,9 +417,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const monthTheme = themeFor(currentMonth);
   const activeMainTab: MainTab = mainScreens.includes(page.screen) ? page.screen as MainTab : 'home';
   useEffect(() => {
-    if (backend && ['home','write','rediscover','collection','list','month','graphic','legal'].includes(page.screen))
+    // The home React shell exists behind onboarding; it is not a visible home visit until onboarding ends.
+    if (backend && !entryScenario && ['home','write','rediscover','collection','list','month','graphic','legal'].includes(page.screen))
       track('dj_screen_viewed',{screen:page.screen as 'home'|'write'|'rediscover'|'collection'|'list'|'month'|'graphic'|'legal'});
-  },[backend,page.screen]);
+  },[backend,page.screen,entryScenario]);
 
   const persist = (next: PrototypeState) => {
     if (!backend && !saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
@@ -454,6 +519,13 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   }, [nativeNav]);
 
   const openWriter = (edit?: DiaryEntry, restored?: LocalDraftV2) => {
+    const source=pageRef.current.screen;
+    const entryContext:typeof writerOrigin.current =
+      source==='home'?(homeMode==='calendar'?'calendar':'home'):
+      source==='list'?'archive':source==='rediscover'?'rediscover':
+      source==='detail'||source==='memory'?'record':source==='saved'?'saved':'other';
+    writerOrigin.current=writerLaunchRef.current?'notification':entryContext;
+    writerLaunchRef.current=false;
     const now = readClock();
     setNowForPreview(now);
     const draft = restored ?? drafts.create(edit ? contentOf(edit) : { entryDate: requestedDate.current ?? datesAt(now).today, title: '', body: '' },
@@ -473,7 +545,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     setDraftSaved(false);
     setWriteSaveError(null);
     navigate({ screen: 'write', editId: edit?.id });
-    if (backend) track('dj_writer_opened',{mode:edit?'edit':'new'});
+    if (backend) track('dj_writer_opened',{mode:edit?'edit':'new',entry_context:entryContext});
   };
   /** Only a draft for this exact write or edit button. Rejects if the drafts cannot be checked safely. */
   const findDraft = async (edit?: DiaryEntry) => {
@@ -514,11 +586,26 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       return () => found ? setDraftToRestore({ ...found, edit, stale: isStale(found, edit) }) : openWriter(edit);
     });
   };
-  const startWrite = (target?: DiaryEntry, date?: string) => {
+  const startWrite = (target?: DiaryEntry, date?: string, origin?: 'notification') => {
     if (draftToRestore) return;
+    writerLaunchRef.current=origin==='notification';
     requestedDate.current = date; // set even if a lookup is still running, so the newest choice is used
     openOrAsk(target);
   };
+  // The authenticated backend is ready before this runs. Reuse the ordinary draft lookup/restore UI:
+  // no new draft session is created if the user already has one. React StrictMode remount cleanup
+  // must not consume the link before the successful scheduled callback actually runs.
+  useEffect(() => {
+    if (initialIntent?.screen!=='write' || consumedWriterLink.current) return;
+    const timer=window.setTimeout(() => {
+      if(consumedWriterLink.current || pageRef.current.screen!=='home' ||
+        openingDraftRef.current || savingRef.current) return;
+      consumedWriterLink.current=true;
+      startWrite(undefined,undefined,'notification');
+    },0);
+    return () => window.clearTimeout(timer);
+  },[initialIntent?.screen]);
+
   const resumeDraft = () => {
     if (!draftToRestore) return;
     const { edit, stale } = draftToRestore;
@@ -532,6 +619,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       if (!found) setToast('작성하던 내용의 보관 시간이 지났어요.');
       else if (found.keptOther) setToast(COPY.draft.keptOther);
       openWriter(edit, found?.draft);
+      if (backend && found) track('dj_draft_restored',{mode:edit?'edit':'new'});
     }, () => () => setToast('작성하던 내용을 확인할 수 없어요.')));
   };
   const startNewAfterDraft = () => {
@@ -542,12 +630,14 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // The other device's version is offered next. Only the draft in this popup was discarded.
     if (keptOther) void discarded.then(() => openOrAsk(edit)); else openWriter(edit);
   };
-  const saveEntry = async () => {
+  const saveEntry = async (afterNotice = false) => {
     const writer = draftWriter.current;
     if (!writerBody.trim() || savingRef.current) return;
     setWriteSaveError(null);
     const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
+    // A user tap, NOT the automatic retry after accepting first-save privacy/terms.
+    if (backend && !afterNotice) track('dj_writer_save_attempted',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',entry_context:writerOrigin.current});
     // The privacy notice comes before the first save on the server. The text on screen stays as it is.
     if (backend?.notice.required && backend.notice.confirmed !== backend.notice.required) { setNoticeOpen(true); return; }
     let receipt: CommitReceipt | undefined;
@@ -556,9 +646,21 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       savingRef.current = true; setSaving(true);
       try {
         receipt = await writer.commit({ entryDate: writerDate, title: writerTitle, body: writerBody, referencePrompt: selectedPromptText });
-        if (backend) track('dj_diary_saved',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
+        if (backend && !observedCommitMutations.current.has(receipt.mutationId)) {
+          observedCommitMutations.current.add(receipt.mutationId);
+          track('dj_diary_saved',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
+          // ONLY a verified NEW server commit is evidence of diary-writing activity.
+          // Event timestamps, not the selected entry date, define write-day retention.
+          if (!page.editId) {
+            const day=relativeDay(writerDate,serviceDate(new Date(backend.now()),state.boundaryHour));
+            track('dj_diary_written',{entry_day:day==='past'?'older':day,
+              write_count_band:currentWriteCountBand(total),entry_context:writerOrigin.current});
+          }
+        }
       } catch (error) {
         const code = error instanceof DraftSyncError ? error.code : 'unavailable';
+        if (backend) track('dj_diary_save_failed',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',
+          failure:code==='expired'?'expired':['conflict','version_conflict','slot_conflict','revision_changed'].includes(code)?'conflict':code==='unavailable'?'unavailable':'other'});
         setWriteSaveError(COPY.draft.saveFailed[code] ?? COPY.draft.saveFailed.unavailable!);
         return;
       } finally { savingRef.current = false; setSaving(false); }
@@ -584,6 +686,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
     const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
+    // The first confirmed new diary may invite one optional reminder, after the actual snowflake settles.
+    if(total===0 && !closed && theme?.kind==='snowflake' &&
+       ((backend?.reminder && receipt) || (!backend && REMINDER_UI_PREVIEW)))setReminderOfferEntryId(next.id);
     // The month's other diaries decide the growth. On the server they may not have been read yet: read them now (the new
     // diary is already among them). If that fails, the diary is still saved and the screen shows it without growth.
     let others = state.entries.filter(entry => monthOf(entry.entryDate) === month);
@@ -606,6 +711,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // An incomplete server month cannot establish how many distinct days existed before save.
     // Keep the confirmed record but do not invent a growth step from partial history.
     const mode = closed || !monthReady ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
+    if (backend && receipt && !page.editId && mode === 'complete' && target)
+      track('dj_monthly_goal_reached');
     const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (backend) {
       setState(current => ({ ...current, entries: [...current.entries.filter(entry => entry.id !== next.id), next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter }));
@@ -647,12 +754,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!id || !entry) return;
     if (backend) {
       // Removed from the screen only after the server deleted it. Already gone (another device) counts as deleted.
-      const done = await serverWrite(() => backend.deleteEntry(id, revisionOf(entry)).then(() => true, error => {
+      let removedOnServer = false;
+      const done = await serverWrite(() => backend.deleteEntry(id, revisionOf(entry)).then(removed => { removedOnServer = removed; return true; }, error => {
         setConfirmDelete(null);
         setToast(error instanceof DraftSyncError && error.code === 'revision_changed' ? COPY.draft.entryChanged : '삭제하지 못했어요. 다시 시도해 주세요.');
         return false;
       }));
       if (!done) return;
+      // A second device may have removed it already: do not count a non-operation twice.
+      if (removedOnServer) track('dj_diary_deleted');
       changed();
       setState(current => removeDiary(current, id));
       setEntryTotal(count => count - 1);
@@ -666,6 +776,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!backend) return;
     try {
       const { entry, reflections } = await backend.restoreEntry(id);
+      // Restoring is not writing a NEW diary and must reverse a prior deletion in estimates.
+      track('dj_diary_restored');
       changed();
       setEntryTotal(count => count + 1);
       setCounts(current => new Map(current).set(entry.id, reflections.length));
@@ -694,6 +806,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (backend) {
       const done = await serverWrite(() => backend.deleteAll().then(() => true, () => false));
       if (!done) { setDeleteAllStage(0); setToast('삭제하지 못했어요. 다시 시도해 주세요.'); return; }
+      // Captured before account reload; this is a cached snapshot, not a server atomic delete count.
+      track('dj_all_diaries_deleted',{deleted_count:Math.max(0,total)});
       void clearArtworkCaches();
       await drafts.clearAll().catch(() => {});
       backend.onAccountChanged(); // starts again from the server with the new account state
@@ -723,6 +837,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
    * draw, then the one diary drawn and, when it is opened, its reflections. */
   const startDraw = async () => {
     if(pendingDraw||!isUnlocked||drawingRef.current)return;
+    if (backend) track('dj_rediscover_started');
     let entry: DiaryEntry | undefined;
     if (backend) {
       drawingRef.current = true;
@@ -746,10 +861,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     window.scrollTo(0,0);
   };
   const openMonth = (month: MonthId) => {
+    if (backend) track('dj_collection_month_opened',{month_relation:month>newestMonth?'future':month===newestMonth?'current':'past'});
     if(page.screen==='collection')collectionReturn.current={month,scroll:window.scrollY};
     navigate({ screen: month > newestMonth ? 'locked-month' : 'month', month });
   };
   const confirmLeave = () => {
+    if (backend) track('dj_writer_discarded',{mode:page.editId?'edit':'new'});
     setLeaveWriting(false);
     void draftWriter.current?.discard().catch(() => {});
     setDraftSaved(true);
@@ -812,6 +929,57 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       setBoundarySaving(false);
     }
   };
+  /** Never confirm an opt-in, disable or reschedule before the signed-in server acknowledges it. */
+  const chooseReminderTime=async (minuteOfDay:number)=>{
+    if(reminderSavingRef.current)return;
+    reminderSavingRef.current=true;setReminderSaving(true);setReminderError(false);
+    try{
+      if(!backend?.reminder && REMINDER_UI_PREVIEW){
+        setReminderValue(current=>({...current,enabled:true,minuteOfDay,offered:true}));
+        setToast('검수용 시간 선택을 확인했어요. 실제 알림은 발송되지 않아요.');
+        back();return;
+      }
+      if(!backend?.reminder)throw Error('not_available');
+      let next:ReminderState;
+      if(reminderValue.enabled){
+        // Changing the time of an active consent does not reopen the Toss SDK UI.
+        next=await backend.reminder.changeTime(minuteOfDay);
+      }else{
+        // User's tap -> approved native Toss consent -> fresh verified identity -> server activation.
+        const template=import.meta.env.VITE_REMINDER_TEMPLATE_CODE??'';
+        const agreement=await requestDiaryReminderAgreement(template);
+        if(agreement==='agreementRejected'){setToast('알림을 신청하지 않았어요.');return;}
+        if(agreement==='updateRequired'){setToast('토스 앱을 업데이트한 뒤 다시 시도해 주세요.');return;}
+        if(agreement==='termsRequired'){setToast('토스 앱에서 알림 동의를 확인한 뒤 다시 시도해 주세요.');return;}
+        if(agreement!=='newAgreement'&&agreement!=='alreadyAgreed')throw Error('agreement_unavailable');
+        const {code}=await User.createAnonymousKeyAuthCode();
+        if(!code)throw Error('code_unavailable');
+        next=await backend.reminder.enable(minuteOfDay,code);
+      }
+      setReminderValue(next);setToast('알림 시간을 설정했어요.');back();
+    }catch{
+      setReminderError(true);
+      setToast('알림 설정을 저장하지 못했어요. 다시 시도해 주세요.');
+    }finally{reminderSavingRef.current=false;setReminderSaving(false);}
+  };
+  const disableReminder=async()=>{
+    if(reminderSavingRef.current)return;
+    reminderSavingRef.current=true;setReminderSaving(true);setReminderError(false);
+    try{
+      if(!backend?.reminder && REMINDER_UI_PREVIEW){
+        setReminderValue(current=>({...current,enabled:false}));
+        setToast('검수용 알림을 껐어요.');return;
+      }
+      if(!backend?.reminder)throw Error('not_available');
+      const next=await backend.reminder.disable();
+      setReminderValue(next);setToast('칭찬 기록 알림을 껐어요.');
+    }catch{setReminderError(true);setToast('알림을 끄지 못했어요. 다시 시도해 주세요.');}
+    finally{reminderSavingRef.current=false;setReminderSaving(false);}
+  };
+  const toggleReminder=(checked:boolean)=>{
+    if(checked){setReminderError(false);navigate({screen:'reminder'});}
+    else void disableReminder();
+  };
   const saveIdeas = async () => {
     if (monthIdea.trim().length < 10 || !page.month || ideaSaving) return;
     if (backend) {
@@ -834,7 +1002,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     home: COPY.appName, rediscover: '꺼내보기', memory: '꺼내보기', collection: '도감',
     month: formatMonth(currentMonth), graphic: formatMonth(currentMonth), list: page.day ? `${formatDay(page.day)}의 칭찬` : page.month ? `${formatMonth(page.month)}의 칭찬` : '내가 남긴 칭찬',
     detail: '칭찬일기', write: page.editId ? '칭찬 수정하기' : COPY.write.title, saved: '칭찬 남기기',
-    settings: '설정', boundary: '하루가 바뀌는 시간', 'locked-month': formatMonth(currentMonth),
+    settings: '설정', boundary: '하루가 바뀌는 시간', reminder: '칭찬 기록 알림', 'locked-month': formatMonth(currentMonth),
     idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, support: '문의하기', legal: page.legal === 'privacy' ? '개인정보 처리방침' : '이용약관',
   };
   const isTabPage = mainScreens.includes(page.screen);
@@ -919,6 +1087,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const homeKey = homeMode === 'art' || loaded(`month:${viewMonth}`) ? `month:${viewMonth}` : `days:${viewMonth}`;
   const homeStatus = !backend ? undefined : homeKey.startsWith('days:') ? (loads[homeKey] === 'done' ? undefined : loads[homeKey] === 'failed' ? 'failed' as const : 'loading' as const) : statusOf(homeKey);
   const recordedDays = homeKey.startsWith('days:') ? new Set(calendarDays[homeKey] ?? []) : new Set(monthEntries(state.entries, viewMonth).map(e => e.entryDate));
+  // Only log a real, registered artwork in a fully loaded visible home (never a loading placeholder).
+  useEffect(() => {
+    if (backend && !entryScenario && page.screen==='home' && homeMode==='art' && homeStatus===undefined &&
+        recordedDays.size>0 && activeArtworkFor(themeFor(viewMonth)))
+      track('dj_artwork_viewed',{artwork_surface:'home',month_relation:viewMonth===newestMonth?'current':'past'});
+  },[backend,entryScenario,page.screen,homeMode,homeStatus,recordedDays.size,viewMonth,newestMonth]);
   /** All diaries, newest first, as far as they have been read: nothing older is skipped. */
   const archiveComplete = !backend || loads.all === 'done' || archiveCursor.done;
   const archiveEntries = archiveComplete ? state.entries : state.entries.filter(entry => archiveCursor.floor && newestFirst(entry, archiveCursor.floor) <= 0);
@@ -958,10 +1132,22 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         onClick={() => setSandboxSnowflakeOpen(true)} aria-label="테스트 도구: 12월 눈꽃 렌더링 테스트">테스트 도구</button>}
     </div>}
     {aitReview && sandboxSnowflakeOpen && <SandboxSnowflakeQA onClose={() => setSandboxSnowflakeOpen(false)} />}
+    {reminderOfferVisible && page.screen==='home' && !entryScenario &&
+      <ReminderOfferDialog onChoose={()=>{setReminderOfferVisible(false);navigate({screen:'reminder'});}}
+        onDismiss={()=>setReminderOfferVisible(false)}/>}
+
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
-      onFinish={artworkIntroduced => {
-        if (backend) track('dj_onboarding_finished');
+      onStageFinished={(stage, elapsedMs) => { if (backend) track('dj_onboarding_stage_finished',{
+        entry_scenario:entryScenario ?? undefined,onboarding_stage:stage,duration_bucket:shortDurationBucket(elapsedMs)}); }}
+      onArtworkPrepared={(status, elapsedMs) => { if (backend) track('dj_onboarding_artwork_prepared',{
+        entry_scenario:entryScenario ?? undefined,render_status:status,duration_bucket:shortDurationBucket(elapsedMs)}); }}
+      onStage={(stage, variant) => {
+        if (backend) track('dj_onboarding_stage_viewed',{entry_scenario:entryScenario ?? undefined,onboarding_stage:stage,flow_variant:variant,
+          motion:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'reduced':'default'},true);
+      }}
+      onFinish={(artworkIntroduced, method, variant, endingStage) => {
+        if (backend) track('dj_onboarding_finished',{entry_scenario:entryScenario ?? undefined,completion_method:method,flow_variant:variant,onboarding_stage:endingStage});
         if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
         if (backend) {
           void backend.visit.mark('first').catch(() => {});
@@ -983,9 +1169,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
         saveFeedback={homeFeedback?.month === viewMonth ? homeFeedback : null}
         onSavePlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)}
         onMonth={month => { setHomeFeedback(null); setHomeMonth(month); setSelectedDay(null); }} onMode={mode => { setHomeFeedback(null); setHomeMode(mode); setSelectedDay(null); }}
-        onWrite={() => { if (homeHintVisible) dismissHomeHint(); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
+        onWrite={() => { if (homeHintVisible) dismissHomeHint('write'); startWrite(undefined, homeDay); }} onSettings={() => navigate({screen:'settings'})}
         firstVisitHint={entryEnabled && homeHintVisible && !entryScenario && total === 0 && homeMode === 'art'}
-        onDismissFirstVisitHint={dismissHomeHint}
+        onDismissFirstVisitHint={() => dismissHomeHint('dismiss')}
         onDay={day => navigate({screen:'list', month:viewMonth, day})}
         onMonthEntries={() => navigate({screen:'list', month:viewMonth})}
         onAllEntries={() => navigate({screen:'list'})}
@@ -1027,12 +1213,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'list' && <Stack>
         {reviewMode&&<aside className="writer-review-panel" aria-label="검수용 기록 목록 비교"><Stack gap="controls"><p>검수용 · 기록 목록 비교</p><SegmentedChoice label="기록 목록 시안" value={listVariant} onChange={setListVariant} options={[{value:"A",label:"A 구분선"},{value:"B",label:"B 카드"},{value:"C",label:"C 날짜별"},{value:"F",label:"F 검색"}]}/></Stack></aside>}
         {isArchiveF?(page.month&&statusOf(`month:${page.month}`)?<><AppBar title={pageTitle.list} onBack={back}/>{loadingView(`month:${page.month}`)}</>:<ArchiveScreen key={page.month??'all'} entries={page.month?state.entries:archiveEntries} reflectionCounts={noteCounts} scopeMonth={page.month} heading={pageTitle.list} onBack={back} initial={archiveReturn.current} search={searchArchive} searchCache={searchCache} onOpen={openFromArchive} onWrite={()=>startWrite()}
+          onSearchPerformed={(kind,scope)=>{ if (backend) track('dj_search_used',{search_kind:kind,search_scope:scope}); }}
           {...(backend&&!page.month?{total,complete:archiveComplete,status:loads.all==='failed'||loads.page==='failed'?'failed' as const:archiveComplete?undefined:'loading' as const,
             onMore:()=>void loadArchivePage(),onRetry:()=>{retry('all');retry('page');if(!archiveCursor.floor||loads.page==='failed')void loadArchivePage();}}:{})}/>)
           :page.day&&statusOf(`day:${page.day}`)?loadingView(`day:${page.day}`):<DiaryList variant={listVariant==='F'?'A':listVariant} reflectionCounts={noteCounts} entries={page.day ? state.entries.filter(e => e.entryDate === page.day) : page.month ? monthEntries(state.entries,page.month) : state.entries} onOpen={entry => navigate({ screen:'detail', entryId:entry.id })} emptyContent={<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={() => startWrite()}>칭찬일기 남기러 가기</Button>} />} />}
       </Stack>}
       {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
-      {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
+      {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion}
+        onViewed={()=>{ if (backend) track('dj_artwork_viewed',{artwork_surface:'detail',month_relation:currentMonth===newestMonth?'current':'past'}); }}
+        onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
       {page.screen === 'locked-month' && <LockedMonthDetail month={currentMonth} onIdea={()=>{setMonthIdea('');setIdeaError(false);navigate({screen:'idea',month:currentMonth})}}/>}
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={value=>{setIdeaError(false);setIdeaRequestId(makeId());setMonthIdea(value);}}
         onSave={()=>void saveIdeas()} saving={ideaSaving} error={ideaError} live={Boolean(backend)}/>}
@@ -1040,8 +1229,18 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'settings' && <SettingsScreen boundaryHour={state.boundaryHour} reducedMotion={state.reducedMotion}
         motionSaving={motionSaving} motionError={motionError} onBoundary={() => { setBoundaryError(false); navigate({screen:'boundary'}); }}
         onReducedMotion={checked => void saveReducedMotion(checked)}
+        {...(reminderAvailable?{onReminder:()=>{setReminderError(false);navigate({screen:'reminder'});},
+          onReminderToggle:toggleReminder,reminderEnabled:reminderValue.enabled,
+          reminderTime:reminderValue.enabled && reminderValue.minuteOfDay!==null?reminderTimeText(reminderValue.minuteOfDay):null,
+          reminderBusy:reminderSaving||reminderLoading,reminderError}:{})}
         onRecords={() => navigate({screen:'records'})} onSupport={() => navigate({screen:'support'})}
         onLegal={legal => navigate({screen:'legal',legal})}/>}
+      {reminderAvailable && page.screen === 'reminder' && <ReminderSettingsScreen
+        value={reminderValue.minuteOfDay} currentEnabled={reminderValue.enabled}
+        saving={reminderSaving||reminderLoading} error={reminderError}
+        onConfirm={minute=>{void chooseReminderTime(minute);}}
+        previewMode={!backend?.reminder}
+        onCancel={back}/>} 
       {page.screen === 'boundary' && <BoundarySettingsScreen hour={state.boundaryHour}
         saving={boundarySaving} error={boundaryError}
         onSave={hour => { void saveBoundary(hour).then(saved => { if (saved) back(); }); }}
@@ -1074,7 +1273,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {deleteAllStage===2 && <Dialog title="삭제를 확인해 주세요" description={`정말 삭제하려면 '${COPY.deletion.typePhrase}'를 그대로 입력해 주세요.`} confirmLabel="다음" confirmDisabled={deletePhrase!==COPY.deletion.typePhrase} danger onConfirm={() => setDeleteAllStage(3)} onCancel={() => setDeleteAllStage(0)}><Stack gap="text"><label className="form-label" htmlFor="delete-all-phrase">확인 문구</label><TextInput id="delete-all-phrase" variant="outline" value={deletePhrase} onChange={event => setDeletePhrase(event.target.value)} /></Stack></Dialog>}
     {noticeOpen && backend && <Dialog title={COPY.notice.title} description={backend.notice.confirmed ? `${COPY.notice.changed} ${COPY.notice.body}` : COPY.notice.body} cancelLabel="닫기"
       confirmLabel={backend.notice.confirmed ? COPY.notice.again : COPY.notice.first} onCancel={() => setNoticeOpen(false)}
-      onConfirm={() => void serverWrite(() => backend.confirmNotice()).then(() => { track('dj_notice_confirmed'); setNoticeOpen(false); void saveEntry(); }, () => setToast(COPY.notice.failed))}>
+      onConfirm={() => void serverWrite(() => backend.confirmNotice().then(() => true)).then(confirmed => { if (!confirmed) return; track('dj_notice_confirmed'); setNoticeOpen(false); void saveEntry(true); }, () => { track('dj_notice_confirm_failed',{failure:'unavailable'}); setToast(COPY.notice.failed); })}>
       <LegalLinks onLegal={openLegalFromNotice}/></Dialog>}
     {deleteAllStage===3 && <Dialog title={COPY.deletion.lastStep} description="모든 일기, 덧붙인 마음과 일기에서 만든 그래픽이 사라져요. 다시 되돌릴 수 없어요." confirmLabel="모두 삭제하기" danger onConfirm={() => void deleteAll()} onCancel={() => setDeleteAllStage(0)} />}
   </div>;

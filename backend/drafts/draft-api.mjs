@@ -72,7 +72,7 @@ const SEARCH_PARALLEL = 4;
 export const WITHDRAW_REASON_VERSION = 'withdraw-reasons-v1';
 const REASONS = ['rarely_used', 'hard_to_keep', 'inconvenient', 'missing_features', 'privacy', 'other', 'no_answer', 'skipped'];
 /** Everything here can be created only by this server, or only for a diary that already exists. */
-const DIARY_DATA = ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations', 'trash'];
+const DIARY_DATA = ['entries', 'entryIndex', 'reflections', 'drafts', 'writingSessions', 'operations', 'trash', 'reminders'];
 
 class ApiError extends Error {
   constructor(status, code, details = {}) { super(code); this.status = status; this.code = code; this.details = details; }

@@ -16,7 +16,7 @@
     "test:entry": "node --experimental-strip-types --test tests/entry-visit.test.ts",
     "test:entry:e2e": "playwright test -c playwright.onboarding.config.ts",
     "test:real:failclosed": "playwright test -c playwright.real.config.ts",
-    "check": "npm run check:syntax && npm run check:contrast && npm run check:design && npm run check:popups && npm run test:logic && npm run test:drafts && npm run test:entry && npm run test:archive && npm run test:glyph && npm run test:motion && npm run test:snowflake-retention && npm run test:legal && npm run test:analytics && npm run build && npm run check:secrets",
+    "check": "npm run check:syntax && npm run check:contrast && npm run check:design && npm run check:popups && npm run test:logic && npm run test:drafts && npm run test:entry && npm run test:archive && npm run test:glyph && npm run test:motion && npm run test:snowflake-retention && npm run test:legal && npm run test:analytics && npm run test:reminders && npm run test:deeplink && npm run build && npm run check:secrets",
     "check:secrets": "node --test tests/check-secrets.test.mjs && node scripts/check-secrets.mjs",
     "test:auth": "node --test \"backend/auth/*.test.mjs\" \"backend/functions/*.test.mjs\"",
     "test:glyph": "node tests/glyph-layout.mjs",
@@ -47,7 +47,9 @@
     "audit:ait:candidate": "node scripts/audit-ait-candidate.mjs",
     "bundle:ait:candidate": "npm run audit:ait:candidate && node scripts/build-ait-review.mjs candidate && npm run check:secrets",
     "test:ait:candidate": "node --test tests/ait-candidate.test.mjs",
-    "test:analytics": "node --test tests/analytics-campaign.test.mjs"
+    "test:analytics": "node --test tests/analytics-campaign.test.mjs tests/analytics-first-visit.test.mjs tests/analytics-retention.test.mjs",
+    "test:reminders": "node --test tests/reminder-settings.test.mjs backend/reminders/reminder-service.test.mjs backend/reminders/toss-send.test.mjs",
+    "test:deeplink": "node --test tests/notification-deeplink.test.mjs"
   },
   "dependencies": {
     "@apps-in-toss/web-framework": "^3.0.2",

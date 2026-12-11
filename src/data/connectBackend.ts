@@ -7,6 +7,7 @@
 import { onAuthStateChanged, type Auth } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 import { createDraftGateway } from './access/draftGateway';
+import { createReminderGateway } from './access/reminderGateway';
 import { FirestoreDiaryRepository } from './access/firestoreRepository';
 import { DraftSyncError, type ArchiveSearchItem, type EntryIndex, type EntryRecord } from './access/contract';
 import { fromFirestoreDocument } from './access/providerCodecs';
@@ -28,6 +29,15 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
   const gateway = createDraftGateway({ baseUrl: apiBaseUrl, isCurrentUser, getIdToken: () => auth.currentUser!.getIdToken(),
     onServerTime: serverNow => { clockOffset = serverNow - Date.now(); } });
   const repository = new FirestoreDiaryRepository(db, auth);
+  const reminderAvailable=import.meta.env?.VITE_BACKEND==='firebase'
+    && import.meta.env?.VITE_REMINDER_FEATURE_ENABLED==='1'
+    && import.meta.env?.VITE_LIVE_TEST!=='1'
+    && (import.meta.env?.VITE_REMINDER_TEMPLATE_CODE === 'dajeongrok-diary-reminder')
+    && /^https:\/\//.test(import.meta.env?.VITE_REMINDER_API_URL??'');
+  const reminder=reminderAvailable?createReminderGateway({
+    baseUrl:import.meta.env?.VITE_REMINDER_API_URL,isCurrentUser,
+    getIdToken:()=>auth.currentUser!.getIdToken(),
+  }):undefined;
   // Joins on the first call. Its time comes from the server, never from this device.
   const account = await gateway.getAccount().catch(error => {
     if (error instanceof DraftSyncError && error.code === 'withdrawn') throw new WithdrawnAccount(async () => { await gateway.rejoin(); });
@@ -54,7 +64,7 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
   // One preference write at a time, each on the newest server copy: a quick second change must not be refused.
   let preferenceWrites = Promise.resolve();
   return {
-    gateway, epochs, earliestEntryDate, now, onAccountChanged, preferences,
+    gateway, epochs, earliestEntryDate, now, onAccountChanged, preferences, reminder,
     submitSupport: input => gateway.submitSupport(input),
     listSupport: async () => (await gateway.listSupport()).items,
     startMonth, entries: start.entries, counts: start.counts, entryTotal,

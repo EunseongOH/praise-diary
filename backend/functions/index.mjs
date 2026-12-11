@@ -1,6 +1,6 @@
 /** Cloud Functions (2nd gen) entry. Production deployment requires authorization.
  * Deploy only the approved functions, never a bare `firebase deploy`:
- *   firebase deploy --only functions:dajeongrok --project dajeongrok-a5f49   (the codebase holds exactly these three)
+ *   firebase deploy --only functions:dajeongrok --project dajeongrok-a5f49   (review function list and approve costs before each deploy)
  *
  *   tossAuth  POST {code}: Toss one-time code -> mTLS exchange -> HMAC user ID -> Firebase custom token.
  *             The only function with the Toss certificate, private key and UID pepper.
@@ -19,6 +19,11 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { createAuthService } from '../auth/auth-service.mjs';
+import { createTossMtlsExchange } from '../auth/toss-mtls-exchange.mjs';
+import { deriveAppUserId } from '../auth/verified-user-id.mjs';
+import { makeReminderApi } from '../reminders/reminder-service.mjs';
+import { makeReminderDispatch } from '../reminders/reminder-dispatch.mjs';
+import { createTossReminderSender } from '../reminders/toss-send.mjs';
 import { makeDraftApi, makeRateLimit, sweepExpired } from '../drafts/draft-api.mjs';
 import { serveFetch } from './fetch-adapter.mjs';
 
@@ -26,6 +31,9 @@ const TOSS_MTLS_CERT = defineSecret('TOSS_MTLS_CERT');
 const TOSS_MTLS_PRIVATE_KEY = defineSecret('TOSS_MTLS_PRIVATE_KEY');
 const AUTH_UID_PEPPER = defineSecret('AUTH_UID_PEPPER');
 const ALLOWED_ORIGINS = defineString('ALLOWED_ORIGINS');
+/** Defaults are OFF. A reviewed Toss template and explicit production approval are prerequisites. */
+const REMINDER_SENDING_ENABLED = defineString('REMINDER_SENDING_ENABLED', { default: 'false' });
+const REMINDER_TEMPLATE_SET_CODE = defineString('REMINDER_TEMPLATE_SET_CODE', { default: '' });
 /** Its own runtime account, not the default compute one (which has Editor on the whole project). It needs only:
  * roles/datastore.user, roles/firebaseauth.admin (delete a user who leaves), roles/iam.serviceAccountTokenCreator on
  * itself (custom tokens are signed with signBlob, no key file), and secretAccessor on the three secrets (granted by the
@@ -65,6 +73,34 @@ let api;
 export const diaryApi = onRequest({ ...common, maxInstances: 10 },
   serveFetch(() => api ??= makeDraftApi({ db: getFirestore(), verifyIdToken: token => getAuth().verifyIdToken(token),
     deleteAuthUser, noticeVersion: NOTICE_VERSION, retentionDays: WITHDRAWAL_RETENTION_DAYS, allowedOrigins: origins() })));
+
+/** A verified one-time Toss code binds an approved reminder target to the authenticated user. */
+let reminderHandler;
+export const reminderApi = onRequest({ ...common, maxInstances: 4,
+  secrets: [TOSS_MTLS_CERT, TOSS_MTLS_PRIVATE_KEY, AUTH_UID_PEPPER] },
+  serveFetch(() => reminderHandler ??= makeReminderApi({
+    db:getFirestore(), verifyIdToken: token => getAuth().verifyIdToken(token),
+    exchangeCodeWithToss:createTossMtlsExchange({
+      cert:TOSS_MTLS_CERT.value(),key:TOSS_MTLS_PRIVATE_KEY.value()}),
+    deriveAppUserId,pepper:AUTH_UID_PEPPER.value(),allowedOrigins:origins(),
+  })));
+
+export const diaryReminderDispatch = onSchedule({region:'asia-northeast3',serviceAccount,
+  schedule:'*/30 * * * *',timeZone:'Asia/Seoul',maxInstances:1,timeoutSeconds:540,
+  memory:'256MiB',retryCount:0,secrets:[TOSS_MTLS_CERT,TOSS_MTLS_PRIVATE_KEY]},async ()=>{
+  if(REMINDER_SENDING_ENABLED.value()!=='true'){
+    console.log(JSON.stringify({message:'reminder_dispatch_disabled'}));return;
+  }
+  const templateSetCode=REMINDER_TEMPLATE_SET_CODE.value();
+  if(templateSetCode !== 'dajeongrok-diary-reminder')
+    throw Error('reminder_config_template');
+  const dispatch=makeReminderDispatch({db:getFirestore(),sendMessage:createTossReminderSender({
+    cert:TOSS_MTLS_CERT.value(),key:TOSS_MTLS_PRIVATE_KEY.value(),templateSetCode,
+  })});
+  const result=await dispatch();
+  console.log(JSON.stringify({message:'reminder_dispatch',...result}));
+  if(result.failed||result.truncated)throw Error('reminder_dispatch_partial');
+});
 
 // Counts only, never paths or text.
 export const dailyCleanup = onSchedule({ region: 'asia-northeast3', serviceAccount, schedule: '30 4 * * *', timeZone: 'Asia/Seoul',
