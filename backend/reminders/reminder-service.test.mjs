@@ -83,3 +83,31 @@ test('dispatcher skips already-written dates and never sends twice',async()=>{
  await dispatch();assert.deepEqual(sent,['anon-A']);
  assert.equal(data.get('users/u_A/reminders/current').lastAttemptServiceDate,'2026-12-12');
 });
+
+test('many eligible users send with bounded parallelism, once per calendar day',async()=>{
+ const {db,data}=mockFirestore();
+ const at=Date.UTC(2026,11,12,11,30);
+ for(let i=0;i<20;i++){
+  const id='u_'+i;
+  data.set('userLifecycle/'+id,{status:'active',contentEpoch:1});
+  data.set('users/'+id+'/preferences/current',{boundaryHour:0});
+  data.set('users/'+id+'/entryIndex/old',{entryDate:'2026-12-11'});
+  data.set('users/'+id+'/reminders/current',{enabled:true,contentEpoch:1,minuteOfDay:1230,anonKey:'anon_'+i});
+ }
+ let active=0,peak=0,calls=0;
+ const dispatch=makeReminderDispatch({db,now:()=>at,maxConcurrent:4,
+  sendMessage:async()=>{
+   active++;peak=Math.max(peak,active);calls++;
+   await new Promise(resolve=>setTimeout(resolve,3));
+   active--;return true;
+  }});
+ const first=await dispatch();
+ assert.equal(first.attempted,20);
+ assert.equal(first.accepted,20);
+ assert.equal(first.failed,0);
+ assert.equal(first.truncated,false);
+ assert.ok(peak>1 && peak<=4,'actual parallelism respects configured worker cap');
+ const second=await dispatch();
+ assert.equal(second.attempted,0);
+ assert.equal(calls,20);
+});
