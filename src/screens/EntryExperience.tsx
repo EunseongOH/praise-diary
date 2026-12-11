@@ -56,8 +56,8 @@ export function reviewEntryMonth(search: string, actualMonth: string): string {
 
 export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, theme, onFinish, onStage }: {
   scenario: EntryScenario; reducedMotion: boolean; artworkReducedMotion?: boolean;
-  theme?: MonthTheme; onFinish: (artworkIntroduced: boolean, method: 'automatic' | 'skip' | 'escape') => void;
-  onStage?: (phase: Phase) => void;
+  theme?: MonthTheme; onFinish: (artworkIntroduced: boolean, method: 'automatic' | 'skip' | 'escape', variant: 'short' | 'full') => void;
+  onStage?: (phase: Phase, variant: 'short' | 'full') => void;
 }) {
   const supportedArtwork = hasMonthlyArtworkPreview(theme);
   // The user's setting affects only monthly artwork, not the introductory copy or the 3D jar.
@@ -74,13 +74,13 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   const stageCallback = useRef(onStage);
   stageCallback.current = onStage;
   const completed = useRef(false);
-  useEffect(() => { stageCallback.current?.(phase); }, [phase]);
+  useEffect(() => { stageCallback.current?.(phase, short ? 'short' : 'full'); }, [phase, short]);
   const skipRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const finish = (method: 'automatic' | 'skip' | 'escape' = 'automatic') => {
     if (completed.current) return;
     completed.current = true;
-    callback.current(!short && supportedArtwork, method);
+    callback.current(!short && supportedArtwork, method, short ? 'short' : 'full');
   };
   const finishRef = useRef(finish);
   finishRef.current = finish;
