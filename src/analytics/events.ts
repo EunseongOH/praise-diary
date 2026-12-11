@@ -39,6 +39,7 @@ export type FunnelProperties={
   entry_day?:'today'|'yesterday'|'older';
   write_count_band?:'first_current'|'2_to_4_current'|'5_to_9_current'|'10_plus_current';
   month_relation?:'past'|'current'|'future';
+  artwork_surface?:'home'|'detail';
   search_kind?:'text'|'reflection'|'both';
   search_scope?:'all'|'month';
 };
@@ -58,7 +59,7 @@ const allowed:Record<keyof FunnelProperties,readonly string[]>={
   render_status:['ready','fallback','timeout'],
   entry_day:['today','yesterday','older'],
   write_count_band:['first_current','2_to_4_current','5_to_9_current','10_plus_current'],
-  month_relation:['past','current','future'],
+  month_relation:['past','current','future'],artwork_surface:['home','detail'],
   search_kind:['text','reflection','both'],search_scope:['all','month'],
 };
 const oncePerPage=new Set<string>();
