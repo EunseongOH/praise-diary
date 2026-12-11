@@ -44,6 +44,9 @@ export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400})
           const sameDay=userRef.collection('entryIndex').where('entryDate','==',day).limit(1);
           const written=await tx.get(sameDay);
           if(!written.empty){return null;}
+          // A full diary deletion turns reminders OFF. A racing old schedule still must not message an empty account.
+          const anyEntry=await tx.get(userRef.collection('entryIndex').limit(1));
+          if(anyEntry.empty)return null;
           tx.update(doc.ref,{lastAttemptServiceDate:day,lastAttemptKstDate:wallDay});
           return {anonKey:row.anonKey,day};
         });
