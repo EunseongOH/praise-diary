@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'react';
+import { Button } from '../components/ui';
+import { RECOMMENDED_REMINDERS, reminderTimeText, validReminderMinute } from '../notifications/reminder-time.mjs';
+import './ReminderSettingsScreen.css';
+
+type Selection = 'recommended-1' | 'recommended-2' | 'custom';
+/** This is an accessible UI shell. It must not persist a choice without the authenticated server's success response. */
+export function ReminderSettingsScreen({ value, saving = false, error = false, onConfirm, onDisable, onCancel }: {
+  /** Current verified server value; null means no active reminders. */
+  value: number | null;
+  saving?: boolean;
+  error?: boolean;
+  onConfirm?: (timeMinutes: number) => void;
+  onDisable?: () => void;
+  onCancel: () => void;
+}) {
+  const initial = validReminderMinute(value) ? value : RECOMMENDED_REMINDERS[1];
+  const [choice, setChoice] = useState<Selection>(
+    initial === RECOMMENDED_REMINDERS[0] ? 'recommended-1' : initial === RECOMMENDED_REMINDERS[1] ? 'recommended-2' : 'custom');
+  const [hour, setHour] = useState(Math.floor(initial / 60));
+  const [minute, setMinute] = useState(initial % 60);
+  const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    const next = validReminderMinute(value) ? value : RECOMMENDED_REMINDERS[1];
+    setChoice(next === RECOMMENDED_REMINDERS[0] ? 'recommended-1' : next === RECOMMENDED_REMINDERS[1] ? 'recommended-2' : 'custom');
+    setHour(Math.floor(next / 60));
+    setMinute(next % 60);
+    setPreview(false);
+  }, [value]);
+  const chosen = choice === 'recommended-1' ? RECOMMENDED_REMINDERS[0]
+    : choice === 'recommended-2' ? RECOMMENDED_REMINDERS[1] : hour * 60 + minute;
+  const previewOnly = !onConfirm;
+  return <div className="settings-screen settings-screen--detail reminder-settings">
+    <div className="page-intro">
+      <h1 className="page-title">나를 위한 다정한 시간</h1>
+      <p className="description">내일도 나에게 다정한 한 줄을 남길 수 있도록, 원하는 시간에 알려드릴까요?</p>
+    </div>
+    <div className="settings-choice-list" role="radiogroup" aria-label="매일 기록 알림 시간" aria-busy={saving}>
+      <label className="radio-row settings-choice-row">
+        <input type="radio" name="reminder-time" checked={choice==='recommended-1'} disabled={saving}
+          onChange={()=>{setChoice('recommended-1');setPreview(false);}}/>
+        <span>오후 6:30 <small className="reminder-settings__hint">하루를 마무리할 무렵</small></span>
+      </label>
+      <label className="radio-row settings-choice-row">
+        <input type="radio" name="reminder-time" checked={choice==='recommended-2'} disabled={saving}
+          onChange={()=>{setChoice('recommended-2');setPreview(false);}}/>
+        <span>오후 8:30 <small className="reminder-settings__hint">저녁의 여유로운 시간</small></span>
+      </label>
+      <label className="radio-row settings-choice-row">
+        <input type="radio" name="reminder-time" checked={choice==='custom'} disabled={saving}
+          onChange={()=>{setChoice('custom');setPreview(false);}}/>
+        직접 정하기
+      </label>
+    </div>
+    {choice === 'custom' && <div className="reminder-settings__custom">
+      <p className="small-caption">알림 시간 · 30분 단위</p>
+      <div className="reminder-settings__time-controls">
+        <label>시간
+          <select value={hour} disabled={saving} onChange={e=>{setHour(Number(e.target.value));setPreview(false);}}>
+            {Array.from({length:24},(_,h)=><option key={h} value={h}>{h<12?'오전':'오후'} {h%12||12}시</option>)}
+          </select>
+        </label>
+        <label>분
+          <select value={minute} disabled={saving} onChange={e=>{setMinute(Number(e.target.value));setPreview(false);}}>
+            <option value={0}>00분</option><option value={30}>30분</option>
+          </select>
+        </label>
+      </div>
+    </div>}
+    <p className="small-caption settings-help">{reminderTimeText(chosen)}에 알려드려요. 이미 칭찬일기를 작성한 날은 보내지 않아요.</p>
+    {previewOnly && <p className="small-caption settings-help">이 화면은 검수용 미리보기예요. 미리보기에서는 실제 알림이 신청되지 않아요.</p>}
+    {preview && <p className="settings-feedback" role="status">선택한 시간은 {reminderTimeText(chosen)}이에요. 실제 알림은 신청되지 않았어요.</p>}
+    {saving && <p className="settings-feedback" role="status">알림 시간을 확인하고 있어요.</p>}
+    {error && <p className="settings-feedback settings-feedback--error" role="alert">알림을 설정하지 못했어요. 다시 시도해 주세요.</p>}
+    <div className="settings-boundary-actions">
+      <Button className="ui-button--full" disabled={saving}
+        onClick={()=>previewOnly?setPreview(true):onConfirm?.(chosen)}>{saving?'확인 중…':previewOnly?'선택 미리보기':'알림 신청하기'}</Button>
+      {value !== null && onDisable && <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onDisable}>알림 끄기</Button>}
+      <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onCancel}>돌아가기</Button>
+    </div>
+  </div>;
+}
