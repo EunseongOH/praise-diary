@@ -39,7 +39,7 @@ export type FunnelProperties={
   render_status?:'ready'|'fallback'|'timeout';
   entry_day?:'today'|'yesterday'|'older';
   write_count_band?:'first_current'|'2_to_4_current'|'5_to_9_current'|'10_plus_current';
-  entry_context?:'home'|'calendar'|'archive'|'rediscover'|'record'|'saved'|'other';
+  entry_context?:'home'|'calendar'|'archive'|'rediscover'|'record'|'saved'|'notification'|'other';
   month_relation?:'past'|'current'|'future';
   artwork_surface?:'home'|'detail';
   search_kind?:'text'|'reflection'|'both';
@@ -63,7 +63,7 @@ const allowed:Record<Exclude<keyof FunnelProperties,'deleted_count'>,readonly st
   render_status:['ready','fallback','timeout'],
   entry_day:['today','yesterday','older'],
   write_count_band:['first_current','2_to_4_current','5_to_9_current','10_plus_current'],
-  entry_context:['home','calendar','archive','rediscover','record','saved','other'],
+  entry_context:['home','calendar','archive','rediscover','record','saved','notification','other'],
   month_relation:['past','current','future'],artwork_surface:['home','detail'],
   search_kind:['text','reflection','both'],search_scope:['all','month'],
 };
