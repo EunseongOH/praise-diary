@@ -11,6 +11,7 @@ import { dropBootSplash, hasBootSplash, markBootSlow } from './lib/bootSplash';
 import { prefetchMonthlyArtwork } from './screens/MonthlyArtworkPreview';
 import { themeFor } from './data/themes';
 import { koreanClock, monthOf } from './lib/date';
+import { track } from './analytics/events';
 // Fonts ship inside the bundle (same Pretendard 1.3.9 / Gowun Batang files the CDNs served): no request leaves the app
 // for a font, so a blocked or slow CDN can't change the look and no visitor address reaches a font host.
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
@@ -43,7 +44,7 @@ function connect(load: () => Promise<DiaryBackend>) {
   if (!hasBootSplash()) root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title="기록을 불러오고 있어요."/></div></main>);
   const slow = window.setTimeout(markBootSlow, 2500);
   const settled = () => window.clearTimeout(slow);
-  load().then(backend => { settled(); show(backend); }, error => { settled(); return error instanceof WithdrawnAccount ? askToRejoin(error, load) : root.render(<FromBrand><main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
+  load().then(backend => { settled(); track('dj_app_ready',{has_entries:backend.entryTotal>0?'yes':'no'},true); show(backend); }, error => { settled(); return error instanceof WithdrawnAccount ? askToRejoin(error, load) : root.render(<FromBrand><main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
     <EmptyState title="연결하지 못했어요." description="토스 로그인과 인터넷 연결을 확인한 뒤 다시 시도해 주세요. 연결되기 전에는 칭찬을 저장하지 않아요."
       action={<Button onClick={() => connect(load)}>다시 시도</Button>}/>
   </div></main></FromBrand>); });
