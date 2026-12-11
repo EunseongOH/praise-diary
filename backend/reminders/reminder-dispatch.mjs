@@ -35,7 +35,7 @@ export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400})
           const prefs=userRef.collection('preferences').doc('current');
           const [account,saved,preference]=await tx.getAll(lifecycle,doc.ref,prefs);
           const row=saved.data();
-          if(account.data()?.status!=='active' || !row?.enabled || row.minuteOfDay!==minuteOfDay
+          if(account.data()?.status!=='active' || row?.contentEpoch!==account.data()?.contentEpoch || !row?.enabled || row.minuteOfDay!==minuteOfDay
              || typeof row.anonKey!=='string' || !row.anonKey){return null;}
           const day=serviceDayKst(at,preference.data()?.boundaryHour??0);
           const wallDay=serviceDayKst(at,0);
@@ -57,7 +57,9 @@ export function makeReminderDispatch({db,sendMessage,now=Date.now,maxUsers=400})
       try{
         // Best-effort recheck immediately before network I/O, after any user opt-out.
         const latest=(await doc.ref.get()).data();
-        if(!latest?.enabled || latest.minuteOfDay!==minuteOfDay || latest.anonKey!==claim.anonKey){skipped++;continue;}
+        const life=(await db.collection('userLifecycle').doc(uid).get()).data();
+        if(life?.status!=='active' || !latest?.enabled || latest.contentEpoch!==life.contentEpoch ||
+           latest.minuteOfDay!==minuteOfDay || latest.anonKey!==claim.anonKey){skipped++;continue;}
         const result=await sendMessage({anonKey:claim.anonKey});
         if(result===false)throw Error('not_accepted');
         accepted++;
