@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { readCampaign, campaignDeepLink } from '../src/analytics/campaign.mjs';
+import { readCampaign, campaignDeepLink, readLaunchCampaign, isPublicShareLink } from '../src/analytics/campaign.mjs';
 const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
 test('four organic channel links carry distinct source and same campaign without identifiers',()=>{
@@ -26,4 +26,27 @@ test('SDK uses the typed envelope, defaults off in release builder, and cannot c
   assert.match(sdk,/VITE_BEHAVIOR_ANALYTICS==='1'/);
   assert.match(builder,/VITE_BEHAVIOR_ANALYTICS: ''/);
   assert.doesNotMatch(sdk,/writerBody|writerTitle|uid|entryId|draftId|searchQuery|query:/);
+});
+
+test('cold launch uses the native URL, private QR JSON and safe web fallback',()=>{
+  const query='utm_source=instagram&utm_medium=organic_social&utm_campaign=launch_2026_12&utm_content=profile_01';
+  const tags=readCampaign(query);
+  assert.deepEqual(readLaunchCampaign('intoss://dajeongrok?'+query,'?utm_source=x&utm_medium=paid_social&utm_campaign=other'),tags);
+  assert.deepEqual(readLaunchCampaign('intoss://dajeongrok','?'+query),tags);
+  assert.deepEqual(readLaunchCampaign(undefined,'?'+query),tags);
+  const privateURL='intoss-private://dajeongrok?_deploymentId=test&queryParams='+encodeURIComponent(JSON.stringify({...tags,diary:'private'}));
+  assert.deepEqual(readLaunchCampaign(privateURL),tags);
+  assert.deepEqual(readLaunchCampaign('intoss://another-app','?'+query),{});
+  assert.deepEqual(readLaunchCampaign('intoss://dajeongrok?utm_source=invalid','?'+query),{});
+  assert.deepEqual(readLaunchCampaign('intoss-private://dajeongrok?queryParams=bad','?'+query),{});
+});
+test('only HTTPS SDK responses are accepted and operator UI is isolated from release',()=>{
+  assert.equal(isPublicShareLink('https://example.test/link'),true);
+  assert.equal(isPublicShareLink('intoss-private://dajeongrok'),false);
+  assert.equal(isPublicShareLink('http://example.test'),false);
+  assert.equal(isPublicShareLink('https://user:pass@example.test'),false);
+  assert.match(read('src/screens/SettingsScreen.tsx'),/VITE_AIT_REVIEW_BUILD === '1' && import.meta.env.VITE_BACKEND !== 'firebase'/);
+  assert.match(read('src/screens/CampaignShareQA.tsx'),/await getTossShareLink\(deepLink\)/);
+  assert.match(read('scripts/build-ait-review.mjs'),/campaign-operator-qa/);
+  assert.match(read('src/main.tsx'),/setCampaignAttribution\(initialURL, window.location.search\)/);
 });
