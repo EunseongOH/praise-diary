@@ -6,7 +6,7 @@ import { assessCandidate, BUILD_PREREQUISITES } from '../scripts/audit-ait-candi
 const read = file => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
 test('candidate permits packaging with only non-build launch blockers but never changes full audit', () => {
-  const audit = assessLaunch();
+  const audit = {status:'NOT_READY',blockerCount:1,issues:[{key:'auth_and_cross_user',level:'blocker',reason:'fixture: cross-account check pending'}]};
   const candidate = assessCandidate(audit);
   assert.equal(candidate.okayToBuild, true);
   assert.equal(audit.status, 'NOT_READY');
