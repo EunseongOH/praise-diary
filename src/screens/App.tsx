@@ -548,8 +548,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       if (found && isStale(found, edit)) { setDraftToRestore({ ...found, edit, stale: true }); return; }
       if (!found) setToast('작성하던 내용의 보관 시간이 지났어요.');
       else if (found.keptOther) setToast(COPY.draft.keptOther);
-      if (backend && found) track('dj_draft_restored',{mode:edit?'edit':'new'});
       openWriter(edit, found?.draft);
+      if (backend && found) track('dj_draft_restored',{mode:edit?'edit':'new'});
     }, () => () => setToast('작성하던 내용을 확인할 수 없어요.')));
   };
   const startNewAfterDraft = () => {
