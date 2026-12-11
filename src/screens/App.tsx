@@ -666,6 +666,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
     const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
+    // The first confirmed new diary may invite one optional reminder, after the actual snowflake settles.
+    if(total===0 && !closed && theme?.kind==='snowflake' &&
+       ((backend?.reminder && receipt) || (!backend && REMINDER_UI_PREVIEW)))setReminderOfferEntryId(next.id);
     // The month's other diaries decide the growth. On the server they may not have been read yet: read them now (the new
     // diary is already among them). If that fails, the diary is still saved and the screen shows it without growth.
     let others = state.entries.filter(entry => monthOf(entry.entryDate) === month);
@@ -905,6 +908,55 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       boundarySavingRef.current = false;
       setBoundarySaving(false);
     }
+  };
+  /** Never confirm an opt-in, disable or reschedule before the signed-in server acknowledges it. */
+  const chooseReminderTime=async (minuteOfDay:number)=>{
+    if(reminderSavingRef.current)return;
+    reminderSavingRef.current=true;setReminderSaving(true);setReminderError(false);
+    try{
+      if(!backend?.reminder && REMINDER_UI_PREVIEW){
+        setReminderValue(current=>({...current,enabled:true,minuteOfDay,offered:true}));
+        setToast('검수용 시간 선택을 확인했어요. 실제 알림은 발송되지 않아요.');
+        back();return;
+      }
+      if(!backend?.reminder)throw Error('not_available');
+      let next:ReminderState;
+      if(reminderValue.enabled){
+        // Changing the time of an active consent does not reopen the Toss SDK UI.
+        next=await backend.reminder.changeTime(minuteOfDay);
+      }else{
+        // User's tap -> approved native Toss consent -> fresh verified identity -> server activation.
+        const template=import.meta.env.VITE_REMINDER_TEMPLATE_CODE??'';
+        const agreement=await requestDiaryReminderAgreement(template);
+        if(agreement==='agreementRejected'){setToast('알림을 신청하지 않았어요.');return;}
+        if(agreement!=='newAgreement'&&agreement!=='alreadyAgreed')throw Error('agreement_unavailable');
+        const {code}=await User.createAnonymousKeyAuthCode();
+        if(!code)throw Error('code_unavailable');
+        next=await backend.reminder.enable(minuteOfDay,code);
+      }
+      setReminderValue(next);setToast('알림 시간을 설정했어요.');back();
+    }catch{
+      setReminderError(true);
+      setToast('알림 설정을 저장하지 못했어요. 다시 시도해 주세요.');
+    }finally{reminderSavingRef.current=false;setReminderSaving(false);}
+  };
+  const disableReminder=async()=>{
+    if(reminderSavingRef.current)return;
+    reminderSavingRef.current=true;setReminderSaving(true);setReminderError(false);
+    try{
+      if(!backend?.reminder && REMINDER_UI_PREVIEW){
+        setReminderValue(current=>({...current,enabled:false}));
+        setToast('검수용 알림을 껐어요.');return;
+      }
+      if(!backend?.reminder)throw Error('not_available');
+      const next=await backend.reminder.disable();
+      setReminderValue(next);setToast('칭찬 기록 알림을 껐어요.');
+    }catch{setReminderError(true);setToast('알림을 끄지 못했어요. 다시 시도해 주세요.');}
+    finally{reminderSavingRef.current=false;setReminderSaving(false);}
+  };
+  const toggleReminder=(checked:boolean)=>{
+    if(checked){setReminderError(false);navigate({screen:'reminder'});}
+    else void disableReminder();
   };
   const saveIdeas = async () => {
     if (monthIdea.trim().length < 10 || !page.month || ideaSaving) return;
