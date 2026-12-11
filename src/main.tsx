@@ -48,7 +48,7 @@ function connect(load: () => Promise<DiaryBackend>) {
   if (!hasBootSplash()) root.render(<main className="app-shell"><div className="app-content app-content--no-tabs" role="status"><EmptyState title="기록을 불러오고 있어요."/></div></main>);
   const slow = window.setTimeout(markBootSlow, 2500);
   const settled = () => window.clearTimeout(slow);
-  load().then(backend => { settled(); track('dj_app_ready',{has_entries:backend.entryTotal>0?'yes':'no',load_duration:loadDurationBucket(performance.now()-bootStartedAt)},true); show(backend); }, error => { settled(); if (error instanceof WithdrawnAccount) return askToRejoin(error, load);
+  load().then(backend => { settled(); track('dj_app_ready',{has_entries:backend.entryTotal>0?'yes':'no',first_visit:backend.visit.first?'no':'yes',load_duration:loadDurationBucket(performance.now()-bootStartedAt)},true); show(backend); }, error => { settled(); if (error instanceof WithdrawnAccount) return askToRejoin(error, load);
     track('dj_app_connection_failed',{failure:'unavailable'});
     return root.render(<FromBrand><main className="app-shell"><div className="app-content app-content--no-tabs" role="alert">
     <EmptyState title="연결하지 못했어요." description="토스 로그인과 인터넷 연결을 확인한 뒤 다시 시도해 주세요. 연결되기 전에는 칭찬을 저장하지 않아요."
