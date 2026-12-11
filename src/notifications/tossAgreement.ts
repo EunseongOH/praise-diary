@@ -1,6 +1,6 @@
 import { requestNotificationAgreement } from '@apps-in-toss/web-framework';
 
-export type DiaryReminderAgreement = 'newAgreement' | 'alreadyAgreed' | 'agreementRejected' | 'unavailable' | 'error';
+export type DiaryReminderAgreement = 'newAgreement' | 'alreadyAgreed' | 'agreementRejected' | 'unavailable' | 'updateRequired' | 'termsRequired' | 'error';
 
 /**
  * User-initiated bridge. This does NOT schedule a reminder and does NOT save consent.
@@ -28,10 +28,16 @@ export function requestDiaryReminderAgreement(templateCode: string): Promise<Dia
           if (type === 'newAgreement' || type === 'alreadyAgreed' || type === 'agreementRejected') finish(type);
           else finish('error');
         },
-        onError: () => finish('error'),
+        onError: error => {
+          const code=(error && typeof error==='object' && 'code' in error) ? String(error.code) : '';
+          finish(code==='UNSUPPORTED_APP_VERSION'?'updateRequired':
+            code==='TERMS_DISAGREED_MEMBER'?'termsRequired':'error');
+        },
       });
-    } catch {
-      finish('unavailable');
+    } catch (error) {
+      const code=(error && typeof error==='object' && 'code' in error) ? String(error.code) : '';
+      finish(code==='UNSUPPORTED_APP_VERSION'?'updateRequired':
+        code==='TERMS_DISAGREED_MEMBER'?'termsRequired':'unavailable');
     }
   });
 }
