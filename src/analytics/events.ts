@@ -9,7 +9,7 @@ export type FunnelEvent =
   | 'dj_boot_started' | 'dj_app_ready' | 'dj_app_connection_failed'
   | 'dj_onboarding_stage_viewed' | 'dj_onboarding_finished'
   | 'dj_writer_opened' | 'dj_writer_save_attempted'
-  | 'dj_notice_viewed' | 'dj_notice_confirmed' | 'dj_diary_saved'
+  | 'dj_notice_viewed' | 'dj_notice_confirmed' | 'dj_notice_confirm_failed' | 'dj_diary_saved'
   | 'dj_diary_save_failed' | 'dj_screen_viewed' | 'dj_rediscover_completed'
   | 'dj_app_backgrounded';
 
