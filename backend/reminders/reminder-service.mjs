@@ -91,7 +91,7 @@ export function makeReminderApi({db,verifyIdToken,exchangeCodeWithToss,deriveApp
           const prev=saved.data()??{}, at=new Date(now());
           const next={enabled:true,minuteOfDay:body.minuteOfDay,anonKey:verified.subject,
             offeredAt:prev.offeredAt??at,consentAt:at,lastAttemptServiceDate:prev.lastAttemptServiceDate??null,
-            lastSuccessServiceDate:prev.lastSuccessServiceDate??null,updatedAt:at,version:(prev.version??0)+1};
+            lastAttemptKstDate:prev.lastAttemptKstDate??null,lastSuccessServiceDate:prev.lastSuccessServiceDate??null,updatedAt:at,version:(prev.version??0)+1};
           tx.set(ref,next);
           return summary(next);
         });
@@ -120,7 +120,8 @@ export function makeReminderApi({db,verifyIdToken,exchangeCodeWithToss,deriveApp
           if(!prev)return summary(null);
           // Replace the entire document; do not retain the send-target identity after opt-out.
           const next={enabled:false,minuteOfDay:prev.minuteOfDay??null,offeredAt:prev.offeredAt??null,
-            lastAttemptServiceDate:prev.lastAttemptServiceDate??null,updatedAt:new Date(now()),version:(prev.version??0)+1};
+            lastAttemptServiceDate:prev.lastAttemptServiceDate??null,
+            lastAttemptKstDate:prev.lastAttemptKstDate??null,updatedAt:new Date(now()),version:(prev.version??0)+1};
           tx.set(ref,next);
           return summary(next);
         });
