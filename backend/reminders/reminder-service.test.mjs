@@ -38,7 +38,7 @@ function req(path,method='GET',body,token='good'){
 }
 test('opt-in is owner authenticated, verified by Toss, reschedulable and removes key on OFF',async()=>{
  const {db,data}=mockFirestore();
- data.set('userLifecycle/u_verified',{status:'active'});
+ data.set('userLifecycle/u_verified',{status:'active',contentEpoch:1});
  data.set('users/u_verified/entryIndex/diary1',{entryDate:'2026-12-12'});
  const api=makeReminderApi({db,verifyIdToken:async token=>token==='good'?{uid:'u_verified',firebase:{sign_in_provider:'custom'}}:null,
   exchangeCodeWithToss:async code=>({subject:code==='wrong'?'someone-else':'verified-subject'}),
@@ -69,13 +69,13 @@ test('date utility follows 30-minute Korea slots and per-user day boundary',()=>
 });
 test('dispatcher skips already-written dates and never sends twice',async()=>{
  const {db,data}=mockFirestore(),at=Date.UTC(2026,11,12,11,30); // 20:30 KST
- data.set('userLifecycle/u_A',{status:'active'});
+ data.set('userLifecycle/u_A',{status:'active',contentEpoch:1});
  data.set('users/u_A/preferences/current',{boundaryHour:0});
- data.set('users/u_A/reminders/current',{enabled:true,minuteOfDay:1230,anonKey:'anon-A'});
+ data.set('users/u_A/reminders/current',{enabled:true,contentEpoch:1,minuteOfDay:1230,anonKey:'anon-A'});
  data.set('users/u_A/entryIndex/id0',{entryDate:'2026-12-11'});
- data.set('userLifecycle/u_B',{status:'active'});
+ data.set('userLifecycle/u_B',{status:'active',contentEpoch:1});
  data.set('users/u_B/preferences/current',{boundaryHour:0});
- data.set('users/u_B/reminders/current',{enabled:true,minuteOfDay:1230,anonKey:'anon-B'});
+ data.set('users/u_B/reminders/current',{enabled:true,contentEpoch:1,minuteOfDay:1230,anonKey:'anon-B'});
  data.set('users/u_B/entryIndex/id1',{entryDate:'2026-12-12'});
  const sent=[];
  const dispatch=makeReminderDispatch({db,sendMessage:async v=>{sent.push(v.anonKey);return true;},now:()=>at});
