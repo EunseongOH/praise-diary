@@ -681,12 +681,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!id || !entry) return;
     if (backend) {
       // Removed from the screen only after the server deleted it. Already gone (another device) counts as deleted.
-      const done = await serverWrite(() => backend.deleteEntry(id, revisionOf(entry)).then(() => true, error => {
+      let removedOnServer = false;
+      const done = await serverWrite(() => backend.deleteEntry(id, revisionOf(entry)).then(removed => { removedOnServer = removed; return true; }, error => {
         setConfirmDelete(null);
         setToast(error instanceof DraftSyncError && error.code === 'revision_changed' ? COPY.draft.entryChanged : '삭제하지 못했어요. 다시 시도해 주세요.');
         return false;
       }));
       if (!done) return;
+      // A second device may have removed it already: do not count a non-operation twice.
+      if (removedOnServer) track('dj_diary_deleted');
       changed();
       setState(current => removeDiary(current, id));
       setEntryTotal(count => count - 1);
@@ -700,6 +703,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (!backend) return;
     try {
       const { entry, reflections } = await backend.restoreEntry(id);
+      // Restoring is not writing a NEW diary and must reverse a prior deletion in estimates.
+      track('dj_diary_restored');
       changed();
       setEntryTotal(count => count + 1);
       setCounts(current => new Map(current).set(entry.id, reflections.length));
@@ -728,6 +733,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     if (backend) {
       const done = await serverWrite(() => backend.deleteAll().then(() => true, () => false));
       if (!done) { setDeleteAllStage(0); setToast('삭제하지 못했어요. 다시 시도해 주세요.'); return; }
+      // Captured before account reload; this is a cached snapshot, not a server atomic delete count.
+      track('dj_all_diaries_deleted',{deleted_count:Math.max(0,total)});
       void clearArtworkCaches();
       await drafts.clearAll().catch(() => {});
       backend.onAccountChanged(); // starts again from the server with the new account state
