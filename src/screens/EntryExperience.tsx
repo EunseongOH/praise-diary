@@ -54,9 +54,10 @@ export function reviewEntryMonth(search: string, actualMonth: string): string {
   return requested && /^20\d{2}-(0[1-9]|1[0-2])$/.test(requested) ? requested : actualMonth;
 }
 
-export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, theme, onFinish }: {
+export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, theme, onFinish, onStage }: {
   scenario: EntryScenario; reducedMotion: boolean; artworkReducedMotion?: boolean;
-  theme?: MonthTheme; onFinish: (artworkIntroduced: boolean) => void;
+  theme?: MonthTheme; onFinish: (artworkIntroduced: boolean, method: 'automatic' | 'skip' | 'escape') => void;
+  onStage?: (phase: Phase) => void;
 }) {
   const supportedArtwork = hasMonthlyArtworkPreview(theme);
   // The user's setting affects only monthly artwork, not the introductory copy or the 3D jar.
@@ -70,9 +71,17 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   const [brandShown] = useState(bootBrandShownMs);
   const callback = useRef(onFinish);
   callback.current = onFinish;
+  const stageCallback = useRef(onStage);
+  stageCallback.current = onStage;
+  const completed = useRef(false);
+  useEffect(() => { stageCallback.current?.(phase); }, [phase]);
   const skipRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
-  const finish = () => callback.current(!short && supportedArtwork);
+  const finish = (method: 'automatic' | 'skip' | 'escape' = 'automatic') => {
+    if (completed.current) return;
+    completed.current = true;
+    callback.current(!short && supportedArtwork, method);
+  };
   const finishRef = useRef(finish);
   finishRef.current = finish;
   useEffect(() => {
@@ -111,13 +120,13 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
     return () => window.clearTimeout(t);
   }, [scenario, reducedMotion, artworkStill, theme?.artworkKey, short, phase, growthReady, growthFailed]);
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); finishRef.current(); } };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); finishRef.current('escape'); } };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
   }, []);
   const advance = () => {
     if (reducedMotion && !short && phase === 'brand') { setPhase('hold'); return; }
-    finish();
+    finish('skip');
   };
   const newMonth = scenario === 'new-month';
   const showBrand = short || phase === 'brand';
