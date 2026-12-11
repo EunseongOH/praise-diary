@@ -15,6 +15,7 @@
 | 장면별 진입 | `dj_onboarding_stage_viewed` / `entry_scenario`, `onboarding_stage`, `flow_variant`, `motion` | 아래 표의 장면이 실제 React 오버레이에 표시된 후 최초 1회. 계정 기준 `first`와 다른 방문 유형 분리. |
 | 온보딩 종료 | `dj_onboarding_finished` / `entry_scenario`, `flow_variant`, `completion_method` | 자동 종료/건너뛰기/Escape 종료 구분. **건너뛰기는 이탈 아님.** |
 | 홈 노출 | `dj_screen_viewed` / `screen=home` | 온보딩 오버레이를 닫은 뒤 실제 홈이 드러난 시점. 이전에는 React 홈이 뒤에 있어도 집계하지 않음. |
+| 첫 홈 안내 | `dj_home_hint_viewed` → `dj_home_hint_dismissed` / `hint_action=write\|dismiss` | 처음 기록이 없는 이용자의 홈 안내 노출·닫기 또는 작성으로 이동을 구분. 작성기 진입의 필수 단계는 아님. |
 | 작성 시작 | `dj_writer_opened` / `mode=new` | 새 일기 작성기 실제로 열림. 편집은 `mode=edit`로 분리. |
 | 저장 시도 | `dj_writer_save_attempted` / `mode`, `first_record` | 사용자가 저장을 눌렀고 내용/날짜 검사를 통과한 경우. 첫 저장 약관 안내 후 자동 재시도는 중복 집계하지 않음. |
 | 약관 안내 | `dj_notice_viewed` → `dj_notice_confirmed` / `dj_notice_confirm_failed` | 법률 화면 접근과 동의 확인은 구분. 제출 동의 확인 서버 실패도 계측. |
