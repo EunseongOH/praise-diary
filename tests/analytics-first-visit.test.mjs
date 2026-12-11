@@ -22,7 +22,7 @@ test('six real onboarding phases, short mode, skip, Escape and automatic ending 
   assert.match(intro,/finishRef\.current\('escape'\)/);
   assert.match(intro,/finish\('skip'\)/);
   assert.match(app,/track\('dj_onboarding_stage_viewed'/);
-  assert.match(app,/track\('dj_onboarding_finished',\{entry_scenario:entryScenario,completion_method:method,flow_variant:variant\}\)/);
+  assert.match(app,/track\('dj_onboarding_finished',\{entry_scenario:entryScenario \?\? undefined,completion_method:method,flow_variant:variant\}\)/);
   assert.match(app,/motion:window\.matchMedia/);
 });
 
