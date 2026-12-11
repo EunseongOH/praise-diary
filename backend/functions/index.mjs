@@ -92,7 +92,7 @@ export const diaryReminderDispatch = onSchedule({region:'asia-northeast3',servic
     console.log(JSON.stringify({message:'reminder_dispatch_disabled'}));return;
   }
   const templateSetCode=REMINDER_TEMPLATE_SET_CODE.value();
-  if(!/^dajeongrok-[A-Za-z0-9_-]{1,100}$/.test(templateSetCode))
+  if(templateSetCode !== 'dajeongrok-diary-reminder')
     throw Error('reminder_config_template');
   const dispatch=makeReminderDispatch({db:getFirestore(),sendMessage:createTossReminderSender({
     cert:TOSS_MTLS_CERT.value(),key:TOSS_MTLS_PRIVATE_KEY.value(),templateSetCode,
