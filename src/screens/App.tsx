@@ -946,6 +946,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const homeKey = homeMode === 'art' || loaded(`month:${viewMonth}`) ? `month:${viewMonth}` : `days:${viewMonth}`;
   const homeStatus = !backend ? undefined : homeKey.startsWith('days:') ? (loads[homeKey] === 'done' ? undefined : loads[homeKey] === 'failed' ? 'failed' as const : 'loading' as const) : statusOf(homeKey);
   const recordedDays = homeKey.startsWith('days:') ? new Set(calendarDays[homeKey] ?? []) : new Set(monthEntries(state.entries, viewMonth).map(e => e.entryDate));
+  // Only log a real, registered artwork in a fully loaded visible home (never a loading placeholder).
+  useEffect(() => {
+    if (backend && !entryScenario && page.screen==='home' && homeMode==='art' && homeStatus===undefined &&
+        recordedDays.size>0 && activeArtworkFor(themeFor(viewMonth)))
+      track('dj_artwork_viewed',{artwork_surface:'home',month_relation:viewMonth===newestMonth?'current':'past'});
+  },[backend,entryScenario,page.screen,homeMode,homeStatus,recordedDays.size,viewMonth,newestMonth]);
   /** All diaries, newest first, as far as they have been read: nothing older is skipped. */
   const archiveComplete = !backend || loads.all === 'done' || archiveCursor.done;
   const archiveEntries = archiveComplete ? state.entries : state.entries.filter(entry => archiveCursor.floor && newestFirst(entry, archiveCursor.floor) <= 0);
@@ -988,9 +994,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
       onStageFinished={(stage, elapsedMs) => { if (backend) track('dj_onboarding_stage_finished',{
-        entry_scenario:entryScenario,onboarding_stage:stage,duration_bucket:shortDurationBucket(elapsedMs)}); }}
+        entry_scenario:entryScenario ?? undefined,onboarding_stage:stage,duration_bucket:shortDurationBucket(elapsedMs)}); }}
       onArtworkPrepared={(status, elapsedMs) => { if (backend) track('dj_onboarding_artwork_prepared',{
-        entry_scenario:entryScenario,render_status:status,duration_bucket:shortDurationBucket(elapsedMs)}); }}
+        entry_scenario:entryScenario ?? undefined,render_status:status,duration_bucket:shortDurationBucket(elapsedMs)}); }}
       onStage={(stage, variant) => {
         if (backend) track('dj_onboarding_stage_viewed',{entry_scenario:entryScenario ?? undefined,onboarding_stage:stage,flow_variant:variant,
           motion:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'reduced':'default'},true);
@@ -1062,12 +1068,15 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       {page.screen === 'list' && <Stack>
         {reviewMode&&<aside className="writer-review-panel" aria-label="검수용 기록 목록 비교"><Stack gap="controls"><p>검수용 · 기록 목록 비교</p><SegmentedChoice label="기록 목록 시안" value={listVariant} onChange={setListVariant} options={[{value:"A",label:"A 구분선"},{value:"B",label:"B 카드"},{value:"C",label:"C 날짜별"},{value:"F",label:"F 검색"}]}/></Stack></aside>}
         {isArchiveF?(page.month&&statusOf(`month:${page.month}`)?<><AppBar title={pageTitle.list} onBack={back}/>{loadingView(`month:${page.month}`)}</>:<ArchiveScreen key={page.month??'all'} entries={page.month?state.entries:archiveEntries} reflectionCounts={noteCounts} scopeMonth={page.month} heading={pageTitle.list} onBack={back} initial={archiveReturn.current} search={searchArchive} searchCache={searchCache} onOpen={openFromArchive} onWrite={()=>startWrite()}
+          onSearchPerformed={(kind,scope)=>{ if (backend) track('dj_search_used',{search_kind:kind,search_scope:scope}); }}
           {...(backend&&!page.month?{total,complete:archiveComplete,status:loads.all==='failed'||loads.page==='failed'?'failed' as const:archiveComplete?undefined:'loading' as const,
             onMore:()=>void loadArchivePage(),onRetry:()=>{retry('all');retry('page');if(!archiveCursor.floor||loads.page==='failed')void loadArchivePage();}}:{})}/>)
           :page.day&&statusOf(`day:${page.day}`)?loadingView(`day:${page.day}`):<DiaryList variant={listVariant==='F'?'A':listVariant} reflectionCounts={noteCounts} entries={page.day ? state.entries.filter(e => e.entryDate === page.day) : page.month ? monthEntries(state.entries,page.month) : state.entries} onOpen={entry => navigate({ screen:'detail', entryId:entry.id })} emptyContent={<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={() => startWrite()}>칭찬일기 남기러 가기</Button>} />} />}
       </Stack>}
       {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
-      {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion} onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
+      {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion}
+        onViewed={()=>{ if (backend) track('dj_artwork_viewed',{artwork_surface:'detail',month_relation:currentMonth===newestMonth?'current':'past'}); }}
+        onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
       {page.screen === 'locked-month' && <LockedMonthDetail month={currentMonth} onIdea={()=>{setMonthIdea('');setIdeaError(false);navigate({screen:'idea',month:currentMonth})}}/>}
       {page.screen === 'idea' && <GraphicIdeaForm month={currentMonth} value={monthIdea} onChange={value=>{setIdeaError(false);setIdeaRequestId(makeId());setMonthIdea(value);}}
         onSave={()=>void saveIdeas()} saving={ideaSaving} error={ideaError} live={Boolean(backend)}/>}
