@@ -49,7 +49,7 @@ test('both diary creation surfaces use the same cumulative count; reflections do
  const shader=readFileSync('src/components/ShaderJarArtwork.tsx','utf8');
  assert.match(app,/<JarArtwork entryCount=\{total\}/);
  assert.match(app,/지금까지 \{total\}개의 칭찬이 쌓였어요/);
- assert.match(app,/onWrite=\{\(\) => startWrite\(/);
+ assert.match(app,/onWrite=\{\(\) => \{[^\n]*startWrite\(undefined, homeDay\)/);
  assert.match(app,/lockedCta\}<\/Button>/);
  assert.match(app,/setEntryTotal\(count => count \+ 1\)/);
  assert.match(jar,/stackCount\(props.entryCount\)/);
