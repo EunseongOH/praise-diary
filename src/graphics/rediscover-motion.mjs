@@ -7,6 +7,7 @@ export const DRAW_DURATION=2700;
  // Keep one policy table so future operating data can change thresholds safely.
 export const NOTE_STAGES=Object.freeze([
   {minEntries:1, visibleNotes:1},
+  {minEntries:2, visibleNotes:2},
   {minEntries:3, visibleNotes:3},
   {minEntries:6, visibleNotes:5},
   {minEntries:10,visibleNotes:7},
@@ -29,6 +30,8 @@ const BASE_FIVE=[...PILES[pileStyle].notes,[124,266,-23],[195,263,19]];
 const notePositions=n=>{
   if(n===0)return [];
   if(n===1)return [[160,290,-5]];
+  // The only even-note stage. Two paper rolls rest side by side inside the glass.
+  if(n===2)return [[132,288,-8],[190,287,9]];
   if(n===3)return PILES[pileStyle].notes;
   if(n===5)return BASE_FIVE;
   if(n<5 || n>15 || n%2===0)return [];
@@ -39,7 +42,7 @@ const notePositions=n=>{
   });
   return [...BASE_FIVE,...extra];
 };
-const pileOrder=n=>n===0?[]:n===1?[0]:n===3?PILES[pileStyle].order
+const pileOrder=n=>n===0?[]:n===1?[0]:n===2?[0,1]:n===3?PILES[pileStyle].order
   :n>=5?[...Array.from({length:Math.max(0,n-5)},(_,i)=>n-1-i),3,4,...PILES[pileStyle].order]:[];
 const SUPPORT_SETTLE={
  3:{0:[[2,-22,16,13,330,690]],1:[[2,20,13,8,330,690]],2:[]},
@@ -134,7 +137,7 @@ export {notePositions,pileOrder,settlePose,paperCurve,paperSurface,seg,mix};
 
 /** layout (optional): {positions,order,settle(i,t)} replaces the V10 pile (the B pile seen from the 3D camera). */
 export function jarMarkup(count,pick,prefix,layout){
- const n=Number.isInteger(count)&&count>=0&&count<=15&&(count===0||count%2===1)?count:0;
+ const n=Number.isInteger(count)&&count>=0&&count<=15&&(count===0||count===2||count%2===1)?count:0;
  const selected=Number.isInteger(pick)&&pick>=0&&pick<n?pick:-1;
  const gid=x=>'jar'+String(prefix).replace(/[^a-zA-Z0-9_-]/g,'')+'-'+x;
  const d=designs.round,[l,r,y]=d.neck,w=r-l,positions=layout?.positions??notePositions(n);
