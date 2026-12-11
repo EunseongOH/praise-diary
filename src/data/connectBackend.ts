@@ -29,13 +29,13 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
   const gateway = createDraftGateway({ baseUrl: apiBaseUrl, isCurrentUser, getIdToken: () => auth.currentUser!.getIdToken(),
     onServerTime: serverNow => { clockOffset = serverNow - Date.now(); } });
   const repository = new FirestoreDiaryRepository(db, auth);
-  const reminderAvailable=import.meta.env.VITE_BACKEND==='firebase'
-    && import.meta.env.VITE_REMINDER_FEATURE_ENABLED==='1'
-    && import.meta.env.VITE_LIVE_TEST!=='1'
-    && /^dajeongrok-[A-Za-z0-9_-]+$/.test(import.meta.env.VITE_REMINDER_TEMPLATE_CODE??'')
-    && /^https:\/\//.test(import.meta.env.VITE_REMINDER_API_URL??'');
+  const reminderAvailable=import.meta.env?.VITE_BACKEND==='firebase'
+    && import.meta.env?.VITE_REMINDER_FEATURE_ENABLED==='1'
+    && import.meta.env?.VITE_LIVE_TEST!=='1'
+    && /^dajeongrok-[A-Za-z0-9_-]+$/.test(import.meta.env?.VITE_REMINDER_TEMPLATE_CODE??'')
+    && /^https:\/\//.test(import.meta.env?.VITE_REMINDER_API_URL??'');
   const reminder=reminderAvailable?createReminderGateway({
-    baseUrl:import.meta.env.VITE_REMINDER_API_URL,isCurrentUser,
+    baseUrl:import.meta.env?.VITE_REMINDER_API_URL,isCurrentUser,
     getIdToken:()=>auth.currentUser!.getIdToken(),
   }):undefined;
   // Joins on the first call. Its time comes from the server, never from this device.
