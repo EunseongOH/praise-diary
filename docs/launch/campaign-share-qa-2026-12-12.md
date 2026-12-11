@@ -2,7 +2,7 @@
 
 ## 발급 규칙
 Instagram 바이오: `intoss://dajeongrok?utm_source=instagram&utm_medium=organic_social&utm_campaign=launch_2026_12&utm_content=profile_01`.
-같은 캠페인의 TikTok, YouTube, X는 utm_source만 변경한다. 게시물/광고는 별도 content/medium으로 발급한다. 실제 SNS 주소는 Toss SDK getTossShareLink의 HTTPS 반환값이며, 추측 생성하거나 그 주소에 직접 UTM을 덧붙이지 않는다. 네 채널 모두 실제 URL은 미발급/미검증 상태이다.
+같은 캠페인의 TikTok, YouTube, X는 utm_source만 변경한다. 게시물/광고는 별도 content/medium으로 발급한다. 실제 SNS 주소는 Toss SDK getTossShareLink의 HTTPS 반환값이며, 추측 생성하거나 그 주소에 직접 UTM을 덧붙이지 않는다. 네 채널 모두 실제 URL은 미발급/미검증 상태이다. 운영자가 현재 정식 출시 중임을 확인했으므로 기존 공개 앱을 유지하며 비공개 검수 번들에서 공식 발급을 시도한다.
 
 ## 비공개 검수
 1. 이 PR의 전체 CI를 확인하고 sandbox .ait 번들을 생성한다(`npm run bundle:ait:review`). 비공개 업로드 후 QR의 deploymentId를 확인한다. 정식 출시용 후보/운영 번들에는 링크 발급 UI가 포함되지 않아야 한다.
@@ -15,6 +15,8 @@ Instagram 바이오: `intoss://dajeongrok?utm_source=instagram&utm_medium=organi
    - 설정 검수 화면에서 네 값이 일치하는지 확인. TikTok/X/YouTube 변경, 미태깅 진입, 잘못된 태그도 확인. 개인 정보나 일기 데이터 입력 불필요.
    - Android/iOS 각각 새로 진입하여 확인. 이 검사는 수신 파싱 검증이지 콘솔 이벤트 전송 검증이 아니다.
 4. 출시 후 발급받은 HTTPS를 실제 Instagram 앱 내 브라우저에서 열어 다정록 홈으로 진입하는지 확인. 토스 미설치/설치 상태, 재진입, 다른 SNS를 구분하여 확인한다. 출시 전 QR이나 테스트 URL은 바이오에 게시하지 않는다.
+
+공개 공유 링크도 queryParams JSON으로 전달될 수 있으므로 직접 쿼리와 JSON 양쪽을 검증한다. 웹뷰 또는 Environment.initialURL의 허용된 네 필드만 채택하고 잘못된 태그를 다른 주소와 합치지 않는다.
 
 ## 실제 수집 및 출시 게이트
 - 현재 빌더는 VITE_BEHAVIOR_ANALYTICS를 강제로 비활성화한다. 이 PR에서 바꾸지 않는다. 캠페인 값은 네 필드만 cold launch에 메모리에 보관하고 개인/일기 정보는 제외한다.
