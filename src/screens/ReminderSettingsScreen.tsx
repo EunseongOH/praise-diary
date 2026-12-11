@@ -5,9 +5,10 @@ import './ReminderSettingsScreen.css';
 
 type Selection = 'recommended-1' | 'recommended-2' | 'custom';
 /** This is an accessible UI shell. It must not persist a choice without the authenticated server's success response. */
-export function ReminderSettingsScreen({ value, saving = false, error = false, onConfirm, onDisable, onCancel, previewMode = false }: {
+export function ReminderSettingsScreen({ value, currentEnabled = false, saving = false, error = false, onConfirm, onDisable, onCancel, previewMode = false }: {
   /** Current verified server value; null means no active reminders. */
   value: number | null;
+  currentEnabled?: boolean;
   saving?: boolean;
   error?: boolean;
   onConfirm?: (timeMinutes: number) => void;
@@ -75,8 +76,8 @@ export function ReminderSettingsScreen({ value, saving = false, error = false, o
     {error && <p className="settings-feedback settings-feedback--error" role="alert">알림을 설정하지 못했어요. 다시 시도해 주세요.</p>}
     <div className="settings-boundary-actions">
       <Button className="ui-button--full" disabled={saving}
-        onClick={()=>{if(previewOnly){setPreview(true);if(previewMode)onConfirm?.(chosen);}else onConfirm?.(chosen);}}>{saving?'확인 중…':previewOnly?'선택 미리보기':value===null?'알림 받기':'시간 변경하기'}</Button>
-      {value !== null && onDisable && <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onDisable}>알림 끄기</Button>}
+        onClick={()=>{if(previewOnly){setPreview(true);if(previewMode)onConfirm?.(chosen);}else onConfirm?.(chosen);}}>{saving?'확인 중…':previewOnly?'선택 미리보기':currentEnabled?'시간 변경하기':'알림 받기'}</Button>
+      {currentEnabled && onDisable && <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onDisable}>알림 끄기</Button>}
       <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onCancel}>돌아가기</Button>
     </div>
   </div>;
