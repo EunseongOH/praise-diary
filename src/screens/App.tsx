@@ -212,7 +212,9 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
   const [homeHintVisible, setHomeHintVisible] = useState(() => entryEnabled && total === 0
     && !(backend ? backend.visit.homeHint : hasSeenHomeHint(visitStore)));
   const dismissHomeHint = (action: 'write' | 'dismiss' = 'dismiss') => {
-    if (backend && homeHintVisible) track('dj_home_hint_dismissed',{hint_action:action});
+    // The flag may remain true on the calendar, where the hint is not actually visible.
+    if (backend && homeHintVisible && page.screen==='home' && homeMode==='art' && !entryScenario && total===0)
+      track('dj_home_hint_dismissed',{hint_action:action});
     // Best effort: if it is not saved, the hint may show once more. It never blocks writing.
     if (backend) void backend.visit.mark('home').catch(() => {}); else markHomeHintSeen(visitStore);
     setHomeHintVisible(false);
