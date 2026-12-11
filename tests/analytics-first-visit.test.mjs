@@ -31,6 +31,13 @@ test('home is not counted while onboarding overlay obscures it',()=>{
   assert.match(app,/\},\[backend,page\.screen,entryScenario\]\)/);
 });
 
+test('first home hint is only shown after onboarding; writing from it differs from closing it',()=>{
+  assert.match(app,/track\('dj_home_hint_viewed',\{\},true\)/);
+  assert.match(app,/track\('dj_home_hint_dismissed',\{hint_action:action\}\)/);
+  assert.match(app,/dismissHomeHint\('write'\)/);
+  assert.match(app,/dismissHomeHint\('dismiss'\)/);
+});
+
 test('user save attempt is once per tap, first-save notice automatic continuation does not duplicate it',()=>{
   assert.match(app,/const saveEntry = async \(afterNotice = false\)/);
   assert.match(app,/if \(backend && !afterNotice\) track\('dj_writer_save_attempted'/);
@@ -39,6 +46,7 @@ test('user save attempt is once per tap, first-save notice automatic continuatio
   assert.match(app,/if \(backend\) track\('dj_diary_saved'/);
   assert.match(app,/if \(backend\) track\('dj_diary_save_failed'/);
   assert.match(app,/track\('dj_notice_confirm_failed'/);
+  assert.match(app,/backend\.confirmNotice\(\)\.then\(\(\) => true\)/);
   assert.match(app,/!page\.editId&&total===0\?'yes':'no'/);
 });
 
