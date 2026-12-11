@@ -8,7 +8,7 @@ export type DiaryReminderAgreement = 'newAgreement' | 'alreadyAgreed' | 'agreeme
  * Never infer OS push delivery from an agreed result.
  */
 export function requestDiaryReminderAgreement(templateCode: string): Promise<DiaryReminderAgreement> {
-  if (import.meta.env.VITE_REMINDER_SENDING_ENABLED !== '1' || !templateCode.trim()) {
+  if (import.meta.env.VITE_REMINDER_FEATURE_ENABLED !== '1' || templateCode !== 'dajeongrok-diary-reminder') {
     return Promise.resolve('unavailable');
   }
   return new Promise(resolve => {
