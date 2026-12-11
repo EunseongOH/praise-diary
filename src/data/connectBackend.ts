@@ -32,7 +32,7 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
   const reminderAvailable=import.meta.env?.VITE_BACKEND==='firebase'
     && import.meta.env?.VITE_REMINDER_FEATURE_ENABLED==='1'
     && import.meta.env?.VITE_LIVE_TEST!=='1'
-    && /^dajeongrok-[A-Za-z0-9_-]+$/.test(import.meta.env?.VITE_REMINDER_TEMPLATE_CODE??'')
+    && (import.meta.env?.VITE_REMINDER_TEMPLATE_CODE === 'dajeongrok-diary-reminder')
     && /^https:\/\//.test(import.meta.env?.VITE_REMINDER_API_URL??'');
   const reminder=reminderAvailable?createReminderGateway({
     baseUrl:import.meta.env?.VITE_REMINDER_API_URL,isCurrentUser,
