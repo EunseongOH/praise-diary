@@ -6,7 +6,7 @@ import https from 'node:https';
 
 const SEND_URL='https://apps-in-toss-api.toss.im/api-partner/v1/apps-in-toss/messenger/send-message';
 export function createTossReminderSender({cert,key,templateSetCode,timeoutMs=5000}) {
-  if(typeof templateSetCode!=='string'||!/^dajeongrok-[A-Za-z0-9_-]{1,100}$/.test(templateSetCode))
+  if(templateSetCode !== 'dajeongrok-diary-reminder')
     throw Error('reminder_config_template');
   try{
     if(!new X509Certificate(cert).checkPrivateKey(createPrivateKey(key)))throw Error();
