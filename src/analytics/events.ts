@@ -73,7 +73,9 @@ export function track(event:FunnelEvent,properties:FunnelProperties={},once=fals
     const value=properties[key as keyof FunnelProperties];
     if(typeof value==='string'&&values.includes(value))sanitized[key]=value;
   }
-  const onceKey=event+':'+JSON.stringify(sanitized);
+  // Boot/ready/notice are one-time milestones. Stage events dedupe by phase and visit subtype.
+  const onceKey=['dj_boot_started','dj_app_ready','dj_notice_viewed','dj_home_hint_viewed'].includes(event)
+    ?event:event+':'+JSON.stringify(sanitized);
   if(once){if(oncePerPage.has(onceKey))return;oncePerPage.add(onceKey);}
   observe(event,properties);
   const tags=readCampaign(window.location.search);
