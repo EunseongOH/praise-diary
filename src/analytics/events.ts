@@ -7,11 +7,13 @@ const enabled=import.meta.env.VITE_BACKEND==='firebase'&&import.meta.env.VITE_BE
 
 export type FunnelEvent =
   | 'dj_boot_started' | 'dj_app_ready' | 'dj_app_connection_failed'
-  | 'dj_onboarding_stage_viewed' | 'dj_onboarding_finished'
+  | 'dj_onboarding_stage_viewed' | 'dj_onboarding_stage_finished' | 'dj_onboarding_artwork_prepared' | 'dj_onboarding_finished'
   | 'dj_home_hint_viewed' | 'dj_home_hint_dismissed'
-  | 'dj_writer_opened' | 'dj_writer_save_attempted'
+  | 'dj_writer_opened' | 'dj_writer_save_attempted' | 'dj_writer_discarded' | 'dj_draft_restored'
   | 'dj_notice_viewed' | 'dj_notice_confirmed' | 'dj_notice_confirm_failed' | 'dj_diary_saved'
-  | 'dj_diary_save_failed' | 'dj_screen_viewed' | 'dj_rediscover_completed'
+  | 'dj_diary_save_failed' | 'dj_diary_written' | 'dj_monthly_goal_reached'
+  | 'dj_screen_viewed' | 'dj_artwork_viewed' | 'dj_collection_month_opened'
+  | 'dj_search_used' | 'dj_rediscover_started' | 'dj_rediscover_completed'
   | 'dj_app_backgrounded';
 
 export type OnboardingStage='brand'|'intro'|'reveal'|'gather'|'hold'|'fade';
@@ -32,6 +34,13 @@ export type FunnelProperties={
   hint_action?:'write'|'dismiss';
   last_step?:FunnelStep;
   last_onboarding_stage?:OnboardingStage;
+  duration_bucket?:'lt_1s'|'1_to_3s'|'3_to_6s'|'gte_6s';
+  render_status?:'ready'|'fallback'|'timeout';
+  entry_day?:'today'|'yesterday'|'older';
+  write_count_band?:'first_current'|'2_to_4_current'|'5_to_9_current'|'10_plus_current';
+  month_relation?:'past'|'current'|'future';
+  search_kind?:'text'|'reflection'|'both';
+  search_scope?:'all'|'month';
 };
 const allowed:Record<keyof FunnelProperties,readonly string[]>={
   has_entries:['yes','no'],first_visit:['yes','no'],mode:['new','edit'],first_record:['yes','no'],
@@ -45,12 +54,25 @@ const allowed:Record<keyof FunnelProperties,readonly string[]>={
   hint_action:['write','dismiss'],
   last_step:['boot','connection','onboarding','home','writer','notice','save','saved'],
   last_onboarding_stage:['brand','intro','reveal','gather','hold','fade'],
+  duration_bucket:['lt_1s','1_to_3s','3_to_6s','gte_6s'],
+  render_status:['ready','fallback','timeout'],
+  entry_day:['today','yesterday','older'],
+  write_count_band:['first_current','2_to_4_current','5_to_9_current','10_plus_current'],
+  month_relation:['past','current','future'],
+  search_kind:['text','reflection','both'],search_scope:['all','month'],
 };
 const oncePerPage=new Set<string>();
 let lastStep:FunnelStep='boot';
 let lastOnboardingStage:OnboardingStage|undefined;
 let backgroundReported=false;
 
+export function shortDurationBucket(ms:number):NonNullable<FunnelProperties['duration_bucket']>{
+  return ms<1000?'lt_1s':ms<3000?'1_to_3s':ms<6000?'3_to_6s':'gte_6s';
+}
+/** CURRENT number of active diaries, not lifetime cumulative: deletion resets this band. */
+export function currentWriteCountBand(before:number):NonNullable<FunnelProperties['write_count_band']>{
+  return before===0?'first_current':before<4?'2_to_4_current':before<9?'5_to_9_current':'10_plus_current';
+}
 export function loadDurationBucket(ms:number):NonNullable<FunnelProperties['load_duration']>{
   return ms<2000?'lt_2s':ms<5000?'2_to_5s':ms<10000?'5_to_10s':'gte_10s';
 }
