@@ -8,11 +8,11 @@ test('writer route from Toss notification opens existing writer and back returns
   await expect(writer).toHaveValue('');
   await page.getByRole('button',{name:'뒤로가기'}).click();
   await expect(writer).not.toBeVisible();
-  await expect(page.locator('.home-shell')).toBeVisible();
+  await expect(page.locator('.home-integrated')).toBeVisible();
 });
 
 test('an ordinary app launch still opens home',async({page})=>{
   await page.goto('/');
-  await expect(page.locator('.home-shell')).toBeVisible();
+  await expect(page.locator('.home-integrated')).toBeVisible();
   await expect(page.getByRole('textbox',{name:'나에게 남길 칭찬'})).toHaveCount(0);
 });
