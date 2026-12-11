@@ -277,7 +277,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     ? { storage: { ...createDeviceStorage(nativeNav), scope: backend.scope, migrateV1: false }, sync: backend }
     : { storage: createDeviceStorage(nativeNav, JOURNEY ? journeyDraftScope() : FULL_FLOW_DEMO ? 'full-flow-preview' : 'browser-preview') }));
   const draftWriter = useRef<DraftSession | null>(null);
-  const writerOrigin = useRef<'home'|'calendar'|'archive'|'rediscover'|'record'|'saved'|'other'>('other');
+  const writerOrigin = useRef<'home'|'calendar'|'archive'|'rediscover'|'record'|'saved'|'notification'|'other'>('other');
   const savingRef = useRef(false);
   /** Client-session deduplication of the server-confirmed commit receipt; never sent as a log parameter. */
   const observedCommitMutations = useRef(new Set<string>());
