@@ -13,7 +13,7 @@ import { DiaryContent } from '../components/DiaryContent';
 import { JarArtwork } from '../components/JarArtwork';
 import { stackCount } from '../graphics/rediscover-motion.mjs';
 import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
-import { clearArtworkCaches } from '../graphics/artworkRegistry';
+import { activeArtworkFor, clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode, type HomeSaveFeedback } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
@@ -37,7 +37,7 @@ import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artwor
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
-import { track } from '../analytics/events';
+import { currentWriteCountBand, shortDurationBucket, track } from '../analytics/events';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
 type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
@@ -539,6 +539,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       if (found && isStale(found, edit)) { setDraftToRestore({ ...found, edit, stale: true }); return; }
       if (!found) setToast('작성하던 내용의 보관 시간이 지났어요.');
       else if (found.keptOther) setToast(COPY.draft.keptOther);
+      if (backend && found) track('dj_draft_restored',{mode:edit?'edit':'new'});
       openWriter(edit, found?.draft);
     }, () => () => setToast('작성하던 내용을 확인할 수 없어요.')));
   };
@@ -566,7 +567,16 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
       savingRef.current = true; setSaving(true);
       try {
         receipt = await writer.commit({ entryDate: writerDate, title: writerTitle, body: writerBody, referencePrompt: selectedPromptText });
-        if (backend) track('dj_diary_saved',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
+        if (backend) {
+          track('dj_diary_saved',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no'});
+          // ONLY a verified NEW server commit is evidence of diary-writing activity.
+          // Event timestamps, not the selected entry date, define write-day retention.
+          if (!page.editId) {
+            const day=relativeDay(writerDate,serviceDate(new Date(backend.now()),state.boundaryHour));
+            track('dj_diary_written',{entry_day:day==='past'?'older':day,
+              write_count_band:currentWriteCountBand(total)});
+          }
+        }
       } catch (error) {
         const code = error instanceof DraftSyncError ? error.code : 'unavailable';
         if (backend) track('dj_diary_save_failed',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',
@@ -618,6 +628,8 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     // An incomplete server month cannot establish how many distinct days existed before save.
     // Keep the confirmed record but do not invent a growth step from partial history.
     const mode = closed || !monthReady ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
+    if (backend && !page.editId && mode === 'complete' && target)
+      track('dj_monthly_goal_reached');
     const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
     if (backend) {
       setState(current => ({ ...current, entries: [...current.entries.filter(entry => entry.id !== next.id), next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter }));
@@ -735,6 +747,7 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
    * draw, then the one diary drawn and, when it is opened, its reflections. */
   const startDraw = async () => {
     if(pendingDraw||!isUnlocked||drawingRef.current)return;
+    if (backend) track('dj_rediscover_started');
     let entry: DiaryEntry | undefined;
     if (backend) {
       drawingRef.current = true;
@@ -758,10 +771,12 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     window.scrollTo(0,0);
   };
   const openMonth = (month: MonthId) => {
+    if (backend) track('dj_collection_month_opened',{month_relation:month>newestMonth?'future':month===newestMonth?'current':'past'});
     if(page.screen==='collection')collectionReturn.current={month,scroll:window.scrollY};
     navigate({ screen: month > newestMonth ? 'locked-month' : 'month', month });
   };
   const confirmLeave = () => {
+    if (backend) track('dj_writer_discarded',{mode:page.editId?'edit':'new'});
     setLeaveWriting(false);
     void draftWriter.current?.discard().catch(() => {});
     setDraftSaved(true);
@@ -972,6 +987,10 @@ export default function App({ backend }: { backend?: DiaryBackend }) {
     {aitReview && sandboxSnowflakeOpen && <SandboxSnowflakeQA onClose={() => setSandboxSnowflakeOpen(false)} />}
     {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
+      onStageFinished={(stage, elapsedMs) => { if (backend) track('dj_onboarding_stage_finished',{
+        entry_scenario:entryScenario,onboarding_stage:stage,duration_bucket:shortDurationBucket(elapsedMs)}); }}
+      onArtworkPrepared={(status, elapsedMs) => { if (backend) track('dj_onboarding_artwork_prepared',{
+        entry_scenario:entryScenario,render_status:status,duration_bucket:shortDurationBucket(elapsedMs)}); }}
       onStage={(stage, variant) => {
         if (backend) track('dj_onboarding_stage_viewed',{entry_scenario:entryScenario ?? undefined,onboarding_stage:stage,flow_variant:variant,
           motion:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'reduced':'default'},true);
