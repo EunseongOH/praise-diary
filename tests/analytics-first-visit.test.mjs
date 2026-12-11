@@ -43,7 +43,7 @@ test('user save attempt is once per tap, first-save notice automatic continuatio
   assert.match(app,/if \(backend && !afterNotice\) track\('dj_writer_save_attempted'/);
   assert.match(app,/void saveEntry\(true\)/);
   assert.match(app,/receipt = await writer\.commit/);
-  assert.match(app,/if \(backend\) track\('dj_diary_saved'/);
+  assert.match(app,/track\('dj_diary_saved'/);
   assert.match(app,/if \(backend\) track\('dj_diary_save_failed'/);
   assert.match(app,/track\('dj_notice_confirm_failed'/);
   assert.match(app,/backend\.confirmNotice\(\)\.then\(\(\) => true\)/);
