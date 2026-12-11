@@ -11,7 +11,7 @@ const builder=read('scripts/build-ait-review.mjs');
 
 test('start is JS boot (not a fabricated first-pixel event), connection readiness and failure are distinct',()=>{
   assert.match(main,/track\('dj_boot_started',\{\},true\)/);
-  assert.match(main,/track\('dj_app_ready',\{has_entries:backend\.entryTotal>0\?'yes':'no',load_duration:loadDurationBucket/);
+  assert.match(main,/track\('dj_app_ready',\{has_entries:backend\.entryTotal>0\?'yes':'no',first_visit:backend\.visit\.first\?'no':'yes',load_duration:loadDurationBucket/);
   assert.match(main,/track\('dj_app_connection_failed',\{failure:'unavailable'\}\)/);
   assert.match(sdk,/loadDurationBucket\(ms:number\)/);
 });
