@@ -39,12 +39,12 @@ export function ReminderSettingsScreen({ value, saving = false, error = false, o
       <label className="radio-row settings-choice-row">
         <input type="radio" name="reminder-time" checked={choice==='recommended-1'} disabled={saving}
           onChange={()=>{setChoice('recommended-1');setPreview(false);}}/>
-        <span>오후 6:30 <small className="reminder-settings__hint">하루를 마무리할 무렵</small></span>
+        오후 6:30
       </label>
       <label className="radio-row settings-choice-row">
         <input type="radio" name="reminder-time" checked={choice==='recommended-2'} disabled={saving}
           onChange={()=>{setChoice('recommended-2');setPreview(false);}}/>
-        <span>오후 8:30 <small className="reminder-settings__hint">저녁의 여유로운 시간</small></span>
+        오후 8:30
       </label>
       <label className="radio-row settings-choice-row">
         <input type="radio" name="reminder-time" checked={choice==='custom'} disabled={saving}
@@ -52,8 +52,8 @@ export function ReminderSettingsScreen({ value, saving = false, error = false, o
         직접 정하기
       </label>
     </div>
+    <p className="small-caption settings-help">알림 시간은 30분 단위로 설정할 수 있어요.</p>
     {choice === 'custom' && <div className="reminder-settings__custom">
-      <p className="small-caption">알림 시간 · 30분 단위</p>
       <div className="reminder-settings__time-controls">
         <label>시간
           <select value={hour} disabled={saving} onChange={e=>{setHour(Number(e.target.value));setPreview(false);}}>
@@ -74,7 +74,7 @@ export function ReminderSettingsScreen({ value, saving = false, error = false, o
     {error && <p className="settings-feedback settings-feedback--error" role="alert">알림을 설정하지 못했어요. 다시 시도해 주세요.</p>}
     <div className="settings-boundary-actions">
       <Button className="ui-button--full" disabled={saving}
-        onClick={()=>previewOnly?setPreview(true):onConfirm?.(chosen)}>{saving?'확인 중…':previewOnly?'선택 미리보기':'알림 신청하기'}</Button>
+        onClick={()=>previewOnly?setPreview(true):onConfirm?.(chosen)}>{saving?'확인 중…':previewOnly?'선택 미리보기':value===null?'알림 받기':'시간 변경하기'}</Button>
       {value !== null && onDisable && <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onDisable}>알림 끄기</Button>}
       <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onCancel}>돌아가기</Button>
     </div>
