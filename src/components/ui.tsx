@@ -22,8 +22,8 @@ export function TextAction({ children, onClick, className = '', density = 'stand
   return <button type="button" onClick={onClick} disabled={disabled} data-density={density} className={`ui-text-action ${className}`.trim()}>{icon && <Icon name={icon} size="inline"/>}{children}</button>;
 }
 /** Select-only combobox: shared menu surface, separate selection semantics. */
-export function CompactSelect<T extends string>({label,value,options,onChange,density='toolbar'}:{
-  label:string;value:T;options:{label:string;value:T}[];onChange:(value:T)=>void;density?:ActionDensity;
+export function CompactSelect<T extends string>({label,value,options,onChange,density='toolbar',disabled=false}:{
+  label:string;value:T;options:{label:string;value:T}[];onChange:(value:T)=>void;density?:ActionDensity;disabled?:boolean;
 }){
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popup=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[active,setActive]=useState(0);
@@ -57,11 +57,12 @@ export function CompactSelect<T extends string>({label,value,options,onChange,de
   return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('focusin',outside)};
  },[open]);
  useEffect(()=>{if(open)popup.current?.querySelector<HTMLElement>('[data-active=true]')?.scrollIntoView({block:'nearest'})},[open,active]);
+ useEffect(()=>{if(disabled)setOpen(false)},[disabled]);
  return <div className="ui-compact-select" data-density={density}>
   <button ref={trigger} type="button" className="ui-compact-select__trigger" role="combobox" aria-label={label}
    aria-expanded={open} aria-haspopup="listbox" aria-controls={open?id:undefined}
    aria-activedescendant={open?id+'-'+active:undefined} data-value={value}
-   onClick={()=>open?close():show()}
+   disabled={disabled} onClick={()=>open?close():show()}
    onKeyDown={e=>{
     if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation();close();return}
     if(e.key==='Tab'){close();return}
@@ -164,11 +165,11 @@ export function BottomNavigation({ active, onChange }: { active: MainTab; onChan
   </nav>;
 }
 
-export function SegmentedChoice<T extends string>({ options, value, onChange, label }: {
-  options: { label: string; value: T }[]; value: T; onChange: (value: T) => void; label: string;
+export function SegmentedChoice<T extends string>({ options, value, onChange, label, disabled = false }: {
+  options: { label: string; value: T }[]; value: T; onChange: (value: T) => void; label: string; disabled?: boolean;
 }) {
   return <div className="segmented-choice" role="group" aria-label={label}>
-    {options.map((item) => <button type="button" key={item.value} onClick={() => onChange(item.value)}
+    {options.map((item) => <button type="button" disabled={disabled} key={item.value} onClick={() => onChange(item.value)}
       aria-pressed={value === item.value} className={`segmented-choice__item ${value === item.value ? 'is-active' : ''}`}>{item.label}</button>)}
   </div>;
 }
