@@ -30,7 +30,7 @@
     "audit:ait:strict": "node scripts/audit-ait-launch.mjs --strict",
     "bundle:ait:review": "node scripts/build-ait-review.mjs",
     "bundle:ait:live-test": "node scripts/build-ait-review.mjs live-test",
-    "bundle:ait:reminder-qa": "node scripts/build-ait-review.mjs reminder-qa && npm run check:secrets",
+    "bundle:ait:reminder-qa": "npm run audit:ait:candidate && node scripts/build-ait-review.mjs reminder-qa && npm run check:secrets",
     "bundle:ait:release": "npm run audit:ait:strict && node scripts/build-ait-review.mjs release",
     "test:ait": "node --test tests/ait-integration.test.mjs",
     "test:draft-sync": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-dajeongrok-local \"npx playwright test -c playwright.draft-sync.config.ts\"",
