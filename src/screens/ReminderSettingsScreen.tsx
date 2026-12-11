@@ -5,7 +5,7 @@ import './ReminderSettingsScreen.css';
 
 type Selection = 'recommended-1' | 'recommended-2' | 'custom';
 /** This is an accessible UI shell. It must not persist a choice without the authenticated server's success response. */
-export function ReminderSettingsScreen({ value, saving = false, error = false, onConfirm, onDisable, onCancel }: {
+export function ReminderSettingsScreen({ value, saving = false, error = false, onConfirm, onDisable, onCancel, previewMode = false }: {
   /** Current verified server value; null means no active reminders. */
   value: number | null;
   saving?: boolean;
@@ -13,6 +13,7 @@ export function ReminderSettingsScreen({ value, saving = false, error = false, o
   onConfirm?: (timeMinutes: number) => void;
   onDisable?: () => void;
   onCancel: () => void;
+  previewMode?: boolean;
 }) {
   const initial = validReminderMinute(value) ? value : RECOMMENDED_REMINDERS[1];
   const [choice, setChoice] = useState<Selection>(
@@ -29,7 +30,7 @@ export function ReminderSettingsScreen({ value, saving = false, error = false, o
   }, [value]);
   const chosen = choice === 'recommended-1' ? RECOMMENDED_REMINDERS[0]
     : choice === 'recommended-2' ? RECOMMENDED_REMINDERS[1] : hour * 60 + minute;
-  const previewOnly = !onConfirm;
+  const previewOnly = previewMode || !onConfirm;
   return <div className="settings-screen settings-screen--detail reminder-settings">
     <div className="page-intro">
       <h1 className="page-title">나를 위한 다정한 시간</h1>
@@ -74,7 +75,7 @@ export function ReminderSettingsScreen({ value, saving = false, error = false, o
     {error && <p className="settings-feedback settings-feedback--error" role="alert">알림을 설정하지 못했어요. 다시 시도해 주세요.</p>}
     <div className="settings-boundary-actions">
       <Button className="ui-button--full" disabled={saving}
-        onClick={()=>previewOnly?setPreview(true):onConfirm?.(chosen)}>{saving?'확인 중…':previewOnly?'선택 미리보기':value===null?'알림 받기':'시간 변경하기'}</Button>
+        onClick={()=>{if(previewOnly){setPreview(true);if(previewMode)onConfirm?.(chosen);}else onConfirm?.(chosen);}}>{saving?'확인 중…':previewOnly?'선택 미리보기':value===null?'알림 받기':'시간 변경하기'}</Button>
       {value !== null && onDisable && <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onDisable}>알림 끄기</Button>}
       <Button className="ui-button--full" variant="secondary" disabled={saving} onClick={onCancel}>돌아가기</Button>
     </div>
