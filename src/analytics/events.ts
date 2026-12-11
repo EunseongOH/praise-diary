@@ -1,5 +1,12 @@
 import { Analytics } from '@apps-in-toss/web-framework';
-import { readCampaign } from './campaign.mjs';
+import { readLaunchCampaign, type CampaignAttribution } from './campaign.mjs';
+
+let tags: Readonly<CampaignAttribution> = Object.freeze({});
+/** Call at cold launch, before any events. Keep tags in memory, never persist. */
+export function setCampaignAttribution(initialURL: string | undefined, webSearch: string): void {
+  tags = Object.freeze(readLaunchCampaign(initialURL, webSearch));
+}
+export function getCampaignAttribution(): Readonly<CampaignAttribution> { return tags; }
 export { shortDurationBucket, currentWriteCountBand } from './metrics.mjs';
 
 /** Analytics remains OFF until policy, SDK and console QA; never send diary content or identifiers. */
@@ -103,7 +110,6 @@ export function track(event:FunnelEvent,properties:FunnelProperties={},once=fals
     ?event:event+':'+JSON.stringify(sanitized);
   if(once){if(oncePerPage.has(onceKey))return;oncePerPage.add(onceKey);}
   observe(event,properties);
-  const tags=readCampaign(window.location.search);
   // Typed SDK envelope: custom values MUST be inside params, not flattened on the root.
   try{void Analytics.log({log_name:event,log_type:'event',params:{...tags,...sanitized}}).catch(()=>{});}
   catch{/* SDK failures never block the diary app. */}

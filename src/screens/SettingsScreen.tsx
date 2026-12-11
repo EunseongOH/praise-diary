@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, SettingRow, Toggle } from '../components/ui';
 import { COPY } from '../content/copy';
+import { CampaignShareQA } from './CampaignShareQA';
 
 /** SEED's list-header/item/switch composition adapted to Dajeongrok's existing design tokens.
  * This screen intentionally imports no third-party component library or brand assets. */
@@ -65,6 +66,8 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
     <SettingsSection title="서비스">
       <SettingRow title="문의하기" description="궁금한 점이나 불편한 점을 남겨 주세요." onClick={onSupport}/>
     </SettingsSection>
+    {import.meta.env.VITE_AIT_REVIEW_BUILD === '1' && import.meta.env.VITE_BACKEND !== 'firebase' &&
+      <SettingsSection title="캠페인 링크 검수"><CampaignShareQA/></SettingsSection>}
     <ServiceFooter onLegal={onLegal}/>
   </div>;
 }

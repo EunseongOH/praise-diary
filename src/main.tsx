@@ -12,7 +12,7 @@ import { dropBootSplash, hasBootSplash, markBootSlow } from './lib/bootSplash';
 import { prefetchMonthlyArtwork } from './screens/MonthlyArtworkPreview';
 import { themeFor } from './data/themes';
 import { koreanClock, monthOf } from './lib/date';
-import { installAnalyticsLifecycle, loadDurationBucket, track } from './analytics/events';
+import { installAnalyticsLifecycle, loadDurationBucket, setCampaignAttribution, track } from './analytics/events';
 // Fonts ship inside the bundle (same Pretendard 1.3.9 / Gowun Batang files the CDNs served): no request leaves the app
 // for a font, so a blocked or slow CDN can't change the look and no visitor address reaches a font host.
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
@@ -25,6 +25,7 @@ import './styles/components.css';
 let initialURL: string | undefined;
 try { initialURL = Environment.initialURL; } catch { /* Browser preview or unsupported Toss environment. */ }
 const initialIntent = parseLaunchIntent(initialURL, window.location.pathname);
+setCampaignAttribution(initialURL, window.location.search);
 const bootStartedAt=performance.now();
 installAnalyticsLifecycle();
 // JS entry point, not proof that the first static pixel was painted or the SNS link was clicked.
