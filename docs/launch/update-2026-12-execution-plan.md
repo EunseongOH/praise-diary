@@ -10,8 +10,8 @@
 | 0 | 현황 조사(코드, 콘솔 읽기, 규칙, 법령·지침) | PASS | 이 문서와 `docs/legal/2026-12-update/` |
 | 1 | 쪽지 개수 규칙(0/1/2/3/5/7/9/11/13/15) | PASS (코드·테스트) | `NOTE_STAGES` 한 표를 SVG·3D·꺼내기 추첨이 같이 사용. `tests/glass-lab/note-stages.test.ts`. 실기기 시각 확인은 단계 6 |
 | 2 | 분석 이벤트·UTM | 구현 PASS / 활성화 BLOCKED | 이벤트 허용 목록, 알림 이벤트 4종. 앱 내 거부 스위치·동의 팝업 없음(운영자 결정). 활성화는 운영자 법률 확인과 rollout 근거 4개가 있어야 빌드가 허용 |
-| 3 | 알림 백엔드(분할 조회, 병렬 제한, 중복 방지, 발송 전 재확인, 결과 분류, 런타임 스위치) | PASS (단위 테스트 17개) / 배포 NOT_RUN | `backend/reminders/*`, `backend/functions/index.mjs` |
-| 4 | 1대 실기기 스모크(운영자 계정만) | NOT_RUN | 배포(자동 발송 OFF) → reminder-qa 번들 → 운영자 동의 → allowlist 테스트 발송 |
+| 3 | 알림 백엔드(분할 조회, 병렬 제한, 중복 방지, 발송 전 재확인, 결과 분류, 런타임 스위치) | PASS (단위 테스트 17개) / 배포 PASS (발송 OFF) | 2026-12-12 main a38ff53에서 `firestore:indexes`, `reminderApi`(reminderapi-00001), `diaryReminderDispatch`(00001)만 배포. `REMINDER_SENDING_ENABLED=false`, `ops/reminderDispatch` 없음. 10:00 실행 로그 `reminder_dispatch_disabled`. 무인증 요청 401/403. tossAuth·diaryApi·dailyCleanup·규칙 미변경(규칙은 배포본=저장소) |
+| 4 | 1대 실기기 스모크(운영자 계정만) | 진행 중 | reminder-qa 번들 20261212-18 (deploymentId 01a26807-cbd5-70cc-a536-8bedb0b1f748, main dfdd564, sha256 8a60b5b2…305f, 5,271,846 B) 업로드·테스트 푸시 완료. 운영자 기기 동의 → allowlist 테스트 발송 대기 |
 | 5 | 약관·처리방침 개정 | 초안 PASS / 운영자 확인 BLOCKED | `comparison.md` 검수 → 확인 후 게시·`NOTICE_VERSION` 갱신·diaryApi 배포 |
 | 6 | 전체 QA A–I, 접근성 | NOT_RUN | 단계 4·5 이후 |
 | 7 | release `.ait` | BLOCKED | `behaviorAnalytics.requested=true`, `reminderFeature.requested=true`인데 approved=false라 release 빌드가 **의도적으로 실패**. 근거가 갖춰지거나 운영자가 requested=false로 범위를 줄여야 함 |
@@ -77,5 +77,6 @@
 
 ## 진행 기록
 
+- 2026-12-12 (3): PR #83·#84 병합. #84는 reminder-qa 빌드 가드가 미리보기 문구("검수용")를 잡아 수정. 알림 백엔드 배포(발송 OFF), QA 번들 업로드.
 - 2026-12-12 (2): 운영자 결정으로 통계 거부 스위치 제거, 처리방침 개정안을 기존 구조 안의 간결한 문장으로 교체. 이벤트 세부는 이 문서에서만 관리.
 - 2026-12-12: 알림 백엔드 개편(런타임 스위치, 분할 조회, 결과 분류), 프런트 알림 게이트·통계 거부 스위치·알림 이벤트, 출시 감사의 법률 검토 구분(운영자 자체 검토 ≠ 외부 자문), 법률 개정 초안 작성. 운영 환경 변경 없음.
