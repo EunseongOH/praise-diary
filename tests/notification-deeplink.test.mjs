@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import { parseLaunchIntent } from '../src/navigation/launch-intent.mjs';
 
 test('only dajeongrok write deep links open a blank writer',()=>{
-  for(const url of ['intoss://dajeongrok/write','intoss://dajeongrok/write?campaign=reminder','intoss://dajeongrok/write#foo']){
+  for(const url of ['intoss://dajeongrok/write','intoss://dajeongrok/write?campaign=reminder','intoss://dajeongrok/write#foo',
+    'intoss-private://dajeongrok/write?_deploymentId=019abfe8-fd68-7021-9cdc-30d6053cc009&host=appsInTossHost']){
     assert.deepEqual(parseLaunchIntent(url),{screen:'write'});
   }
   for(const url of ['intoss://dajeongrok/','intoss://dajeongrok/settings','intoss://other/write',
+    'intoss-private://dajeongrok?_deploymentId=019abfe8-fd68-7021-9cdc-30d6053cc009','intoss-private://other/write','intoss-privatex://dajeongrok/write',
     'intoss://dajeongrok/write/extra','intoss://dajeongrok/writer','https://phishing.invalid/write',
     'javascript:alert(1)','',null,7,'intoss://dajeongrok/write/'.repeat(1024)]){
     assert.equal(parseLaunchIntent(url),null);
