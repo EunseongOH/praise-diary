@@ -217,7 +217,9 @@ test('operator test: one message to that account although today is written, diar
  const {db,data}=mockFirestore();seedUsers(data,4);writtenToday(data,4);
  data.set('ops/reminderDispatch',testWindow());
  const diary=JSON.stringify([...data].filter(([k])=>k.includes('/entryIndex/')));
- const {r,sent}=await runAt(db);
+ let modeWhileSending;
+ const {r,sent}=await runAt(db,AT,async()=>{modeWhileSending=data.get('ops/reminderDispatch').mode;return DELIVERED;});
+ assert.equal(modeWhileSending,'off','already off before the request leaves: a crash here cannot send again');
  assert.deepEqual(sent,[{anonKey:'anon_u_0001',testDeploymentId:BUNDLE}]);
  assert.equal(r.pushSent,1);assert.equal(db.queries,0,'never lists subscribers');
  assert.deepEqual(data.get('ops/reminderDispatch'),{mode:'off',closedTestId:'test-20261212'});
@@ -233,6 +235,7 @@ test('operator test: "all" and "allowlist" ignore every exception field and keep
   data.set('ops/reminderDispatch',control);
   const {r,sent}=await runAt(db);
   assert.equal(sent.length,0);assert.ok(r.skipReasons.written>=1);
+  assert.equal(data.get('users/u_0001/reminders/current').lastAttemptKstDate,undefined,'skipped before the day is claimed');
  }
 });
 test('operator test: needs every field; before the slot it waits, after it closes itself',async()=>{
@@ -244,7 +247,7 @@ test('operator test: needs every field; before the slot it waits, after it close
  const early=mockFirestore();seedUsers(early.data,3);early.data.set('ops/reminderDispatch',testWindow());
  const e=await runAt(early.db,AT-30*60000);
  assert.equal(e.sent.length,0);assert.equal(e.r.pendingTest,true);assert.equal(early.data.get('ops/reminderDispatch').mode,'operator-test');
- for(const [patch,at] of [[{},AT+30*60000],[{expiresAt:{toMillis:()=>AT-1}},AT],[{kstDate:'2026-12-11'},AT],[{expiresAt:{toMillis:()=>AT+9e9}},AT+24*3600000]]){
+ for(const [patch,at] of [[{},AT+30*60000],[{expiresAt:{toMillis:()=>AT+9e9}},AT+30*60000],[{expiresAt:{toMillis:()=>AT-1}},AT],[{kstDate:'2026-12-11'},AT],[{expiresAt:{toMillis:()=>AT+9e9}},AT+24*3600000]]){
   const late=mockFirestore();seedUsers(late.data,3);late.data.set('ops/reminderDispatch',testWindow(patch));
   assert.equal((await runAt(late.db,at)).sent.length,0);
   assert.deepEqual(late.data.get('ops/reminderDispatch'),{mode:'off',closedTestId:'test-20261212'});
