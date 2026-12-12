@@ -2,6 +2,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { resolveBehaviorAnalytics } from './resolve-behavior-analytics.mjs';
 
 /** Four build modes, each with an explicit purpose:
  * sandbox (default): local-only QA fixtures, sessionStorage, never submit.
@@ -12,7 +13,7 @@ import path from 'node:path';
  * release: official submission artifact, available ONLY after audit:ait:strict passes.
  *
  * Candidate and release must use clean origin/main with successful CI and the same
- * production build env. Public Firebase settings come from .env.firebase.local,
+ * production backend/legal env. Private candidate analytics remain OFF. Public Firebase settings come from .env.firebase.local,
  * but secret material must never be compiled (the unpacked AIT is scanned).
  * The candidate build exists specifically to permit real-device QA before
  * launch attestations. It cannot mark any strict launch blocker as resolved.
@@ -28,6 +29,8 @@ const API = `https://asia-northeast3-${PROJECT}.cloudfunctions.net`;
 // Release URLs come from the publicly verified, versioned legal manifest.
 // A developer's local .env must not silently replace them.
 const registration = JSON.parse(readFileSync('docs/launch/app-registration.draft.json', 'utf8'));
+const rollout = JSON.parse(readFileSync('docs/launch/update-rollout-2026-12-12.json', 'utf8'));
+const behaviorAnalytics = resolveBehaviorAnalytics(mode, rollout, registration);
 const termsUrl = registration.publisher.termsUrl ?? '';
 const privacyUrl = registration.publisher.privacyPolicyUrl ?? '';
 if (productionSettings && !registration.releaseEvidence.privacyTermsPublished)
@@ -44,9 +47,9 @@ const env = {
   VITE_DRAFT_SYNC_EMULATOR: '',
   VITE_JOURNEY_REVIEW: '',
   VITE_FULL_FLOW_DEMO: '',
-  // Analytics rollout requires separate published notice/legal review and real-console verification.
-  // Never activate collection through a developer's local .env or a candidate bundle.
-  VITE_BEHAVIOR_ANALYTICS: '',
+  // Only the explicitly approved release may collect; never inherit the caller's shell or .env.
+  // Private QA builds remain OFF even when the public rollout is approved.
+  VITE_BEHAVIOR_ANALYTICS: behaviorAnalytics,
   // Deliberately fail-closed for all distributable bundles. A separate reviewed rollout enables these.
   VITE_REMINDER_FEATURE_ENABLED: reminderQA ? '1' : '',
   VITE_REMINDER_UI_PREVIEW: '',
@@ -95,7 +98,7 @@ if (real) {
 run(process.platform==='win32'?'npm.cmd':'npm',['run','build',...(real?['--','--mode','firebase']:[])]);
 // Inside the bundle, so a bundle on a phone can be traced to the exact commit. Public data only.
 const info = {
-  app: 'dajeongrok', reminderQA, version: JSON.parse(readFileSync('package.json', 'utf8')).version,
+  app: 'dajeongrok', reminderQA, behaviorAnalytics: behaviorAnalytics === '1', version: JSON.parse(readFileSync('package.json', 'utf8')).version,
   sandboxOnly: !real, liveTest: live, releaseCandidate: candidate, release, doNotSubmit: !release,
   commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '',
   node: process.version, webFramework: version('@apps-in-toss/web-framework'),

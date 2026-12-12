@@ -55,6 +55,6 @@ test('backgrounding is a best-effort signal, not proof of abandonment; no PII an
   assert.match(sdk,/track\('dj_app_backgrounded',\{last_step:lastStep/);
   assert.match(sdk,/Visibility does not prove abandonment/);
   assert.match(sdk,/VITE_BEHAVIOR_ANALYTICS==='1'/);
-  assert.match(builder,/VITE_BEHAVIOR_ANALYTICS: ''/);
+  assert.match(builder,/VITE_BEHAVIOR_ANALYTICS: behaviorAnalytics/);
   assert.doesNotMatch(sdk,/writerBody|writerTitle|entryId|draftId|searchQuery|userId|tossUserId/);
 });

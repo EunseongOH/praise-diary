@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveBehaviorAnalytics } from './resolve-behavior-analytics.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export function assessLaunch(rootPath=root){
  const exists=p=>fs.existsSync(path.join(rootPath,p));
@@ -68,6 +69,12 @@ export function assessLaunch(rootPath=root){
    deps['@apps-in-toss/web-framework'] && deps['@apps-in-toss/devtools'] &&
    exists('apps-in-toss.config.ts') && pkg.scripts['bundle:ait:review']),
    'SDK 3.x apps-in-toss.config.ts / .ait 빌드의 실검수 증거 필요');
+ let analyticsBlocker='';
+ try {
+   const rollout=JSON.parse(load('docs/launch/update-rollout-2026-12-12.json')||'{}');
+   resolveBehaviorAnalytics('release',rollout,manifest);
+ } catch(error) { analyticsBlocker=error instanceof Error ? error.message : String(error); }
+ gate('behavior_analytics_rollout',!analyticsBlocker,analyticsBlocker);
  const app=load('src/screens/App.tsx');
  // A local-only demo still exists for UI QA, but the real release builder forces Firebase with
  // a verified project/API configuration and refuses missing backend settings.
