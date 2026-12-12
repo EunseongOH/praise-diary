@@ -72,7 +72,8 @@ export function ReminderSettingsScreen({ value, currentEnabled = false, saving =
       </div>
     </div>}
     <p className="small-caption settings-help">{reminderTimeText(chosen)}에 알려드려요. 이미 칭찬일기를 작성한 날은 보내지 않아요.</p>
-    {previewOnly && <p className="small-caption settings-help">이 화면은 검수용 미리보기예요. 미리보기에서는 실제 알림이 신청되지 않아요.</p>}
+    {/* Build-time flag first so real builds drop this QA-only caption (the build guard rejects QA text). */}
+    {import.meta.env.VITE_REMINDER_UI_PREVIEW === '1' && previewOnly && <p className="small-caption settings-help">이 화면은 검수용 미리보기예요. 미리보기에서는 실제 알림이 신청되지 않아요.</p>}
     {preview && <p className="settings-feedback" role="status">선택한 시간은 {reminderTimeText(chosen)}이에요. 실제 알림은 신청되지 않았어요.</p>}
     {saving && <p className="settings-feedback" role="status">알림 시간을 확인하고 있어요.</p>}
     {error && <p className="settings-feedback settings-feedback--error" role="alert">알림을 설정하지 못했어요. 다시 시도해 주세요.</p>}
