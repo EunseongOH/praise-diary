@@ -120,9 +120,11 @@ test('legal review: operator self-review is recorded as such, needs the operator
   const issues=()=>assessLaunch(root).issues;
   const blocked=()=>issues().some(x=>x.key==='legal_review'&&x.level==='blocker');
   const write=()=>put('docs/launch/app-registration.draft.json',JSON.stringify(m));
-  // Checked-in state: drafted, not confirmed by the operator.
+  // Checked-in state: the operator confirmed exactly the version that is checked in.
   assert.equal(m.legalReview.method,'operator_self');
-  assert.equal(m.legalReview.confirmedByOperator,false);
+  assert.equal(m.legalReview.confirmedByOperator,true);
+  const [,y,mo,d]=/^- 시행일: \*\*(\d{4})년 (\d{1,2})월 (\d{1,2})일/m.exec(fs.readFileSync(new URL('../docs/legal/privacy-policy-draft.md',import.meta.url),'utf8'));
+  assert.equal(m.legalReview.documentVersion,[y,mo.padStart(2,'0'),d.padStart(2,'0')].join('-'));
   assert.equal(m.legalReview.externalCounsel,false);
   m.releaseEvidence.consentAndRetentionLegallyReviewed=true;
   m.legalReview={...m.legalReview,confirmedByOperator:false,confirmedAt:'2026-12-20',documentVersion:'2026-12-20'};

@@ -47,7 +47,7 @@ initializeApp();
 /** The privacy notice users confirm before their first save. The version MUST match
  * the published terms + privacy policy effective dates. A deployed version change
  * asks existing accounts to acknowledge again before their next save. */
-const NOTICE_VERSION = '2026-12-10';
+const NOTICE_VERSION = '2026-12-12';
 /** Limited retention for closed-account safety records and optional exit feedback.
  * 90 days; old records retain their original retentionUntil until separately migrated.
  * Keep the privacy notice in sync before any deployment. */
