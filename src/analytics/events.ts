@@ -12,18 +12,6 @@ export { shortDurationBucket, currentWriteCountBand } from './metrics.mjs';
 /** Analytics remains OFF until policy, SDK and console QA; never send diary content or identifiers. */
 const enabled=import.meta.env.VITE_BACKEND==='firebase'&&import.meta.env.VITE_BEHAVIOR_ANALYTICS==='1'
   &&import.meta.env.VITE_LIVE_TEST!=='1';
-/** True only in a build that can send usage statistics; the settings toggle is shown only then. */
-export const analyticsAvailable=enabled;
-
-/** Device-level refusal (privacy policy: "거부 방법"). No consent popup; stored on this device only. */
-const OPT_OUT_KEY='dj_analytics_opt_out';
-let optedOut=(()=>{try{return localStorage.getItem(OPT_OUT_KEY)==='1';}catch{return false;}})();
-export function isAnalyticsOptedOut():boolean{return optedOut;}
-export function setAnalyticsOptOut(value:boolean):void{
-  optedOut=value;
-  try{if(value)localStorage.setItem(OPT_OUT_KEY,'1');else localStorage.removeItem(OPT_OUT_KEY);}catch{/* memory only */}
-}
-
 export type FunnelEvent =
   | 'dj_boot_started' | 'dj_app_ready' | 'dj_app_connection_failed'
   | 'dj_onboarding_stage_viewed' | 'dj_onboarding_stage_finished' | 'dj_onboarding_artwork_prepared' | 'dj_onboarding_finished'
@@ -114,7 +102,7 @@ function observe(event:FunnelEvent,properties:FunnelProperties):void{
 
 /** Per-property deduplication prevents React remounts duplicating an onboarding phase. */
 export function track(event:FunnelEvent,properties:FunnelProperties={},once=false):void {
-  if(!enabled||optedOut)return;
+  if(!enabled)return;
   const sanitized:Record<string,string>={};
   for(const [key,values] of Object.entries(allowed)){
     const value=properties[key as keyof FunnelProperties];

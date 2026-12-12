@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button, SettingRow, Toggle } from '../components/ui';
 import { COPY } from '../content/copy';
 import { CampaignShareQA } from './CampaignShareQA';
-import { analyticsAvailable, isAnalyticsOptedOut, setAnalyticsOptOut } from '../analytics/events';
 
 /** SEED's list-header/item/switch composition adapted to Dajeongrok's existing design tokens.
  * This screen intentionally imports no third-party component library or brand assets. */
@@ -41,7 +40,6 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
   reminderEnabled?: boolean; reminderTime?: string | null; reminderBusy?: boolean; reminderError?: boolean;
   onReminderToggle?: (checked:boolean) => void;
 }) {
-  const [statsOn, setStatsOn] = useState(() => !isAnalyticsOptedOut());
   return <div className="settings-screen">
     <SettingsSection title="기록과 사용 환경">
       <SettingRow title={COPY.settings.boundary} detail={formatBoundaryHour(boundaryHour)}
@@ -67,9 +65,6 @@ export function SettingsScreen({ boundaryHour, reducedMotion, motionSaving, moti
     </SettingsSection>
     <SettingsSection title="서비스">
       <SettingRow title="문의하기" description="궁금한 점이나 불편한 점을 남겨 주세요." onClick={onSupport}/>
-      {analyticsAvailable && <Toggle label="이용 통계 보내기"
-        description="어떤 화면을 많이 쓰는지 같은 통계만 보내요. 일기 내용은 보내지 않아요."
-        checked={statsOn} onChange={checked => { setAnalyticsOptOut(!checked); setStatsOn(checked); }}/>}
     </SettingsSection>
     {import.meta.env.VITE_AIT_REVIEW_BUILD === '1' && import.meta.env.VITE_BACKEND !== 'firebase' &&
       <SettingsSection title="캠페인 링크 검수"><CampaignShareQA/></SettingsSection>}
