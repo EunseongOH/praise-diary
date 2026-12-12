@@ -11,7 +11,7 @@
 | 1 | 쪽지 개수 규칙(0/1/2/3/5/7/9/11/13/15) | PASS (코드·테스트) | `NOTE_STAGES` 한 표를 SVG·3D·꺼내기 추첨이 같이 사용. `tests/glass-lab/note-stages.test.ts`. 실기기 시각 확인은 단계 6 |
 | 2 | 분석 이벤트·UTM | 구현 PASS / 활성화 BLOCKED | 이벤트 허용 목록, 알림 이벤트 4종. 앱 내 거부 스위치·동의 팝업 없음(운영자 결정). 활성화는 운영자 법률 확인과 rollout 근거 4개가 있어야 빌드가 허용 |
 | 3 | 알림 백엔드(분할 조회, 병렬 제한, 중복 방지, 발송 전 재확인, 결과 분류, 런타임 스위치) | PASS (단위 테스트 17개) / 배포 PASS (발송 OFF) | 2026-12-12 main a38ff53에서 `firestore:indexes`, `reminderApi`(reminderapi-00001), `diaryReminderDispatch`(00001)만 배포. `REMINDER_SENDING_ENABLED=false`, `ops/reminderDispatch` 없음. 10:00 실행 로그 `reminder_dispatch_disabled`. 무인증 요청 401/403. tossAuth·diaryApi·dailyCleanup·규칙 미변경(규칙은 배포본=저장소) |
-| 4 | 1대 실기기 스모크(운영자 계정만) | 진행 중 | reminder-qa 번들 20261212-18 (deploymentId 01a26807-cbd5-70cc-a536-8bedb0b1f748, main dfdd564, sha256 8a60b5b2…305f, 5,271,846 B) 업로드·테스트 푸시 완료. 운영자 기기 동의 → allowlist 테스트 발송 대기 |
+| 4 | 1대 실기기 스모크(운영자 계정만) | 서버 발송 PASS / 기기 수신 확인 대기 | reminder-qa 번들 20261212-18 (deploymentId 01a26807-cbd5-70cc-a536-8bedb0b1f748, main dfdd564). 16:30 1회 테스트: 대상 1, 시도 1, 토스 접수 1, 푸시 전달 1, 실패 0. 다른 신청자 없음. 요청 직전 `ops`가 off로 바뀌었고 16:31에 `REMINDER_SENDING_ENABLED=false`로 다시 배포(00004). 기기에서의 수신·문구·눌렀을 때 화면은 운영자 확인이 있어야 PASS |
 | 5 | 약관·처리방침 개정 | 초안 PASS / 운영자 확인 BLOCKED | `comparison.md` 검수 → 확인 후 게시·`NOTICE_VERSION` 갱신·diaryApi 배포 |
 | 6 | 전체 QA A–I, 접근성 | NOT_RUN | 단계 4·5 이후 |
 | 7 | release `.ait` | BLOCKED | `behaviorAnalytics.requested=true`, `reminderFeature.requested=true`인데 approved=false라 release 빌드가 **의도적으로 실패**. 근거가 갖춰지거나 운영자가 requested=false로 범위를 줄여야 함 |
@@ -104,6 +104,7 @@
 
 ## 진행 기록
 
+- 2026-12-12 (5): 16:30 운영자 1회 테스트 발송(서버 기준 1건). 스케줄러 배포 00002(OFF) → 00003(ON) → 00004(OFF). 직접 정하기 시간 카드의 흰 배경 수정(PR #88, 실기기에서 발견).
 - 2026-12-12 (4): 운영자 1회 테스트 모드(PR #86), 계정별 이용 통계 중단(PR #87). 처리방침 7번 문장을 실제 통제 범위에 맞춤.
 
 - 2026-12-12 (3): PR #83·#84 병합. #84는 reminder-qa 빌드 가드가 미리보기 문구("검수용")를 잡아 수정. 알림 백엔드 배포(발송 OFF), QA 번들 업로드.
