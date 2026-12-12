@@ -50,7 +50,7 @@ export function todayAndYesterday(now: Date, boundaryHour: number) {
  * null = unknown, so no date may be used. `latest` is today's calendar date in Korea, not the user's diary day. */
 export type EntryWindow = { earliest: string | null; latest: string };
 /** Only for the demo, which has no account. */
-export const SERVICE_START = '2026-12-01';
+export const SERVICE_START = import.meta.env.VITE_FILM_BUILD === '1' ? '2025-12-01' : '2026-12-01';
 export const isWritable = (date: string, { earliest, latest }: EntryWindow) =>
   earliest !== null && date >= earliest && date <= latest;
 /** The suggested "today": the user's diary day, unless that is before the window (for example, they joined after midnight).

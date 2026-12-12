@@ -29,13 +29,13 @@ export const JOURNEY: Journey | null = import.meta.env.VITE_JOURNEY_REVIEW === '
 export const FILM = import.meta.env.VITE_FILM_BUILD === '1' && JOURNEY === 'film';
 export const JOURNEY_NO_GPU = JOURNEY === 'no-gpu';
 
-const prefix = `praise-diary:journey:${JOURNEY}:`;
+const prefix = `praise-diary:journey:${JOURNEY}${FILM ? '-2025' : ''}:`;
 export const journeyStorageKey = prefix + 'state:v1';
 /** Drafts live in localStorage (createDeviceStorage), so their scope is per scenario AND per tab. */
 export const journeyDraftScope = () => {
   let tab = sessionStorage.getItem(prefix + 'tab');
   if (!tab) { tab = Math.random().toString(36).slice(2, 10); sessionStorage.setItem(prefix + 'tab', tab); }
-  return `journey-${JOURNEY}-${tab}`;
+  return `journey-${JOURNEY}${FILM ? '-2025' : ''}-${tab}`;
 };
 /** Same interface as App's localStorage visit store, per tab and per scenario. */
 export const journeyVisitStore = {
@@ -75,7 +75,7 @@ function journeyReflections(entries: DiaryEntry[]): DiaryReflection[] {
 export function journeyState(base: PrototypeState, today: string): PrototypeState {
   const spec = JOURNEYS[JOURNEY ?? 'new'];
   const entries = FILM ? Array.from({ length: 14 }, (_, i) => {
-    const entryDate = `2026-12-${String(i + 1).padStart(2, '0')}`;
+    const entryDate = `2025-12-${String(i + 1).padStart(2, '0')}`;
     const [title, body] = SENTENCES[i % SENTENCES.length]!;
     return { id: `film-${i + 1}`, entryDate, createdAt: `${entryDate}T21:00:00+09:00`, title, body };
   }) : journeyEntries(spec.entries, today);

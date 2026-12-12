@@ -685,7 +685,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     const month = monthOf(writerDate);
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
-    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
+    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? (FILM ? readClock() : new Date()).toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
     // The first confirmed new diary may invite one optional reminder, after the actual snowflake settles.
     if(total===0 && !closed && theme?.kind==='snowflake' &&
        ((backend?.reminder && receipt) || (!backend && REMINDER_UI_PREVIEW)))setReminderOfferEntryId(next.id);
