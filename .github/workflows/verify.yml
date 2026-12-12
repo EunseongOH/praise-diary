@@ -37,7 +37,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Firestore adapter and security rules (local emulators, demo project only)
-        run: npm run test:firebase
+        run: |
+          npm run test:firebase
+          npm run test:reminders:emulator
       - name: Audit Apps-in-Toss launch blockers (report only; not deployment)
         run: |
           npm run audit:ait

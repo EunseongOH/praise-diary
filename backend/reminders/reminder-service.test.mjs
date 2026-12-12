@@ -203,3 +203,80 @@ test('opt-out, other slot, deleted account and write between claim and send are 
  const r=await makeReminderDispatch({db,now:()=>AT,sendMessage:async v=>{sent.push(v.anonKey);return DELIVERED;}})();
  assert.deepEqual(sent,[]);assert.equal(r.attempted,0);
 });
+
+// --- The operator's single test: the only path that may message someone who already wrote today. ---
+const BUNDLE='019abfe8-fd68-7021-9cdc-30d6053cc009';
+const testWindow=(patch={})=>({mode:'operator-test',testId:'test-20261212',uid:'u_0001',testDeploymentId:BUNDLE,kstDate:'2026-12-12',
+ minuteOfDay:1230,expiresAt:{toMillis:()=>AT+20*60000},ignoreWrittenToday:true,...patch});
+function writtenToday(data,n){for(let i=0;i<n;i++)data.set('users/u_'+String(i).padStart(4,'0')+'/entryIndex/today',{entryDate:'2026-12-12'});}
+const runAt=async(db,at=AT,reply=async()=>DELIVERED)=>{
+ const sent=[];const r=await makeReminderDispatch({db,now:()=>at,sendMessage:async v=>{sent.push(v);return reply(v);}})();
+ return {r,sent};
+};
+test('operator test: one message to that account although today is written, diary untouched, switch off again',async()=>{
+ const {db,data}=mockFirestore();seedUsers(data,4);writtenToday(data,4);
+ data.set('ops/reminderDispatch',testWindow());
+ const diary=JSON.stringify([...data].filter(([k])=>k.includes('/entryIndex/')));
+ const {r,sent}=await runAt(db);
+ assert.deepEqual(sent,[{anonKey:'anon_u_0001',testDeploymentId:BUNDLE}]);
+ assert.equal(r.pushSent,1);assert.equal(db.queries,0,'never lists subscribers');
+ assert.deepEqual(data.get('ops/reminderDispatch'),{mode:'off',closedTestId:'test-20261212'});
+ assert.equal(JSON.stringify([...data].filter(([k])=>k.includes('/entryIndex/'))),diary);
+ for(const id of ['u_0000','u_0002','u_0003'])assert.equal(data.get('users/'+id+'/reminders/current').lastAttemptKstDate,undefined);
+ assert.equal((await runAt(db)).sent.length,0,'second run in the same slot');
+ data.set('ops/reminderDispatch',testWindow({testId:'test-second-1'}));
+ assert.equal((await runAt(db)).r.skipReasons.already_attempted,1,'even a new window cannot send twice in a day');
+});
+test('operator test: "all" and "allowlist" ignore every exception field and keep skipping people who wrote today',async()=>{
+ for(const control of [{...testWindow(),mode:'all'},{...testWindow(),mode:'allowlist',allowUids:['u_0001']}]){
+  const {db,data}=mockFirestore();seedUsers(data,3);writtenToday(data,3);
+  data.set('ops/reminderDispatch',control);
+  const {r,sent}=await runAt(db);
+  assert.equal(sent.length,0);assert.ok(r.skipReasons.written>=1);
+ }
+});
+test('operator test: needs every field; before the slot it waits, after it closes itself',async()=>{
+ for(const patch of [{uid:undefined},{uid:'a/b'},{testId:'x'},{testDeploymentId:undefined},{testDeploymentId:'latest'},{kstDate:'today'},
+   {minuteOfDay:1231},{expiresAt:undefined},{expiresAt:'2099'},{ignoreWrittenToday:'true'},{ignoreWrittenToday:false}]){
+  const {db,data}=mockFirestore();seedUsers(data,3);data.set('ops/reminderDispatch',testWindow(patch));
+  assert.equal((await runAt(db)).sent.length,0,JSON.stringify(patch));
+ }
+ const early=mockFirestore();seedUsers(early.data,3);early.data.set('ops/reminderDispatch',testWindow());
+ const e=await runAt(early.db,AT-30*60000);
+ assert.equal(e.sent.length,0);assert.equal(e.r.pendingTest,true);assert.equal(early.data.get('ops/reminderDispatch').mode,'operator-test');
+ for(const [patch,at] of [[{},AT+30*60000],[{expiresAt:{toMillis:()=>AT-1}},AT],[{kstDate:'2026-12-11'},AT],[{expiresAt:{toMillis:()=>AT+9e9}},AT+24*3600000]]){
+  const late=mockFirestore();seedUsers(late.data,3);late.data.set('ops/reminderDispatch',testWindow(patch));
+  assert.equal((await runAt(late.db,at)).sent.length,0);
+  assert.deepEqual(late.data.get('ops/reminderDispatch'),{mode:'off',closedTestId:'test-20261212'});
+ }
+});
+test('operator test: consent, account, chosen time and target key are still required, and the window closes',async()=>{
+ const cases={not_enabled:d=>d.set('users/u_0001/reminders/current',{...d.get('users/u_0001/reminders/current'),enabled:false}),
+  other_time:d=>d.set('users/u_0001/reminders/current',{...d.get('users/u_0001/reminders/current'),minuteOfDay:1110}),
+  account:d=>d.set('userLifecycle/u_0001',{status:'withdrawn',contentEpoch:1}),
+  no_diary:d=>d.delete('users/u_0001/entryIndex/old')};
+ for(const [reason,change] of Object.entries(cases)){
+  const {db,data}=mockFirestore();seedUsers(data,3);change(data);data.set('ops/reminderDispatch',testWindow());
+  const {r,sent}=await runAt(db);
+  assert.equal(sent.length,0,reason);assert.deepEqual(r.skipReasons,{[reason]:1});
+  assert.equal(data.get('ops/reminderDispatch').mode,'off');
+ }
+});
+test('operator test: a lost answer or a refusal is never resent and leaves the switch off',async()=>{
+ for(const reply of [async()=>{throw Error('timeout');},async()=>({accepted:false,errorCode:'4010'})]){
+  const {db,data}=mockFirestore();seedUsers(data,3);data.set('ops/reminderDispatch',testWindow());
+  const first=await runAt(db,AT,reply);
+  assert.equal(first.sent.length,1);assert.equal(data.get('ops/reminderDispatch').mode,'off');
+  assert.equal((await runAt(db,AT,reply)).sent.length,0);
+ }
+});
+test('closing an old test never overwrites a newer setting; off stops a run between pages',async()=>{
+ const {db,data}=mockFirestore();seedUsers(data,12);data.set('ops/reminderDispatch',{mode:'all'});
+ let calls=0;
+ const r=await makeReminderDispatch({db,now:()=>AT,pageSize:4,maxConcurrent:1,sendMessage:async()=>{
+  if(++calls===2)data.set('ops/reminderDispatch',{mode:'off'});return DELIVERED;}})();
+ assert.equal(calls,4,'the page in progress finishes, the next never starts');assert.equal(r.stopped,true);
+ const other=mockFirestore();seedUsers(other.data,3);other.data.set('ops/reminderDispatch',testWindow());
+ await runAt(other.db,AT,async()=>{other.data.set('ops/reminderDispatch',{mode:'allowlist',allowUids:['u_0002']});return DELIVERED;});
+ assert.equal(other.data.get('ops/reminderDispatch').mode,'allowlist');
+});
