@@ -49,7 +49,7 @@
     "audit:ait:candidate": "node scripts/audit-ait-candidate.mjs",
     "bundle:ait:candidate": "npm run audit:ait:candidate && node scripts/build-ait-review.mjs candidate && npm run check:secrets",
     "test:ait:candidate": "node --test tests/ait-candidate.test.mjs",
-    "test:analytics": "node --test tests/analytics-campaign.test.mjs tests/analytics-first-visit.test.mjs tests/analytics-retention.test.mjs tests/analytics-rollout.test.mjs",
+    "test:analytics": "node --test tests/analytics-campaign.test.mjs tests/analytics-first-visit.test.mjs tests/analytics-retention.test.mjs tests/analytics-rollout.test.mjs tests/analytics-account-gate.test.mjs",
     "test:reminders:emulator": "npx -y firebase-tools@15.37.0 emulators:exec --only firestore --project demo-dajeongrok-local \"node --test backend/reminders/reminder-dispatch.emulator.mjs\"",
     "test:reminders": "node --test tests/reminder-settings.test.mjs backend/reminders/reminder-service.test.mjs backend/reminders/toss-send.test.mjs tests/reminder-smoke-build.test.mjs",
     "test:deeplink": "node --test tests/notification-deeplink.test.mjs"
