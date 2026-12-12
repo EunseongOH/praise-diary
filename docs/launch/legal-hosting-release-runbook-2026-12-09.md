@@ -1,6 +1,6 @@
 > **2026-12-12 개정본 게시 절차(현재 기준):** 공개 사이트는 Git 연동이 아닌 Vercel 프로젝트 `dajeongrok-legal`에 정적 파일을 직접 올리는 방식이다.
-> 1. `npm run build:legal` → `dist-legal/`(현재 약관·방침, 2026-12-10 시행본 2개, 첫 화면, `vercel.json`).
-> 2. `dist-legal`에서 `vercel link --project dajeongrok-legal` 후 `vercel deploy --prod`. 저장소 루트에서 배포하지 않는다(앱 번들이 올라간다).
+> 1. `npm run build:legal` → `dist-legal/`(현재 약관·방침, 2026-12-10 시행본 2개, 첫 화면).
+> 2. 저장소 밖 임시 폴더에 `public/`(위 HTML)과 `vercel.json`(`cleanUrls: true`, `trailingSlash: false`, `installCommand: ""`, `buildCommand: ""`, `outputDirectory: "public"`)을 두고, 그 폴더에서 `vercel link --project dajeongrok-legal` → `vercel deploy --prod --skip-domain` → `vercel curl`로 바이트 비교 → `vercel promote`. 프로젝트 자체에 빌드 명령이 설정돼 있어 덮어써야 한다. 저장소 루트에서 배포하지 않는다.
 > 3. `/terms`, `/privacy`, `/terms-2026-12-10`, `/privacy-2026-12-10`이 HTTP 200이고 로컬 파일과 바이트가 같은지 확인한다.
 > 4. **`diaryApi`(`NOTICE_VERSION=2026-12-12`)는 새 앱 번들이 정식 출시된 직후 배포한다.** 앱 안의 전문은 번들에 들어 있어서, 먼저 배포하면 기존 앱 이용자가 10일 시행본을 보면서 12일 버전에 확인한 것으로 기록된다.
 
