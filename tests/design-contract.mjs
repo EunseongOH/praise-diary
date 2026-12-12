@@ -29,3 +29,8 @@ assert.ok(read('src/components/content.tsx').includes('<DiaryRow'),'All diary li
 assert.ok(!/^\.diary-(?:list|row)/m.test(read('src/styles/app.css')),'Legacy row declarations removed');
 assert.ok(css.includes('.diary-row-meta{display:flex;align-items:center;'),'Metadata centered, not baseline');
 console.log('PASS — DiaryRow ownership and metadata contract');
+
+// A mistyped token name with a literal colour behind it looks fine in review and wrong on the dark theme.
+const styles=fs.readdirSync(new URL('../src',import.meta.url),{recursive:true}).map(f=>'src/'+String(f).replaceAll('\\','/')).filter(f=>f.endsWith('.css'));
+for(const f of styles)assert.doesNotMatch(read(f),/var\(--[\w-]+\s*,\s*(?:#|rgb|hsl|white|black)/,f+': use a defined colour token, not a fallback colour');
+console.log('PASS — no fallback colours behind tokens');
