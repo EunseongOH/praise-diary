@@ -243,7 +243,11 @@ test('operator test: needs every field; before the slot it waits, after it close
    {minuteOfDay:1231},{expiresAt:undefined},{expiresAt:'2099'},{ignoreWrittenToday:'true'},{ignoreWrittenToday:false}]){
   const {db,data}=mockFirestore();seedUsers(data,3);data.set('ops/reminderDispatch',testWindow(patch));
   assert.equal((await runAt(db)).sent.length,0,JSON.stringify(patch));
+  assert.deepEqual(readDispatchControl(testWindow(patch),AT),{mode:'off'},JSON.stringify(patch));
  }
+ const longWindow=testWindow({expiresAt:{toMillis:()=>AT+9e9}});
+ assert.equal(readDispatchControl(longWindow,AT).mode,'operator-test');
+ assert.equal(readDispatchControl(longWindow,AT+30*60000).mode,'off','the slot end closes it even when expiresAt is later');
  const early=mockFirestore();seedUsers(early.data,3);early.data.set('ops/reminderDispatch',testWindow());
  const e=await runAt(early.db,AT-30*60000);
  assert.equal(e.sent.length,0);assert.equal(e.r.pendingTest,true);assert.equal(early.data.get('ops/reminderDispatch').mode,'operator-test');
