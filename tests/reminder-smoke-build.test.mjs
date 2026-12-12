@@ -6,9 +6,9 @@ test('private reminder QA build requires real Firebase and explicitly enables co
  const builder=readFileSync('scripts/build-ait-review.mjs','utf8');
  const pkg=JSON.parse(readFileSync('package.json','utf8'));
  assert.match(builder,/reminderQA = mode === 'reminder-qa'/);
- assert.match(builder,/VITE_REMINDER_FEATURE_ENABLED: reminderQA \? '1' : ''/);
- assert.match(builder,/VITE_REMINDER_API_URL: reminderQA \? \x60\$\{API\}\/reminderApi\x60 : ''/);
- assert.match(builder,/VITE_REMINDER_TEMPLATE_CODE: reminderQA \? 'dajeongrok-diary-reminder' : ''/);
+ assert.match(builder,/VITE_REMINDER_FEATURE_ENABLED: reminderFeature \? '1' : ''/);
+ assert.match(builder,/VITE_REMINDER_API_URL: reminderFeature \? \x60\$\{API\}\/reminderApi\x60 : ''/);
+ assert.match(builder,/VITE_REMINDER_TEMPLATE_CODE: reminderFeature \? 'dajeongrok-diary-reminder' : ''/);
  assert.match(builder,/VITE_REMINDER_SENDING_ENABLED: ''/);
  assert.match(builder,/const productionSettings = candidate \|\| release/);
  assert.match(builder,/if \(real && git\('status'/);

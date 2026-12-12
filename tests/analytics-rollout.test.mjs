@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {resolveBehaviorAnalytics} from '../scripts/resolve-behavior-analytics.mjs';
+import {resolveBehaviorAnalytics,resolveReminderFeature} from '../scripts/resolve-behavior-analytics.mjs';
 import {campaignDeepLink,readLaunchCampaign} from '../src/analytics/campaign.mjs';
 const manifest=JSON.parse(fs.readFileSync(new URL('../docs/launch/update-rollout-2026-12-12.json',import.meta.url),'utf8'));
 const config={behaviorAnalytics:{requested:true,approved:true,privacyNoticePublishedRef:'notice evidence',platformProcessingReviewRef:'platform evidence',lawfulBasisAndConsentReviewRef:'legal evidence',verificationPlanRef:'verification plan'}};
@@ -25,4 +25,19 @@ test('four operator-issued links are distinct HTTPS links; expected UTM mapping 
     assert.match(url,/^https:\/\/tossminiapp\.com\/s\/[A-Za-z0-9]+$/);
     assert.deepEqual(readLaunchCampaign(campaignDeepLink({source,medium,campaign:name,content})),{utm_source:source,utm_medium:medium,utm_campaign:name,utm_content:content});
   }
+});
+test('reminder UI: QA build ON, public release only with approval refs, never from analytics approval',()=>{
+  const ok={reminderFeature:{requested:true,approved:true,templateApprovalRef:'t',deviceSmokeRef:'d',privacyNoticePublishedRef:'p'}};
+  for(const mode of ['sandbox','live-test','candidate'])assert.equal(resolveReminderFeature(mode,ok,legal),'');
+  assert.equal(resolveReminderFeature('reminder-qa',{},legal),'1');
+  assert.equal(resolveReminderFeature('release',ok,legal),'1');
+  assert.equal(resolveReminderFeature('release',{reminderFeature:{requested:false}},legal),'');
+  assert.throws(()=>resolveReminderFeature('release',config,legal),/missing reminder rollout decision/);
+  assert.throws(()=>resolveReminderFeature('release',{reminderFeature:{...ok.reminderFeature,approved:false}},legal),/not approved/);
+  for(const key of ['templateApprovalRef','deviceSmokeRef','privacyNoticePublishedRef'])
+    assert.throws(()=>resolveReminderFeature('release',{reminderFeature:{...ok.reminderFeature,[key]:' '}},legal),/not approved/);
+  assert.throws(()=>resolveReminderFeature('release',ok,{releaseEvidence:{privacyTermsPublished:false}}),/not approved/);
+  // The checked-in manifest keeps requested and approved distinct until real evidence exists.
+  assert.equal(manifest.reminderFeature.requested,true);assert.equal(manifest.reminderFeature.approved,false);
+  assert.equal(manifest.automaticReminder.requested,true);assert.equal(manifest.automaticReminder.approved,false);
 });

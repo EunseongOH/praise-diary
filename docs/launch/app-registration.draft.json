@@ -66,6 +66,17 @@
       "note": "운영자는 콘솔에 스크린샷을 업로드했다고 알림. 2026-12-10 콘솔 API(miniapp_get)의 images는 0장으로 응답했고, 임시 저장분은 API 응답에 포함되지 않아 Claude가 직접 확인하지 못함. 제출 전 콘솔 화면에서 세로 636×1048 PNG 3장 이상(가로는 1504×741 1장 이상)인지 운영자가 확인"
     }
   },
+  "legalReview": {
+    "method": "operator_self",
+    "externalCounsel": false,
+    "counselRef": null,
+    "draftRef": "docs/legal/2026-12-update/",
+    "openQuestionsRef": "docs/legal/2026-12-update/open-questions.md",
+    "confirmedByOperator": false,
+    "confirmedAt": null,
+    "documentVersion": null,
+    "note": "운영자 자체 검토 방식(사용자 결정 2026-12-12). 외부 법률 자문을 받지 않았다. 운영자가 개정안을 직접 확인하기 전에는 confirmedByOperator=false 유지."
+  },
   "releaseEvidence": {
     "consoleAppRegistered": true,
     "verifiedAvailableAppName": true,
