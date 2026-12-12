@@ -30,6 +30,17 @@ test('Legal Hosting is generated only from current checked-in policy sources', (
   const terms = fs.readFileSync(path.join(root, 'dist-legal/terms.html'), 'utf8');
   assert.match(terms, /제11조/);
   assert.doesNotMatch(terms, /정식 출시 전/);
+  // Policy section 10 promises the previous version in full, with its effective date, in the public document.
+  for (const [name, html] of [['privacy', privacy], ['terms', terms]]) {
+    assert.match(html, new RegExp('<a href="/' + name + '-2026-12-10">2026년 12월 10일 시행본 전문 보기</a>'));
+    const old = fs.readFileSync(path.join(root, 'dist-legal/' + name + '-2026-12-10.html'), 'utf8');
+    assert.match(old, /현재 적용되지 않는 이전 버전입니다/);
+    assert.match(old, /시행일: <strong>2026년 12월 10일<\/strong>/);
+    assert.match(old, new RegExp('<a href="/' + name + '">현재 '));
+    assert.doesNotMatch(old, /비바리퍼블리카|칭찬 기록 알림/, 'the archive is the text as it was published');
+  }
+  assert.match(privacy, /주식회사 비바리퍼블리카/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'dist-legal/vercel.json'), 'utf8')).cleanUrls, true);
   const config=JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'),'utf8'));
   assert.equal(config.hosting.public, 'dist-legal');
   assert.equal(config.hosting.target, 'legal', 'default Firebase Hosting is never a permitted deploy target');

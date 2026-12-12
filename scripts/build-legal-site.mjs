@@ -13,6 +13,8 @@ const sources = [
   { slug: 'terms', title: '이용약관', file: 'docs/legal/terms-draft.md' },
   { slug: 'privacy', title: '개인정보 처리방침', file: 'docs/legal/privacy-policy-draft.md' },
 ];
+/** Superseded versions stay public in full (policy section 10), each with its own effective date. Newest first. */
+const archived = [{ version: '2026-12-10', label: '2026년 12월 10일 시행본' }];
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 function inline(line) {
   return esc(line).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -73,14 +75,26 @@ function page(title, body, active) {
 // A legal-only deploy must never publish stale files left from an older build.
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-for (const { slug, title, file } of sources) {
+function read(file) {
   const content = fs.readFileSync(path.join(root, file), 'utf8');
   if (!content.startsWith('# 다정록 ')) throw Error('Unexpected legal source: ' + file);
   if (/검수용 문안|\[확인 필요\]|정식 공개 전|미확정|준비 중/.test(content))
     throw Error('Unresolved legal placeholder in ' + file);
-  fs.writeFileSync(path.join(out, slug + '.html'), page(title, markdown(content), slug), 'utf8');
+  return markdown(content);
+}
+for (const { slug, title, file } of sources) {
+  const older = '<h2>이전 버전</h2><ul>' + archived.map(({ version, label }) =>
+    '<li><a href="/' + slug + '-' + version + '">' + label + ' 전문 보기</a></li>').join('') + '</ul>';
+  fs.writeFileSync(path.join(out, slug + '.html'), page(title, read(file) + '\n' + older, slug), 'utf8');
+  for (const { version, label } of archived) {
+    const notice = '<p><strong>' + label + '</strong>으로, 현재 적용되지 않는 이전 버전입니다. <a href="/' + slug + '">현재 ' + title + ' 보기</a></p>\n';
+    fs.writeFileSync(path.join(out, slug + '-' + version + '.html'),
+      page(title + ' (' + label + ')', notice + read('docs/legal/archive/' + version + '/' + slug + '.md'), slug), 'utf8');
+  }
 }
 const home = '<p>다정록의 이용약관과 개인정보 처리방침을 확인할 수 있습니다.</p>' +
   '<p><a href="/terms">이용약관 전문 보기</a></p><p><a href="/privacy">개인정보 처리방침 전문 보기</a></p>';
 fs.writeFileSync(path.join(out, 'index.html'), page('서비스 안내', home), 'utf8');
-console.log('Built three legal-only HTML pages in dist-legal (not published).');
+// The live host (Vercel project dajeongrok-legal) needs cleanUrls for /terms and /privacy.
+fs.copyFileSync(path.join(root, 'vercel.json'), path.join(out, 'vercel.json'));
+console.log('Built ' + (1 + sources.length * (1 + archived.length)) + ' legal-only HTML pages in dist-legal (not published).');
