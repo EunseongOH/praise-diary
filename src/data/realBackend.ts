@@ -17,6 +17,7 @@ import { createTossSessionClient } from './access/tossSessionClient';
 import { connectBackend } from './connectBackend';
 import { readRealConfig } from './realConfig';
 import type { DiaryBackend } from './backend';
+import { setAccountAnalytics } from '../analytics/events';
 
 let firebase: { app: FirebaseApp; auth: Auth } | undefined;
 export async function connectRealBackend(onAccountChanged: () => void): Promise<DiaryBackend> {
@@ -33,5 +34,5 @@ export async function connectRealBackend(onAccountChanged: () => void): Promise<
   })();
   if (session.tokenType !== 'firebase_custom_token') throw Error('backend_session');
   await signInWithCustomToken(auth, session.token);
-  return connectBackend({ auth, db: getFirestore(app), apiBaseUrl, onAccountChanged });
+  return connectBackend({ auth, db: getFirestore(app), apiBaseUrl, onAccountChanged, onAnalyticsAllowed: setAccountAnalytics });
 }

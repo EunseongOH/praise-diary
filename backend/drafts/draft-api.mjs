@@ -323,7 +323,10 @@ export function makeDraftApi({ db, verifyIdToken, deleteAuthUser, allowedOrigins
       if (account?.status === 'withdrawn') throw gone('withdrawn');
       account = readAccount(account);
       return { ...epochsOf(account), earliestEntryDate: earliestEntryDate(account), serverNow: at,
-        notice: { required: noticeVersion, confirmed: account.notice?.version ?? null } };
+        notice: { required: noticeVersion, confirmed: account.notice?.version ?? null },
+        // Set only by the operator, in the console, after a request to stop usage statistics. Anything but a missing or
+        // false value stops them, so a mistyped value can never turn them back on.
+        analyticsAllowed: !account.analyticsStopped };
     });
     await purgeExpired(ref);
     return result;

@@ -19,8 +19,9 @@ import { SERVICE_START, monthOf, serviceDate } from '../lib/date';
 const FIRST = '2000-01-01', LAST = '2999-12-31';
 const countsOf = (index: EntryIndex[]) => new Map(index.map(item => [item.id, item.reflectionCount]));
 
-export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }: {
+export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged, onAnalyticsAllowed }: {
   auth: Auth; db: Firestore; apiBaseUrl: string; onAccountChanged: () => void;
+  onAnalyticsAllowed?: (allowed: boolean | undefined) => void;
 }): Promise<DiaryBackend> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw Error('not_signed_in');
@@ -43,6 +44,7 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged }:
     if (error instanceof DraftSyncError && error.code === 'withdrawn') throw new WithdrawnAccount(async () => { await gateway.rejoin(); });
     throw error;
   });
+  onAnalyticsAllowed?.(account.analyticsAllowed);
   const { ownerEpoch, contentEpoch, earliestEntryDate } = account;
   const epochs = { ownerEpoch, contentEpoch };
   let notice = account.notice;

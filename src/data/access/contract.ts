@@ -109,7 +109,9 @@ export type DraftLookup = AccountEpochs & {
 export interface DraftSyncGateway {
   /** The first call after sign-in also records when the user joined. earliestEntryDate is the first date a new diary may
    * have. null = the join time is unknown, so no new diary can be written. */
-  getAccount(): Promise<AccountEpochs & { earliestEntryDate: string | null; serverNow: number; notice: NoticeState }>;
+  getAccount(): Promise<AccountEpochs & { earliestEntryDate: string | null; serverNow: number; notice: NoticeState;
+    /** false = the operator stopped usage statistics for this account on request. Missing (older server) = not allowed. */
+    analyticsAllowed?: boolean }>;
   submitSupport(input: SupportInput): Promise<{ id: string; duplicate: boolean; serverNow: number }>;
   listSupport(): Promise<{ items: SupportTicket[]; serverNow: number }>;
   /** After a withdrawal, getAccount fails with 'withdrawn' until the user chooses to start again here, with nothing. */

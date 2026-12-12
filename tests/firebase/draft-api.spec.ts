@@ -52,7 +52,7 @@ async function copy(gateway: DraftSyncGateway, draftId: string, options: { write
 
 test('DD-02/06: a synced draft can be restored on another device, and is not a diary', async () => {
   const phone = (await device('A')).gateway, tablet = (await device('A')).gateway;
-  expect(await phone.getAccount()).toEqual({ ...EPOCHS, earliestEntryDate: START, serverNow: clock.now, notice: { required: null, confirmed: null } });
+  expect(await phone.getAccount()).toEqual({ ...EPOCHS, earliestEntryDate: START, serverNow: clock.now, notice: { required: null, confirmed: null }, analyticsAllowed: true });
   const draft = await copy(phone, 'd1');
   expect(await phone.getDraft(NEW, 'd1')).toEqual({ ...EPOCHS, serverNow: clock.now, draft: null, session: { status: 'active' } });
   expect(await draft.put('가상 칭찬', 1, 0, { title: '제목', referencePrompt: '질문' }))
@@ -355,6 +355,19 @@ const anywhere = async (text: string) => {
   return found;
 };
 const tossSignIn = async (subject = 'anon-A') => device('', undefined, { token: (await issue({ subject })).token, handler: lateApi });
+
+test('ANALYTICS-STOP: the operator stops statistics for one account; every device and later launch gets the same answer', async () => {
+  const [phone, tablet, other] = (await Promise.all([device('A'), device('A'), device('B')])).map(found => found.gateway) as [DraftSyncGateway, DraftSyncGateway, DraftSyncGateway];
+  expect((await phone.getAccount()).analyticsAllowed).toBe(true);
+  await account().update({ analyticsStopped: true });
+  for (const gateway of [phone, tablet, (await device('A')).gateway]) expect((await gateway.getAccount()).analyticsAllowed).toBe(false);
+  expect((await other.getAccount()).analyticsAllowed).toBe(true);
+  await account().update({ analyticsStopped: 'yes' });
+  expect((await phone.getAccount()).analyticsAllowed).toBe(false);
+  // "Delete all" keeps the account, so it keeps the stop.
+  await phone.deleteAll(EPOCHS);
+  expect((await phone.getAccount()).analyticsAllowed).toBe(false);
+});
 
 test('AUTH-GEN, WD-12/14: a closed account starts again under a new user ID; tokens from before reach nothing new, also within their hour', async () => {
   const old = await tossSignIn(), tablet = await tossSignIn();

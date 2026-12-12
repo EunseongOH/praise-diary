@@ -1,5 +1,6 @@
 import { Analytics } from '@apps-in-toss/web-framework';
 import { readLaunchCampaign, type CampaignAttribution } from './campaign.mjs';
+import { createAccountGate } from './account-gate.mjs';
 
 let tags: Readonly<CampaignAttribution> = Object.freeze({});
 /** Call at cold launch, before any events. Keep tags in memory, never persist. */
@@ -77,6 +78,11 @@ const allowed:Record<Exclude<keyof FunnelProperties,'deleted_count'>,readonly st
   search_kind:['text','reflection','both'],search_scope:['all','month'],
   reminder_choice:['recommended_1830','recommended_2030','custom'],
 };
+const gate=createAccountGate<Parameters<typeof Analytics.log>[0]>(event=>{
+  try{void Analytics.log(event).catch(()=>{});}catch{/* SDK failures never block the diary app. */}
+});
+/** The server's answer for the signed-in account (GET /account). Until then every event waits in memory. */
+export const setAccountAnalytics=(allowed:boolean|undefined):void=>gate.decide(allowed);
 const oncePerPage=new Set<string>();
 let lastStep:FunnelStep='boot';
 let lastOnboardingStage:OnboardingStage|undefined;
@@ -117,8 +123,7 @@ export function track(event:FunnelEvent,properties:FunnelProperties={},once=fals
   if(once){if(oncePerPage.has(onceKey))return;oncePerPage.add(onceKey);}
   observe(event,properties);
   // Typed SDK envelope: custom values MUST be inside params, not flattened on the root.
-  try{void Analytics.log({log_name:event,log_type:'event',params:{...tags,...sanitized}}).catch(()=>{});}
-  catch{/* SDK failures never block the diary app. */}
+  gate.push({log_name:event,log_type:'event',params:{...tags,...sanitized}});
 }
 
 /** Visibility does not prove abandonment; WebView may drop this best-effort event. */
