@@ -24,8 +24,14 @@ const stored = (page: Page) => page.evaluate(key => JSON.parse(sessionStorage.ge
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 /** the glyph sources of the only artwork on this screen, once it shows the expected number of days */
 async function sources(page: Page, days: number) {
-  await expect.poll(() => page.evaluate(() => window.__snowflakeReview?.sources().map(s => s.days)), { timeout: 30_000 }).toEqual([days]);
-  return page.evaluate(() => window.__snowflakeReview!.sources()[0]!.glyphs);
+  // Days and glyphs come from ONE read: while the saved screen changes from the still picture to its growth event, the
+  // hook lists no artwork for a moment, so a second read could miss the one that was just checked.
+  let found: { days: number; glyphs: string[] }[] = [];
+  await expect.poll(async () => {
+    found = await page.evaluate(() => window.__snowflakeReview?.sources().map(({ days, glyphs }) => ({ days, glyphs })) ?? []);
+    return found.map(s => s.days);
+  }, { timeout: 30_000 }).toEqual([days]);
+  return found[0]!.glyphs;
 }
 /** home, collection tile and month detail must draw exactly the same glyphs; ends on home */
 async function sameEverywhere(page: Page, days: number) {
