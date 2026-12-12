@@ -67,15 +67,14 @@ function postOnce(agent,wire,timeoutMs){
 /** Returns a function that sends one message and resolves to classifyReminderResponse's result.
  * It rejects only when the outcome is unknown (network error, timeout, unreadable body): callers must NOT retry,
  * because Toss may already have sent it. A business FAIL resolves with accepted:false. */
-export function createTossReminderSender({cert,key,templateSetCode,timeoutMs=5000,testDeploymentId=null}) {
+export function createTossReminderSender({cert,key,templateSetCode,timeoutMs=5000}) {
   if(templateSetCode !== REMINDER_TEMPLATE_CODE) throw Error('reminder_config_template');
-  if(testDeploymentId!==null && !UUID.test(String(testDeploymentId))) throw Error('reminder_test_deployment');
   try{
     if(!new X509Certificate(cert).checkPrivateKey(createPrivateKey(key)))throw Error();
   }catch{throw Error('reminder_config_cert');}
   const agent=new https.Agent({cert,key,keepAlive:false,minVersion:'TLSv1.2',rejectUnauthorized:true});
-  return async ({anonKey})=>{
-    const wire=testDeploymentId?buildReminderTestWireRequest({anonKey,deploymentId:testDeploymentId})
+  return async ({anonKey,testDeploymentId=null})=>{
+    const wire=testDeploymentId!==null?buildReminderTestWireRequest({anonKey,deploymentId:testDeploymentId})
       :buildReminderWireRequest({anonKey,templateSetCode});
     const response=await postOnce(agent,wire,timeoutMs);
     let result;

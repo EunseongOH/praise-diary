@@ -14,7 +14,7 @@
         "firebase-debug.log",
         "tests",
         "migrations",
-        "**/*.test.mjs",
+        "**/*.test.mjs", "**/*.emulator.mjs",
         "auth/testing"
       ]
     }

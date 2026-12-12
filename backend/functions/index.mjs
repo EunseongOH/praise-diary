@@ -22,7 +22,7 @@ import { createAuthService } from '../auth/auth-service.mjs';
 import { createTossMtlsExchange } from '../auth/toss-mtls-exchange.mjs';
 import { deriveAppUserId } from '../auth/verified-user-id.mjs';
 import { makeReminderApi } from '../reminders/reminder-service.mjs';
-import { makeReminderDispatch, readDispatchControl } from '../reminders/reminder-dispatch.mjs';
+import { makeReminderDispatch } from '../reminders/reminder-dispatch.mjs';
 import { createTossReminderSender } from '../reminders/toss-send.mjs';
 import { makeDraftApi, makeRateLimit, sweepExpired } from '../drafts/draft-api.mjs';
 import { serveFetch } from './fetch-adapter.mjs';
@@ -94,13 +94,9 @@ export const diaryReminderDispatch = onSchedule({region:'asia-northeast3',servic
   const templateSetCode=REMINDER_TEMPLATE_SET_CODE.value();
   if(templateSetCode !== 'dajeongrok-diary-reminder')
     throw Error('reminder_config_template');
-  // Second switch, flipped without redeploying: ops/reminderDispatch (off | allowlist | all). Missing = off.
-  const db=getFirestore();
-  const control=readDispatchControl((await db.collection('ops').doc('reminderDispatch').get()).data());
-  if(control.mode==='off'){console.log(JSON.stringify({message:'reminder_dispatch_off'}));return;}
-  const dispatch=makeReminderDispatch({db,control,sendMessage:createTossReminderSender({
+  // Second switch, flipped without redeploying: ops/reminderDispatch, read inside dispatch. Missing = off.
+  const dispatch=makeReminderDispatch({db:getFirestore(),sendMessage:createTossReminderSender({
     cert:TOSS_MTLS_CERT.value(),key:TOSS_MTLS_PRIVATE_KEY.value(),templateSetCode,
-    testDeploymentId:control.testDeploymentId??null,
   })});
   const result=await dispatch();
   // Counts only: no uid, anonKey or text ever reaches the log.
