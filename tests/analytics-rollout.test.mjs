@@ -37,7 +37,8 @@ test('reminder UI: QA build ON, public release only with approval refs, never fr
   for(const key of ['templateApprovalRef','deviceSmokeRef','privacyNoticePublishedRef'])
     assert.throws(()=>resolveReminderFeature('release',{reminderFeature:{...ok.reminderFeature,[key]:' '}},legal),/not approved/);
   assert.throws(()=>resolveReminderFeature('release',ok,{releaseEvidence:{privacyTermsPublished:false}}),/not approved/);
-  // The checked-in manifest keeps requested and approved distinct until real evidence exists.
-  assert.equal(manifest.reminderFeature.requested,true);assert.equal(manifest.reminderFeature.approved,false);
+  // The settings screen is approved with its evidence; automatic sending is a separate decision and stays unapproved.
+  assert.equal(manifest.reminderFeature.requested,true);assert.equal(manifest.reminderFeature.approved,true);
+  assert.equal(resolveReminderFeature('release',manifest,legal),'1');
   assert.equal(manifest.automaticReminder.requested,true);assert.equal(manifest.automaticReminder.approved,false);
 });

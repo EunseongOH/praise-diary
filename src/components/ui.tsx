@@ -35,13 +35,17 @@ export function CompactSelect<T extends string>({label,value,options,onChange,de
  const choose=(i:number)=>{const next=options[i];if(next)onChange(next.value);close();trigger.current?.focus({preventScroll:true})};
  useLayoutEffect(()=>{
   if(!open)return;
+  // Measured once, before a width is applied: borders are rounded to device pixels on phones, so measuring the
+  // sized popup again on every scroll made it a little wider each time.
+  let natural=0;
   const place=()=>{
    const t=trigger.current,p=popup.current;if(!t||!p)return;
    const r=t.getBoundingClientRect(),root=getComputedStyle(document.documentElement);
    const gutter=parseFloat(root.getPropertyValue('--space-5'))||20,gap=parseFloat(root.getPropertyValue('--space-1'))||4;
    const minimum=parseFloat(root.getPropertyValue('--menu-min-width'))||144,limit=parseFloat(root.getPropertyValue('--select-popup-max-height'))||320,rowHeight=parseFloat(root.getPropertyValue('--touch-comfort'))||48;
    const viewport=document.documentElement.clientWidth;
-   const width=Math.min(viewport-2*gutter,Math.max(r.width,minimum,p.scrollWidth+2));
+   natural||=p.scrollWidth+2;
+   const width=Math.min(viewport-2*gutter,Math.max(r.width,minimum,natural));
    const below=window.innerHeight-r.bottom-gap-gutter,above=r.top-gap-gutter;
    const height=Math.min(p.scrollHeight+2,Math.max(below,above),limit);
    const top=below>=height||below>=above?r.bottom+gap:r.top-gap-height;

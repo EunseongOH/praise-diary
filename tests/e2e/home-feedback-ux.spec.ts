@@ -74,3 +74,16 @@ test('rediscovery locked story is readable on both sides of the jar', async ({ p
   expect(await top.evaluate(e => e.compareDocumentPosition(document.querySelector('.rediscover-jar')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
+
+test('an open select list keeps its width while it is scrolled', async ({ page }) => {
+  await open(page, [entry('a', '2026-12-09')]);
+  await expect(page.getByRole('combobox', { name: '작품 월 선택' })).toBeVisible();
+  // Phones round the 1px border to device pixels (0.71px at 2.8125x); the emulated pixel ratio does not.
+  await page.addStyleTag({ content: '.ui-select-popup{border-width:0!important}' });
+  await page.getByRole('combobox', { name: '작품 월 선택' }).click();
+  const list = page.getByRole('listbox', { name: '작품 월 선택' });
+  const width = () => list.evaluate(node => node.getBoundingClientRect().width);
+  const before = await width();
+  for (let i = 0; i < 10; i++) await list.evaluate(node => { node.dispatchEvent(new Event('scroll')); });
+  expect(await width()).toBe(before);
+});

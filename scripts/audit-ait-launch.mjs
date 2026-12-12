@@ -36,7 +36,8 @@ export function assessLaunch(rootPath=root){
  // The Toss registration console explicitly asks for a customer support email.
  // Keep in-app support as the only user-facing contact in the app, but do not
  // represent that decision as satisfying the console field or legal accessibility.
- const supportEmail=manifest.publisher.supportEmail ?? '';
+ // This repository is public: the operator's address is passed at build time instead of being committed.
+ const supportEmail=manifest.publisher.supportEmail ?? process.env.AIT_SUPPORT_EMAIL ?? '';
  gate('publisher_contacts',Boolean(manifest.publisher.makerDisplayName &&
    manifest.publisher.supportContactOrUrl?.includes('설정 → 문의하기') &&
    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)),

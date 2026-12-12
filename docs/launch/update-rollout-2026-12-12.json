@@ -16,19 +16,21 @@
   },
   "behaviorAnalytics": {
     "requested": true,
-    "approved": false,
-    "privacyNoticePublishedRef": null,
-    "platformProcessingReviewRef": null,
-    "lawfulBasisAndConsentReviewRef": null,
-    "verificationPlanRef": null
+    "approved": true,
+    "approvedBy": "운영자 결정 2026-12-12 (이용 통계 포함)",
+    "privacyNoticePublishedRef": "docs/launch/release-evidence-2026-12-12.md §2",
+    "platformProcessingReviewRef": "docs/legal/2026-12-update/open-questions.md Q1·Q3 (수탁으로 기재하기로 운영자 결정, 토스 공식 답변 전)",
+    "lawfulBasisAndConsentReviewRef": "docs/legal/2026-12-update/lawful-basis-memo.md (운영자 자체 검토, 외부 법률 자문 아님)",
+    "verificationPlanRef": "docs/launch/release-evidence-2026-12-12.md §3"
   },
   "reminderFeature": {
     "requested": true,
-    "approved": false,
-    "templateApprovalRef": null,
-    "deviceSmokeRef": null,
-    "privacyNoticePublishedRef": null,
-    "note": "번들의 알림 설정 화면 노출 여부. 자동 발송과 별개. 운영자 실기기 테스트 발송 수신·클릭·저장 확인 전에는 approved=false."
+    "approved": true,
+    "approvedBy": "운영자 결정 2026-12-12 (설정 화면을 먼저 출시하고 알림 테스트는 출시 후 계속)",
+    "templateApprovalRef": "앱인토스 콘솔 기능성 템플릿 dajeongrok-diary-reminder 승인",
+    "deviceSmokeRef": "docs/launch/release-evidence-2026-12-12.md §4: 신청·시간 변경·유지·해제 PASS, 푸시 수신 PASS, 푸시를 눌러 앱 열기 FAIL(비공개 번들). 출시 후 재확인",
+    "privacyNoticePublishedRef": "docs/launch/release-evidence-2026-12-12.md §2",
+    "note": "번들의 알림 설정 화면 노출 여부만 승인한 것이다. 자동 발송은 automaticReminder로 따로 관리하며, 출시된 앱에서 푸시를 눌러 작성 화면이 열리는 것을 확인하기 전에는 켜지 않는다."
   },
   "automaticReminder": {
     "requested": true,

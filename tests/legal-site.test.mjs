@@ -40,7 +40,7 @@ test('Legal Hosting is generated only from current checked-in policy sources', (
     assert.doesNotMatch(old, /비바리퍼블리카|칭찬 기록 알림/, 'the archive is the text as it was published');
   }
   assert.match(privacy, /주식회사 비바리퍼블리카/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'dist-legal/vercel.json'), 'utf8')).cleanUrls, true);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'docs/legal/privacy-policy-draft.md'), 'utf8'), /이전 버전/);
   const config=JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'),'utf8'));
   assert.equal(config.hosting.public, 'dist-legal');
   assert.equal(config.hosting.target, 'legal', 'default Firebase Hosting is never a permitted deploy target');
