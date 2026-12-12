@@ -38,7 +38,7 @@ import { COPY, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
 import { SNOWFLAKE_ARTWORK, SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { findPrompt, pickPrompts, type Prompt, type PromptDay } from '../data/prompts';
-import { JOURNEY, JOURNEYS, journeyDraftScope, journeyVisitStore } from '../data/journeyReview';
+import { FILM, JOURNEY, JOURNEYS, journeyDraftScope, journeyVisitStore } from '../data/journeyReview';
 import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
 import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
 import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
@@ -706,7 +706,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     const unlockTime = !state.letterDrawUnlockedAt && newCount >= 10 ? new Date().toISOString() : state.letterDrawUnlockedAt;
     const afterDays = writtenDays([...others, next], month);
     // The 15-day target is NOT confirmed for December. Only a deliberate review query may preview that policy.
-    const previewGoal = SNOWFLAKE_REVIEW && new URLSearchParams(window.location.search).get('goalPreview') === '15' && theme?.kind === 'snowflake' ? 15 : undefined;
+    const previewGoal = (FILM || (SNOWFLAKE_REVIEW && new URLSearchParams(window.location.search).get('goalPreview') === '15')) && theme?.kind === 'snowflake' ? 15 : undefined;
     const target = previewGoal ?? theme?.targetDays ?? null;
     // An incomplete server month cannot establish how many distinct days existed before save.
     // Keep the confirmed record but do not invent a growth step from partial history.
@@ -1167,7 +1167,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
         setEntryScenario(null);
       }} />}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
-    {JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
+    {JOURNEY && !FILM && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
     {FULL_FLOW_DEMO && !JOURNEY && <aside className="full-flow-demo-banner">
       검수용 가상 기록 10건을 사용 중이에요. 기존 일기와 초안은 분리되어 있어요.
     </aside>}

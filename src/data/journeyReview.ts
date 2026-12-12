@@ -9,6 +9,7 @@ import type { DiaryEntry, DiaryReflection, PrototypeState } from './types';
 import { currentPreviewTime, monthOf, todayAndYesterday } from '../lib/date';
 
 export const JOURNEYS = {
+  film: { label: '촬영 · 12월 눈꽃', entries: 14, seen: 'month' },
   new: { label: '신규 사용자', entries: 0, seen: 'none' },
   'empty-return': { label: '기록 없는 재방문', entries: 0, seen: 'month' },
   return: { label: '재방문 사용자', entries: 6, seen: 'month' },
@@ -24,7 +25,8 @@ export type Journey = keyof typeof JOURNEYS;
 const isJourney = (value: string | null): value is Journey => value !== null && Object.hasOwn(JOURNEYS, value);
 const requested = () => typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('journey');
 export const JOURNEY: Journey | null = import.meta.env.VITE_JOURNEY_REVIEW === '1' && import.meta.env.VITE_BACKEND !== 'firebase'
-  ? ((value: string | null) => isJourney(value) ? value : 'new')(requested()) : null;
+  ? ((value: string | null) => isJourney(value) ? value : import.meta.env.VITE_FILM_BUILD === '1' ? 'film' : 'new')(requested()) : null;
+export const FILM = import.meta.env.VITE_FILM_BUILD === '1' && JOURNEY === 'film';
 export const JOURNEY_NO_GPU = JOURNEY === 'no-gpu';
 
 const prefix = `praise-diary:journey:${JOURNEY}:`;
@@ -72,7 +74,11 @@ function journeyReflections(entries: DiaryEntry[]): DiaryReflection[] {
 /** The scenario's starting state; after that, the tab keeps whatever the reviewer does in its own key. */
 export function journeyState(base: PrototypeState, today: string): PrototypeState {
   const spec = JOURNEYS[JOURNEY ?? 'new'];
-  const entries = journeyEntries(spec.entries, today);
+  const entries = FILM ? Array.from({ length: 14 }, (_, i) => {
+    const entryDate = `2026-12-${String(i + 1).padStart(2, '0')}`;
+    const [title, body] = SENTENCES[i % SENTENCES.length]!;
+    return { id: `film-${i + 1}`, entryDate, createdAt: `${entryDate}T21:00:00+09:00`, title, body };
+  }) : journeyEntries(spec.entries, today);
   return { ...base, entries, reflections: journeyReflections(entries), reducedMotion: JOURNEY === 'reduce' };
 }
 

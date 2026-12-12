@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DiaryEntry } from '../../data/types';
 import { SNOWFLAKE_REVIEW, VISUAL_STAGE_DAYS } from './flags';
+import { FILM } from '../../data/journeyReview';
 import { distinctDays, toEngine } from './sourceAdapter';
 import { peekState, requestHistory, requestState, stateNow } from './snapshots';
 import { retainsUnchangedEntries } from './retention';
@@ -219,6 +220,7 @@ function SnowflakeSaveEvent({ id, before, after, complete, kind, label, fallback
     onPlaybackState?.('replaying');
     if (!started.has(id)) started.set(id, performance.now());
     tl.len = w.len;
+    tl.speed = FILM && complete ? (new URLSearchParams(location.search).get('speed') === '1' ? 1 : 1.5) : 1;
     tl.onDone = () => { tl.clock.play(); onPlaybackState?.('settled'); }; // real timeline completion, not a timer guess
     tl.start(complete ? -PRE : -0.45);
     return () => { tl.pause(); tl.clock.pause(); };
