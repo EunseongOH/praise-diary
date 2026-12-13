@@ -705,15 +705,13 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     const newCount = total + 1;
     const unlockTime = !state.letterDrawUnlockedAt && newCount >= 10 ? new Date().toISOString() : state.letterDrawUnlockedAt;
     const afterDays = writtenDays([...others, next], month);
-    // The 15-day target is NOT confirmed for December. Only a deliberate review query may preview that policy.
-    const previewGoal = SNOWFLAKE_REVIEW && new URLSearchParams(window.location.search).get('goalPreview') === '15' && theme?.kind === 'snowflake' ? 15 : undefined;
-    const target = previewGoal ?? theme?.targetDays ?? null;
+    const target = theme?.targetDays ?? null;
     // An incomplete server month cannot establish how many distinct days existed before save.
     // Keep the confirmed record but do not invent a growth step from partial history.
     const mode = closed || !monthReady ? undefined : target && afterDays >= target && beforeDays < target ? 'complete' : afterDays > beforeDays ? 'growth' : 'addition';
     if (backend && receipt && !page.editId && mode === 'complete' && target)
       track('dj_monthly_goal_reached');
-    const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0, previewGoal });
+    const feedback = !mode ? { text: savedMessage(undefined, 'growth'), nextCounter: state.postGoalCopyCounter } : selectSavedCopy({ theme, mode, beforeDays, afterDays, postGoalCounter: state.postGoalCopyCounter ?? 0 });
     if (backend) {
       setState(current => ({ ...current, entries: [...current.entries.filter(entry => entry.id !== next.id), next], letterDrawUnlockedAt: unlockTime, postGoalCopyCounter: feedback.nextCounter }));
       setEntryTotal(count => count + 1);

@@ -45,7 +45,7 @@ test('same day +2 = density only; entry order, delete + restore are deterministi
   expect(keys(snap([...removed, E.find(e => e.id === 'x1')!]))).toBe(keys(snap(E)));
 });
 
-test('saved-screen events: the day change ends exactly in the after-state; completion rule keeps targetDays null', () => {
+test('saved-screen events: the day change ends exactly in the after-state; completion needs a real target', () => {
   test.setTimeout(300_000);
   const B = snap(fake(8)), A = snap([...fake(8), { id: 'new', entryDate: day(9), createdAt: `${day(9)}T21:00:00Z`, body: BODIES[2]! }]);
   const w = dayWindows();
@@ -57,7 +57,7 @@ test('saved-screen events: the day change ends exactly in the after-state; compl
   for (let e = 0; e <= w.tau[2]!; e += 1 / 60) for (const d of at(e)) { const x = (d.st ? instances(A) : instances(B))[d.i]!; expect(x.date <= day(9)).toBe(true); }
   expect(eventKind('growth', 8, 9, false)).toBe('growth');
   expect(eventKind('addition', 9, 9, true)).toBe('addition');
-  expect(eventKind('growth', 14, 15, false)).toBe('growth'); // product: 2026-12 targetDays is null → never complete
+  expect(eventKind('growth', 14, 15, false)).toBe('growth'); // a month without targetDays never completes
   expect(eventKind('growth', 14, 15, true)).toBe('complete'); // review build only
   expect(eventKind('complete', 9, 10, false)).toBe('complete'); // a real target crossed (App mode)
   const R = rewardPlan('balanced', snap(fake(15)), windows(7, 15)), st = rewardStats(R, snap(fake(15)));

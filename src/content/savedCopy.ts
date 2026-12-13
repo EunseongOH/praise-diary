@@ -57,13 +57,11 @@ export function selectSavedCopy(args: {
   beforeDays: number;
   afterDays: number;
   postGoalCounter: number;
-  /** Explicit review-only override; production uses theme.targetDays (December remains null). */
-  previewGoal?: number | null;
 }): { text: string; nextCounter: number } {
-  const { theme, mode, beforeDays, afterDays, postGoalCounter, previewGoal } = args;
+  const { theme, mode, beforeDays, afterDays, postGoalCounter } = args;
   const counter = Number.isSafeInteger(postGoalCounter) && postGoalCounter >= 0 ? postGoalCounter : 0;
   if (!theme || theme.kind !== 'snowflake') return { text: savedMessage(theme, mode), nextCounter: counter };
-  const target = previewGoal ?? theme.targetDays;
+  const target = theme.targetDays;
   const validTarget = target != null && Number.isInteger(target) && target > 0;
   if (validTarget && beforeDays >= target!) {
     return { text: postGoalCaption(counter), nextCounter: counter + 1 };

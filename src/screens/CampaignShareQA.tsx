@@ -4,7 +4,7 @@ import { Button, CompactSelect } from '../components/ui';
 import { campaignDeepLink, isPublicShareLink, type CampaignSource } from '../analytics/campaign.mjs';
 import { getCampaignAttribution } from '../analytics/events';
 
-const channels = [['instagram','Instagram'],['tiktok','TikTok'],['youtube','YouTube'],['x','X']] as const;
+const channels = [['instagram','Instagram'],['tiktok','TikTok'],['youtube','YouTube'],['x','X'],['threads','Threads']] as const;
 
 /** Sandbox-only operator utility. No account, diary, or analytics writes. */
 export function CampaignShareQA(){

@@ -19,7 +19,7 @@
 P1은 1일/7일 뒤 재방문, 일기 작성 일수, 월간 작품 완성 및 유리병 사용 등. 정밀 코호트와 고유 이용자 전환율은 토스의 사용자 단위 이벤트 분석 지원 여부를 콘솔에서 검증해야 한다.
 
 ## 네 채널 UTM 표준
-- 채널: `tiktok`, `youtube`, `instagram`, `x` (예비값: threads/blog/newsletter/kakao).
+- 채널: `tiktok`, `youtube`, `instagram`, `x`, `threads`(2026-12-13 추가) (예비값: blog/newsletter/kakao).
 - `utm_medium`: 자연 콘텐츠는 `organic_social`, 광고는 `paid_social`.
 - `utm_campaign`: `launch_2026_12` 같이 통일된 이름.
 - `utm_content`: `short_01`, `reel_01`, `profile_01` 등 콘텐츠별 별칭. 같은 채널에서도 게시물마다 고유하게 부여.

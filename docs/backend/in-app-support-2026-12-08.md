@@ -14,7 +14,7 @@
 - 계정의 개인정보 안내 미확인 시 서버가 428 응답.
 - 저장 위치: users/{uid}/supportTickets/{requestId}. 답변 관리: Firebase Console의 관리자 권한으로 status=answered, reply 문자열, repliedAt=Timestamp.
 - 접수 후 90일 만료 expiresAt, 일일 자동 정리 작업에서 물리적 삭제, 조회 API에서 즉시 표시 제외. 계정 탈퇴 시 원칙적으로 전체 삭제. 모든 일기 삭제는 문의를 삭제하지 않음.
-- 운영자가 문의에 답변하는 관리자 UI와 알림은 아직 없으며 콘솔에서 수동으로 처리해야 함.
+- 운영자가 문의에 답변하는 관리자 UI는 없으며 콘솔에서 수동으로 처리한다. 새 문의 접수는 운영자 이메일로 알린다.
 
 ## 배포 전 단계
 1. PR 전체 CI 통과, Firebase Emulator 및 동일 UID/타인 UID 접근·멱등·일일 제한 검수.
@@ -33,7 +33,7 @@
 
 ## 새 문의 알림 (저비용)
 - diaryApi는 새 문의가 저장되면 `support_received question|artwork` 한 줄만 로그에 남긴다. 이용자 식별자와 본문은 남기지 않는다.
-- 알림: Cloud Logging 로그 기반 알림 정책(`textPayload =~ "^support_received"`, 함수 diaryApi). 새 유료 서비스는 쓰지 않으며 무료 할당 안이다. 이메일 알림 채널을 만들려면 운영자 이메일 사용 승인이 필요하다. 승인 전에는 BLOCKED. 승인 전까지 운영자는 위 1번 쿼리를 하루 한 번 확인한다.
+- 알림: Cloud Logging 로그 기반 알림 정책(`textPayload =~ "^support_received"`, 함수 diaryApi). 새 유료 서비스는 쓰지 않으며 무료 할당 안이다. 2026-12-13 운영자 승인으로 설정 완료(정책 '다정록 새 문의 접수', 5분에 최대 1통). 수신 주소는 Google Cloud 알림 채널에만 있으며 저장소·앱·문서에 적지 않는다.
 
 ## 남은 운영 확인
 - 문의와 작품 제안 데이터 보관 기간·삭제 지연 안내, 클라우드 위탁과 국외 이전 법률 정보.

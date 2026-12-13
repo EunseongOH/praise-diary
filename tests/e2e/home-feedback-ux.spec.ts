@@ -8,8 +8,8 @@ const fixture = (entries: ReturnType<typeof entry>[] = []) => ({
   entries, reflections: [], ideas: [], boundaryHour: 0, reducedMotion: true,
   letterDrawUnlockedAt: null,
 });
-async function open(page: import('@playwright/test').Page, entries: ReturnType<typeof entry>[] = []) {
-  await page.clock.setFixedTime(new Date(TODAY + 'T12:00:00+09:00'));
+async function open(page: import('@playwright/test').Page, entries: ReturnType<typeof entry>[] = [], today = TODAY) {
+  await page.clock.setFixedTime(new Date(today + 'T12:00:00+09:00'));
   await page.route('https://**/*', route => route.abort());
   await page.addInitScript(data => sessionStorage.setItem('praise-diary:prototype:v1', JSON.stringify(data)), fixture(entries));
   await page.goto('/');
@@ -51,6 +51,19 @@ test('same-date save says a note was added, not that the snowflake grew by a day
   await save(page);
   await expect(page.locator('.home-save-feedback__message')).toHaveText('눈꽃에 칭찬이 하나 더 쌓였어요.');
   await expect(page.locator('.home-artwork-count')).toHaveText('1일의 칭찬');
+});
+
+test('December: the 15th written day shows the completion line once, the 16th does not repeat it', async ({ page }) => {
+  const days = (n: number) => Array.from({ length: n }, (_, i) => entry('d' + i, '2026-12-' + String(i + 1).padStart(2, '0')));
+  await open(page, days(14), '2026-12-15');
+  await save(page);
+  await expect(page.locator('.home-artwork-count')).toHaveText('15일의 칭찬');
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.');
+  await page.clock.setFixedTime(new Date('2026-12-16T12:00:00+09:00'));
+  await page.clock.runFor(4650);
+  await save(page);
+  await expect(page.locator('.home-artwork-count')).toHaveText('16일의 칭찬');
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('나에게 다정함 한 스푼을 더했어요.');
 });
 
 test('leaving home cancels the temporary success message', async ({ page }) => {
