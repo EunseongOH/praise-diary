@@ -14,7 +14,7 @@ const scenarios: { id: Scenario; label: string; description: string }[] = [
   { id: 'first', label: '첫 기록 성장', description: '첫 칭찬을 남겼을 때 눈꽃이 중심에서 바깥으로 자라나요.' },
   { id: 'growth', label: '새 날짜 성장', description: '4일에서 5일로 늘어날 때 글자가 더해져요.' },
   { id: 'addition', label: '같은 날 추가', description: '같은 날짜에 기록을 더할 때 눈꽃이 풍성해져요.' },
-  { id: 'complete', label: '15일 완성 연출', description: '완성 시점의 성장 재생과 반짝임을 검수해요. 정식 목표일 정책은 아직 별개예요.' },
+  { id: 'complete', label: '15일 완성 연출', description: '완성 시점의 성장 재생과 반짝임을 검수해요.' },
   { id: 'reduced', label: '움직임 줄이기', description: '움직임을 줄여도 글자 눈꽃은 그대로 보이나요.' },
 ];
 

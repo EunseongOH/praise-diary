@@ -97,10 +97,10 @@ console.log('PASS — rediscovery 9/10 entry threshold, legacy recovery, permane
 
 const baseCopy=load('content/copy.ts');
 const copy=load('content/savedCopy.ts', name=>name==='./copy'?baseCopy:undefined);
-const december={month:'2026-12',title:'겨울의 눈꽃',kind:'snowflake',targetDays:null};
+const december={month:'2026-12',title:'겨울의 눈꽃',kind:'snowflake',targetDays:null}; // a month without a target
 assert.equal(copy.selectSavedCopy({theme:december,mode:'growth',beforeDays:0,afterDays:1,postGoalCounter:0}).text,'작은 눈꽃이 피어나기 시작했어요.');
 assert.equal(copy.selectSavedCopy({theme:december,mode:'growth',beforeDays:13,afterDays:14,postGoalCounter:0}).text,'눈꽃이 어느새 이만큼 피어났어요.');
-assert.equal(copy.selectSavedCopy({theme:december,mode:'growth',beforeDays:14,afterDays:15,postGoalCounter:0}).text,'남긴 칭찬이 눈꽃에 더해졌어요.','December unconfirmed target must not claim completion');
+assert.equal(copy.selectSavedCopy({theme:december,mode:'growth',beforeDays:14,afterDays:15,postGoalCounter:0}).text,'남긴 칭찬이 눈꽃에 더해졌어요.','an unconfirmed target must not claim completion');
 const confirmed={...december,targetDays:15};
 assert.equal(copy.selectSavedCopy({theme:confirmed,mode:'complete',beforeDays:14,afterDays:15,postGoalCounter:0}).text,'차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.');
 const sequence=Array.from({length:16},(_,i)=>copy.postGoalCaption(i));
@@ -115,6 +115,7 @@ assert.equal(beforeGoalSameDay.text,'눈꽃에 칭찬이 하나 더 쌓였어요
 console.log('PASS — distinct-day saved copy, confirmed completion, post-goal 16-copy no-repeat cycle');
 
 const prompts=load('data/prompts.ts');const themes=load('data/themes.ts');
+assert.equal(themes.themeFor('2026-12').targetDays,15,'December completes at 15 distinct days (user decision 2026-12-13)');
 for(let i=0;i<50;i++){const pair=prompts.pickPrompts();assert.equal(pair.length,2);assert.notEqual(pair[0].category,pair[1].category);const next=prompts.pickPrompts(pair);assert.equal(next.length,2);assert.ok(next.every(p=>!pair.some(q=>q.category===p.category)));}
 assert.equal(store.reflectionCounts(withNote.reflections).get('a'),1);assert.equal(store.reflectionCounts(store.removeReflection(withNote,'a','r').reflections).get('a'),undefined);
 assert.equal(JSON.stringify(themes.collectionMonths(['2027-03','2026-11','2027-01','2026-12','2026-12'],'2026-12')),JSON.stringify(['2026-12','2026-11','2027-01','2027-03']));

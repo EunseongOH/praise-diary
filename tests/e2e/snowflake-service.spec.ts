@@ -103,13 +103,12 @@ test('save of a new day plays the growth once and ends as the plain artwork; sam
   expect(errors).toEqual([]);
 });
 
-test('review scenario 14 → 15: completion replay + snowglobe reward, then the plain artwork; the app copy claims no completion (targetDays stays null)', async ({ page }) => {
+test('14 → 15 days in December: completion replay + snowglobe reward, then the plain artwork and the completion line', async ({ page }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 390, height: 860 });
   const errors = await open(page, 14);
   await save(page);
-  await expect(page.getByRole('heading', { name: '남긴 칭찬이 눈꽃에 더해졌어요.' })).toBeVisible();
-  await expect(page.getByText('활짝 피어났어요')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '칭찬을 남겼어요.' })).toBeVisible();
   await expect.poll(async () => (await event(page))?.kind, { timeout: 30_000 }).toBe('complete');
   const phases = new Set<string>();
   for (let i = 0; i < 200; i++) { const ev = await event(page); if (ev) phases.add(ev.phase); if (ev?.phase === 'done') break; await page.waitForTimeout(100); }
@@ -117,6 +116,7 @@ test('review scenario 14 → 15: completion replay + snowglobe reward, then the 
   const ev = (await event(page))!;
   expect(ev.leaks).toBe(0); expect(ev.maxText).toBeGreaterThan(0); expect(ev.maxFrost).toBeGreaterThan(0); expect(ev.rewardFrames).toBeGreaterThan(5);
   await expect(page.locator('[data-fx]')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -157,19 +157,9 @@ test('archive F search and the snowflake together: saved entry is searchable, re
   expect(errors).toEqual([]);
 });
 
-test('saved copy: 14→15 review-only policy shows the agreed one-time completion line', async ({ page }) => {
-  test.setTimeout(180_000);
-  await open(page,14,'&goalPreview=15');
-  await save(page);
-  await expect(page.getByRole('heading', { name: '칭찬을 남겼어요.' })).toBeVisible();
-  await expect.poll(async () => (await event(page))?.kind, {timeout:30000}).toBe('complete');
-  await waitDone(page);
-  await expect(page.getByRole('heading', { name: '차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.' })).toBeVisible();
-});
-
 test('post-goal repeated saves use different captions without replaying completion', async ({ page }) => {
   test.setTimeout(180_000);
-  await open(page,15,'&goalPreview=15');
+  await open(page,15);
   await save(page);
   await expect(page.getByRole('heading', { name: '나에게 다정함 한 스푼을 더했어요.' })).toBeVisible();
   await waitDone(page);

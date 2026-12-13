@@ -82,7 +82,7 @@
 - 2026-11-27 PR #15 `fix/ait-snowflake-motion-full-qa`가 최신 기능 검수 브랜치. `main`에 PR #7~#15가 자동 병합된 것이 아니다. 실제 현재 브랜치/사용자 로컬 미커밋 파일 확인. 강제 reset/clean/merge/배포 금지.
 - 상단의 예전 안내 중 `npm run build` 미검증, SDK 미연결, 눈꽃 렌더러 미연결, 도감 A/B 미선정, 전체 UI 배경 `#0C1111` 등의 **오래된 당시 상태**는 더 이상 현재 구현의 사실이 아닐 수 있다. 현재 `src/styles/tokens.css`(다크 퍼플)·`src/graphics/artworkRegistry.ts`·`apps-in-toss.config.ts`·최신 커밋·CI 우선.
 - **도감 B형 연속 2열 확정**, 일기 아카이브 F안·검색 underline A, 공통 Popup v0.13 유지. 모든 그래픽 등장 화면에서 실제 본문 source ledger/날짜/시드/원문 revision/모션·완성·캐시 정합 테스트.
-- **12월 정식 목표 일수 미확정(targetDays:null)**, **1월 그래픽 아직 제작 전**, 실제 월별 스냅샷·Toss 인증·클라우드 원본 저장 아직 미완료. 샌드박스 모션 CI를 실제 WebView/전체 제품 출시 QA로 오인하지 않음.
+- **12월 목표 15일 확정(targetDays:15, 2026-12-13)**, **1월 그래픽 아직 제작 전**, 실제 월별 스냅샷·Toss 인증·클라우드 원본 저장 아직 미완료. 샌드박스 모션 CI를 실제 WebView/전체 제품 출시 QA로 오인하지 않음.
 
 ## 2026-12-01 기존 Firebase 프로젝트 (Claude Code 신규 필독)
 - 사용자가 **Firebase 프로젝트 `dajeongrok-a5f49`만 미리 생성**했음. **재생성 금지**, 프로젝트 요금제/Firestore/Auth/Web App/리전/Rules/Functions 실제 상태는 아직 확인 전. `docs/handoff/47_Firebase_Existing_Project_Claude_Code_Setup_2026-12-01.md` 우선.

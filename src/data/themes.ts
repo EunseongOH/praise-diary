@@ -1,8 +1,8 @@
 import type { MonthId, MonthTheme } from './types';
 
-// 특별 목표는 출시일 확정 후 서버 카탈로그에서 결정한다. null은 숫자 미정.
+// 목표는 서로 다른 기록일 수다. 2026-12도 정규와 같은 15일(2026-12-13 사용자 확정). null은 숫자 미정.
 export const MONTH_THEMES: MonthTheme[] = [
-  { month: '2026-12', title: '12월의 눈꽃', kind: 'snowflake', artworkKey: '2026-12/snowflake-v1', targetDays: null },
+  { month: '2026-12', title: '12월의 눈꽃', kind: 'snowflake', artworkKey: '2026-12/snowflake-v1', targetDays: 15 },
   // The sheep artwork is PLANNED; the key is reserved, not an assertion that a real renderer exists.
   { month: '2027-01', title: '붉은 양과 해', kind: 'sheep', artworkKey: '2027-01/sheep-v1', targetDays: 15 },
 ];

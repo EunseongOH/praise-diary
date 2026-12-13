@@ -1,8 +1,8 @@
 /**
  * Saved-screen event rules (pure). Which event a save plays and the short timeline of a single day's change.
  * Product rule: the completion replay + reward is automatic only when the month has a real targetDays and the save
- * crossed it (App passes `complete`). Review builds may also play it when the save crossed the RESEARCH visual stage
- * (14 → 15 distinct days); 2026-12 keeps targetDays = null and no completion copy is shown.
+ * crossed it (App passes `complete`). 2026-12 is 15 distinct days, the same number as the visual stages. Review builds
+ * also play it on crossing the visual stage for a month without a target.
  */
 import type { Windows } from './core/snowflakeGrowthReward/timeline';
 
