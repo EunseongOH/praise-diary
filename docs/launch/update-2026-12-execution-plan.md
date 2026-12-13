@@ -9,14 +9,14 @@
 |---|---|---|---|
 | 0 | 현황 조사(코드, 콘솔 읽기, 규칙, 법령·지침) | PASS | 이 문서와 `docs/legal/2026-12-update/` |
 | 1 | 쪽지 개수 규칙(0/1/2/3/5/7/9/11/13/15) | PASS (코드·테스트) | `NOTE_STAGES` 한 표를 SVG·3D·꺼내기 추첨이 같이 사용. `tests/glass-lab/note-stages.test.ts`. 실기기 시각 확인은 단계 6 |
-| 2 | 분석 이벤트·UTM | 구현 PASS / 활성화 BLOCKED | 이벤트 허용 목록, 알림 이벤트 4종. 앱 내 거부 스위치·동의 팝업 없음(운영자 결정). 활성화는 운영자 법률 확인과 rollout 근거 4개가 있어야 빌드가 허용 |
+| 2 | 분석 이벤트·UTM | 활성화 PASS / 콘솔 도착 NOT_RUN | 정식 번들 20261213-20에 포함, `diaryApi` 00006 배포 뒤부터 전송. 토스 콘솔에는 다음 날부터 보이므로 2026-12-14 이후 확인 |
 | 3 | 알림 백엔드(분할 조회, 병렬 제한, 중복 방지, 발송 전 재확인, 결과 분류, 런타임 스위치) | PASS (단위 테스트 17개) / 배포 PASS (발송 OFF) | 2026-12-12 main a38ff53에서 `firestore:indexes`, `reminderApi`(reminderapi-00001), `diaryReminderDispatch`(00001)만 배포. `REMINDER_SENDING_ENABLED=false`, `ops/reminderDispatch` 없음. 10:00 실행 로그 `reminder_dispatch_disabled`. 무인증 요청 401/403. tossAuth·diaryApi·dailyCleanup·규칙 미변경(규칙은 배포본=저장소) |
-| 4 | 1대 실기기 스모크(운영자 계정만) | 서버 발송 PASS / 기기 수신 확인 대기 | reminder-qa 번들 20261212-18 (deploymentId 01a26807-cbd5-70cc-a536-8bedb0b1f748, main dfdd564). 16:30 1회 테스트: 대상 1, 시도 1, 토스 접수 1, 푸시 전달 1, 실패 0. 다른 신청자 없음. 요청 직전 `ops`가 off로 바뀌었고 16:31에 `REMINDER_SENDING_ENABLED=false`로 다시 배포(00004). 기기에서의 수신·문구·눌렀을 때 화면은 운영자 확인이 있어야 PASS |
-| 5 | 약관·처리방침 개정 | 초안 PASS / 운영자 확인 BLOCKED | `comparison.md` 검수 → 확인 후 게시·`NOTICE_VERSION` 갱신·diaryApi 배포 |
-| 6 | 전체 QA A–I, 접근성 | NOT_RUN | 단계 4·5 이후 |
-| 7 | release `.ait` | BLOCKED | `behaviorAnalytics.requested=true`, `reminderFeature.requested=true`인데 approved=false라 release 빌드가 **의도적으로 실패**. 근거가 갖춰지거나 운영자가 requested=false로 범위를 줄여야 함 |
-| 8 | 업로드·테스트·심사 요청 | NOT_RUN | 심사 요청은 운영자가 실기기 테스트 완료와 요청을 이 대화에서 명시한 뒤에만 |
-| 9 | 승인 후 출시 전환·자동 발송 | NOT_RUN | 출시 전환은 콘솔 웹에서 운영자만 가능 |
+| 4 | 1대 실기기 스모크(운영자 계정만) | PASS | 2026-12-12 16:30 비공개 번들: 수신 PASS, 눌러서 열기 FAIL. 2026-12-13 08:00 **출시된 앱**의 실제 발송: 대상 1, 접수 1, 실패 0. 운영자가 수신, 작성 화면 열림, 저장을 확인 |
+| 5 | 약관·처리방침 개정 | PASS | 2026-12-12 시행본 게시(Vercel `dajeongrok-legal`), 12-10 시행본 보관. 2026-12-13 `diaryApi` 배포로 `NOTICE_VERSION` 일치. 외부 법률 자문 아님 |
+| 6 | 전체 QA, 접근성 | PASS (운영자 보고) / 일부 NOT_RUN | `release-evidence-2026-12-12.md` §5. 실기기 NOT_RUN: 전체 삭제, 문의 답변 표시, 두 계정 교차 |
+| 7 | release `.ait` | PASS | main d630448, deploymentId 01a26c65-0ef8-765e-a984-4efc5ccabcb5, SHA-256 704e608191b21f56627d355d4ec3163467a425c8f8f80793c8e9b92469331759 |
+| 8 | 업로드·테스트·심사 | PASS | 20261213-20 업로드, 심사 요청은 운영자가 콘솔에서 진행, 승인 확인 |
+| 9 | 출시 전환·자동 발송 | PASS | 2026-12-13 07:53 출시. 08:59 `ops/reminderDispatch`=`all`, `REMINDER_SENDING_ENABLED=true`(diaryReminderDispatch 00005) |
 
 ## 알림: 두 개의 스위치
 
@@ -102,8 +102,15 @@
 - 새 번들과 `diaryApi` 배포가 있어야 동작한다(PR #87). 이미 출시된 번들은 분석을 켜지 않았으므로 대상이 아니다.
 - **지표 해석:** 계정 확인 전의 이벤트는 확인이 끝난 뒤 보낸다. 끝내 연결하지 못한 실행은 `dj_boot_started`·`dj_app_connection_failed`에 잡히지 않으므로 연결 실패율이 실제보다 낮게 보인다. 실제 장애는 서버 로그로 본다.
 
+## 되돌리기
+
+- 알림만 멈추기: Firestore `ops/reminderDispatch`의 `mode`를 `off`로 바꾼다. 다음 30분 실행부터 멈추고 다시 배포할 필요가 없다.
+- 앱: 콘솔에서 이전 출시판 20261212-16으로 롤백한다. 그때는 `diaryApi`도 이전 리비전(diaryapi-00005-hig)으로 트래픽을 되돌려 고지 버전을 맞춘다.
+- 이용 통계만 멈추기: 계정별 중단은 위 절차. 전체 중단은 `analyticsAllowed`를 `false`로 응답하도록 `diaryApi`를 배포한다.
+
 ## 진행 기록
 
+- 2026-12-13: 20261213-20 출시(07:53). 순서대로 `diaryReminderDispatch`(00005, 발송 ON)와 `diaryApi`(00006) 배포. 08:00 운영자 계정만 허용한 상태로 첫 실제 발송 → 수신·열기·저장 확인 → 08:59 전체 발송 ON. 출시 뒤 1시간 서버 오류 0건(무토큰 점검 요청 401 1건 제외). tossAuth·dailyCleanup·reminderApi·규칙 미변경.
 - 2026-12-12 (5): 16:30 운영자 1회 테스트 발송(서버 기준 1건). 스케줄러 배포 00002(OFF) → 00003(ON) → 00004(OFF). 직접 정하기 시간 카드의 흰 배경 수정(PR #88, 실기기에서 발견).
 - 2026-12-12 (4): 운영자 1회 테스트 모드(PR #86), 계정별 이용 통계 중단(PR #87). 처리방침 7번 문장을 실제 통제 범위에 맞춤.
 
