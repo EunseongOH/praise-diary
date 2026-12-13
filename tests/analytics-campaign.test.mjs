@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import { readCampaign, campaignDeepLink, readLaunchCampaign, isPublicShareLink } from '../src/analytics/campaign.mjs';
 const read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
 
-test('four organic channel links carry distinct source and same campaign without identifiers',()=>{
-  for(const source of ['tiktok','youtube','instagram','x']){
+test('organic channel links carry distinct source and same campaign without identifiers',()=>{
+  for(const source of ['tiktok','youtube','instagram','x','threads']){
     const url=campaignDeepLink({source,medium:'organic_social',campaign:'launch_2026_12',content:'short_01'});
     assert.ok(url.startsWith('intoss://dajeongrok?'));
     assert.deepEqual(readCampaign(new URL(url).search),{utm_source:source,utm_medium:'organic_social',utm_campaign:'launch_2026_12',utm_content:'short_01'});
