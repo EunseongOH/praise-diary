@@ -1,0 +1,100 @@
+/**
+ * One diary month as a sculpture: which glyph sits in which slot, when it was born, and how it looks at time t.
+ * Built when the diary changes; `compose` only rewrites the frame. It knows nothing about Canvas or WebGL.
+ */
+import { SLOTS, STAGES, WORLD, clamp, hash, mix, smooth, type Slot } from './geometry';
+import { glyphKey, type Assignment, type Glyph } from './assign';
+import { createFrame, sortFrame, type Beat, type Frame, type MotionParams } from './motion/frame';
+import { fibreAt, fleece, pose } from './motion/structure';
+import { ribbonAt, type Band } from './motion/ribbon';
+import { Particles, clampSpread } from './motion/particles';
+import { sky, solarAt } from './motion/solar';
+import { lightFrame, materialOf, paletteTable, type PaletteId } from './lighting';
+
+export const RAMP_S = 2.4, BIRTH_S = 1.15;
+export type View = { params: MotionParams; palette: PaletteId; light: number; still: boolean; /** seconds since the completion moment began, or null */ moment: number | null };
+/** 15일 완성 study: two light waves leave the sun and the rings make an extra quarter turn. Every added term is back to rest at the end. */
+export const MOMENT_S = 6;
+const momentSpin = (e: number) => Math.PI / 2 * smooth(e / MOMENT_S);
+
+export class Sculpture {
+  readonly n: number;
+  readonly slots: Slot[];
+  readonly glyphs: readonly Glyph[];
+  readonly days: number;
+  readonly stages: number;
+  /** 1 = bold cut (structural lines) */ readonly heavy: Uint8Array;
+  readonly sun: Uint8Array;
+  /** seconds on the presentation clock when the glyph appeared; −∞ = it was already there */ readonly born: Float64Array;
+  readonly frame: Frame;
+  readonly particles: Particles;
+  private material: Uint8Array;
+  private particleAt: Int16Array;
+  /** phase and speed of each particle's slow rise and fall */ private bob: Float32Array;
+  private keys: Map<string, number>;
+  private o = pose();
+  private band: Band = { front: 0, squash: 1 };
+
+  /** `prev` keeps unchanged glyphs exactly where they are; `now` is the birth time of new ones (omit to show them at once). */
+  constructor(a: Assignment, prev?: Sculpture | null, now?: number) {
+    this.glyphs = a.glyphs; this.days = a.days; this.stages = a.stages;
+    const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => SLOTS[g.slot]!);
+    this.heavy = Uint8Array.from(this.slots, s => (s.layer === 2 ? 1 : 0)); this.sun = Uint8Array.from(this.slots, s => (s.kind === 'sun' ? 1 : 0)); this.material = Uint8Array.from(this.slots, materialOf);
+    this.keys = new Map(a.glyphs.map((g, i) => [glyphKey(g), i]));
+    this.born = Float64Array.from(a.glyphs, g => { const o = prev?.keys.get(glyphKey(g)); return o != null ? prev!.born[o]! : now ?? -Infinity; });
+    const drift = this.slots.filter(s => s.particle); let k = 0;
+    this.particleAt = Int16Array.from(this.slots, s => (s.particle ? k++ : -1));
+    this.bob = Float32Array.from(drift.flatMap(s => [hash(s.id, 64) * 6.283, 0.22 + hash(s.id, 65) * 0.24]));
+    this.particles = new Particles(drift, clampSpread(a.stages), prev?.particles);
+    this.frame = createFrame(n);
+  }
+
+  compose(t: number, v: View): Frame {
+    const { frame: f, slots, o, band } = this, p = v.params, still = v.still;
+    const x = clamp(t / RAMP_S), ramp = still ? 0 : smooth(x), turn = still ? 0 : t >= RAMP_S ? t - RAMP_S / 2 : RAMP_S * (x * x * x - x * x * x * x / 2);
+    const e = still ? null : v.moment, live = e != null && e >= 0 && e < MOMENT_S, spin = e == null || still ? 0 : momentSpin(e);
+    const beat: Beat = { t: still ? 0 : t, ramp, turn, wave: live ? (e! % 2.6) * 330 - 60 : -1, waveGain: live ? (e! < 2.6 ? 1 : e! < 5.2 ? 0.55 : 0) : 0 };
+    const blend = still || !p.particles ? 0 : this.particles.seek(t, p), swim = Math.min(1, p.particles * 2) * ramp;
+    const sunPower = clamp((this.stages - 9) / 5);
+    for (let i = 0; i < this.n; i++) {
+      const s = slots[i]!; let alpha = s.alpha, size = s.size, squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
+      if (s.kind === 'sun') {
+        solarAt(o, band, s, beat, p, spin); squash = band.squash; nx = 0; ny = 0; nz = 1;
+        if (s.side) { alpha *= 0.72 + 0.34 * band.front; size *= 1 + 0.1 * band.front; }
+        alpha *= sky(o.x, o.y, s.size);
+      } else if (s.particle) {
+        const k = this.particleAt[i]!, P = this.particles; o.rot = s.rot; o.glow = 0; o.z = s.z; o.tilt = 0;
+        o.x = s.x + (P.px[k]! + (P.x[k]! - P.px[k]!) * blend - s.x) * swim; o.y = s.y + (P.py[k]! + (P.y[k]! - P.py[k]!) * blend - s.y) * swim;
+        const phase = this.bob[k * 2]!, bob = Math.sin(beat.t * this.bob[k * 2 + 1]! + phase), open = P.popen[k]! + (P.open[k]! - P.popen[k]!) * blend, lift = open * (0.55 + 0.45 * bob);
+        o.z += swim * (-16 + 46 * lift); o.rot += swim * 0.32 * Math.sin(beat.t * 0.31 + phase * 2);
+        alpha = mix(alpha, 0.3 + 0.36 * open + 0.34 * lift, swim); size *= 1 + swim * (-0.06 + 0.34 * lift); o.glow = swim * 0.5 * lift;
+        fleece(o, o.x, o.y, p.structure * ramp, beat.t);
+      } else if (s.side) {
+        ribbonAt(o, band, s, beat, p); squash = band.squash;
+        alpha = Math.min(1, alpha * (1 + (band.front < 0 ? 0.6 : 0.2) * band.front)); size *= 1 + (band.front < 0 ? 0.18 : 0.3) * band.front; o.glow += (s.role === 'contour' ? 0.2 : 0.42) * Math.max(0, band.front);
+        nx += s.nx * o.tilt; ny += s.ny * o.tilt;
+      } else { fibreAt(o, s, s.x, s.y, beat, p); nx += Math.cos(s.rot) * o.tilt * 0.6; ny += Math.sin(s.rot) * o.tilt * 0.6; }
+      let X = o.x, Y = o.y, Z = o.z;
+      if (!still && t - this.born[i]! < BIRTH_S + 1.4) { // a curve is written from its first glyph to its last
+        const q = clamp((t - this.born[i]! - s.t * 0.85 - hash(s.particle ? s.id : s.group, 90) * 0.5) / BIRTH_S), ease = 1 - (1 - q) ** 3, back = (1 - ease) * (s.particle ? 0 : 13);
+        X -= Math.cos(o.rot) * back; Y -= Math.sin(o.rot) * back; Z -= (1 - ease) * 14; alpha *= ease; o.glow += 0.7 * ease * (1 - q);
+      }
+      f.x[i] = X; f.y[i] = Y; f.z[i] = Z; f.rot[i] = o.rot; f.squash[i] = squash; f.size[i] = size * (still ? 1 : 520 / (520 - Z) / (520 / (520 - s.z))); f.alpha[i] = clamp(alpha);
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz); f.nx[i] = nx / l; f.ny[i] = ny / l; f.nz[i] = nz / l; f.glow[i] = o.glow;
+    }
+    lightFrame(f, this.material, paletteTable(v.palette), sunPower, v.light);
+    sortFrame(f, this.sun);
+    return f;
+  }
+
+  /** Source of the glyph under a world point, from the frame on screen. */
+  hit(x: number, y: number): Glyph | null {
+    let best = -1, d = Infinity; const f = this.frame;
+    for (let i = 0; i < this.n; i++) { if (f.alpha[i]! < 0.14) continue; const r = Math.hypot(f.x[i]! - x, f.y[i]! - y); if (r < d && r < Math.max(12, f.size[i]! * 1.3)) { d = r; best = i; } }
+    return best < 0 ? null : this.glyphs[best]!;
+  }
+  /** glyphs a person can actually see now (hidden ring slots behind the sheep are not counted) */
+  visible() { let c = 0; for (let i = 0; i < this.n; i++) if (this.frame.alpha[i]! > 0.05) c++; return c; }
+}
+export const COMPLETE_DAYS = STAGES;
+export { WORLD };
