@@ -1,0 +1,9 @@
+# January artwork v0.9.1 — Luminous Weave
+
+Open `living-v9.1.html` directly. v0.9 remains intact. M6 Luminous Weave uses a sampled silhouette clearance field and bounded radial trajectories, permitting small text to travel behind structural glyphs with proximity-dependent depth and opacity attenuation rather than treating all rails as solid barriers. This is a deterministic approximation, not a full fluid simulation or exact dynamic collision solver. Solar edge occlusion uses the clearance field. C4 Vermilion & Honey adds stronger warm-red / amber distinctions. Default M6/C4; prior presets retained.
+
+Chromium Canvas fallback checks, fictional 15-day fixture: 2105 glyphs, 516 interior particles, exact source code-point provenance. Counts at 0–15: 0,97,227,373,567,677,812,1054,1312,1531,1615,1695,1796,1898,2060,2105. Same-day addition at day 5: +14 glyphs, old source assignments stable, exact source lookup. Removal of day 5: 567 glyphs remain. No page errors. Desktop and 340px static screenshots generated.
+
+At t=10s and 14.8s, initial motion controls, average XY/XYZ displacement in 720-unit world coordinates: M4 particles 7.06/20.01, structural 2.04/6.99, ribbons 5.71/25.34, sun 20.50/23.59; M6 particles 32.63/39.78, structural 2.40/8.25, ribbons 5.53/38.65, sun 24.17/27.81. Two-frame sample only; not a long-run collision or frame-rate benchmark. M6 includes an independent global amplitude multiplier (1.18). WebGL context unavailable in test browser; actual GPU output, GPU/Canvas parity, dynamic collisions, 31-day policy, typed app integration and Toss real-device performance remain unverified. Keep production registry planned and main untouched.
+
+Renderer handoff: the v9.1 study can be used as an additional reference by the separate engine worktree. Do not overwrite the visual research branch or merge main without review.
