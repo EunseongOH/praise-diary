@@ -23,9 +23,9 @@ try {
     let n=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>20&&++n>=20)return true;}return false;
   },{},{timeout:45000});
   await page.getByRole('button',{name:'유리병',exact:true}).click();
-  await page.locator('[data-engine]').first().waitFor({timeout:30000});
+  await page.locator('[data-active-engine="3d"]').waitFor({timeout:30000});
   // SVG fallback alone is not a 3D pass.
-  await page.locator('.rediscover-jar__canvas').waitFor({timeout:30000});
+  await page.locator('[data-engine="shader-3d"][data-ready="true"] .rediscover-jar__canvas').waitFor({timeout:30000});
   await page.getByRole('button',{name:'쪽지 꺼내기'}).click();
   await page.getByText('꺼내기 완료',{exact:true}).waitFor({timeout:15000});
   await page.getByRole('button',{name:'한글 입력'}).click();

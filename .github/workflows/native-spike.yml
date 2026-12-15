@@ -1,0 +1,100 @@
+name: Standalone graphics spike (debug only)
+on:
+  push:
+    branches: [feat/standalone-capacitor-spike]
+    paths: ['native-spike/**', '.github/workflows/native-spike.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-spike-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm --prefix native-spike install --no-audit --no-fund
+      - run: npm --prefix native-spike run build
+      - run: npx playwright install --with-deps chromium
+      - run: node native-spike/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-spike-lockfile
+          path: native-spike/package-lock.json
+          retention-days: 7
+  android:
+    needs: browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-spike-lockfile
+          path: native-spike
+      - run: npm --prefix native-spike ci --no-audit --no-fund
+      - run: npm --prefix native-spike run build
+      - run: npm run android:init && npm run android:sync
+        working-directory: native-spike
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: native-spike/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dajeongrok-native-QA-android-debug
+          path: native-spike/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+  ios-simulator:
+    needs: browser
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Select Xcode 26 or newer
+        run: |
+          XCODE=$(find /Applications -maxdepth 1 -type d -name 'Xcode_2[6-9]*.app' | sort -V | tail -1)
+          test -n "$XCODE" || { echo 'No supported Xcode installed'; exit 1; }
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-spike-lockfile
+          path: native-spike
+      - run: npm --prefix native-spike ci --no-audit --no-fund
+      - run: npm --prefix native-spike run build
+      - run: npm run ios:init && npm run ios:sync
+        working-directory: native-spike
+      - name: Build unsigned simulator app
+        working-directory: native-spike
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -derivedDataPath DerivedData build
+      - name: Archive simulator app (not installable on iPad)
+        working-directory: native-spike
+        run: ditto -c -k --keepParent DerivedData/Build/Products/Debug-iphonesimulator/App.app ios-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dajeongrok-native-QA-ios-simulator
+          path: native-spike/ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 7

@@ -53,9 +53,8 @@ function Spike() {
   useEffect(() => {
     const read = () => {
       if (scene === 'jar') {
-        const node = document.querySelector('[data-engine="three"],[data-engine="3d"],.rediscover-jar__canvas');
-        const active = document.querySelector('[data-engine]:not(.rediscover-jar--inactive)');
-        setEngine(active?.getAttribute('data-engine') ?? (node ? '3D canvas present (not proof of paint)' : '확인 중'));
+        const active = document.querySelector('[data-active-engine]');
+        setEngine(active?.getAttribute('data-active-engine') ?? '확인 중');
       } else if (scene === 'snowflake') {
         const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="flake-canvas"]');
         setEngine(canvas ? 'Canvas (' + canvas.width + ' × ' + canvas.height + ')' : '확인 중');
@@ -65,7 +64,7 @@ function Spike() {
     const timer = window.setInterval(read, 500);
     return () => window.clearInterval(timer);
   }, [scene, revision, days, pick]);
-  const choose = (next: Scene) => { setScene(next); setPick(-1); setFinished(false); setRevision(r => r+1); };
+  const choose = (next: Scene) => { setScene(next); setDays(15); setPick(-1); setFinished(false); setRevision(r => r+1); };
   const draw = () => { setPick(0); setFinished(false); };
   return <main className="spike-shell">
     <header><h1>다정록 기기 검수</h1><p>개발 전용 · 가상 기록만 사용 · 저장/로그인/분석 없음</p></header>
