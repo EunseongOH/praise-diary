@@ -15,7 +15,7 @@ import { PRESETS } from './motion/frame';
 import { MOMENT_S } from './sculpture';
 
 /** Study defaults for this component. The motion, palette and late-date policy are still open choices. */
-export const DRAFT = { preset: 'M7', palette: 'C5', late: 'hold' } as const;
+export const DRAFT = { preset: 'M7', palette: 'C7', late: 'flurry' } as const;
 export const sheepOptions = (variant: ArtworkRendererProps['variant'], still: boolean): HostOptions => ({
   type: { family: "'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif", regular: 500, bold: 700 },
   view: { params: PRESETS[DRAFT.preset], palette: DRAFT.palette, light: 1, still: still || variant === 'tile', moment: null },

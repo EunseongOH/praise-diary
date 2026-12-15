@@ -7,7 +7,7 @@
  * instead of renumbering every region after it.
  */
 import type { DiaryEntry } from '../../data/types';
-import { SLOTS, STAGES, hash, type Slot } from './geometry';
+import { AIR_BASE, AIR_DAYS, AIR_PER, SLOTS, STAGES, hash, type Slot } from './geometry';
 
 export type SheepEntry = Pick<DiaryEntry, 'id' | 'entryDate' | 'createdAt' | 'body' | 'artworkExcluded'>;
 export type Glyph = { slot: number; glyph: string; entryId: string; offset: number };
@@ -16,8 +16,9 @@ export type Glyph = { slot: number; glyph: string; entryId: string; offset: numb
  *   hold     the finished form stays; later dates are not shown in it
  *   density  each later date owns a fixed share of the still-empty reserved slots; nothing already placed changes
  *   weave    each later date takes over a fixed share of REPEATED glyphs (a glyph shown for the first time is never replaced)
+ *   flurry   the form stays; each later date's first AIR_PER graphemes fly around the sheep and sun (geometry AIR)
  */
-export type LatePolicy = 'hold' | 'density' | 'weave';
+export type LatePolicy = 'hold' | 'density' | 'weave' | 'flurry';
 export const MONTH_DAYS = 31;
 
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('ko', { granularity: 'grapheme' }) : null;
@@ -66,7 +67,8 @@ export function assign(entries: readonly SheepEntry[], { late = 'hold', punctuat
   }
   if (late !== 'hold') for (let d = STAGES; d < dates.length; d++) {
     const chars = text.get(dates[d]!)!.flat(), share = d - STAGES;
-    if (late === 'density') SLOTS.filter(s => s.reserve && lateShare(s) && shareOf(s) === share).sort(byPriority).slice(0, chars.length).forEach((s, i) => glyphs.push({ slot: s.i, ...chars[i]! }));
+    if (late === 'flurry') { if (share < AIR_DAYS) chars.slice(0, AIR_PER).forEach((c, j) => glyphs.push({ slot: AIR_BASE + share * AIR_PER + j, ...c })); }
+    else if (late === 'density') SLOTS.filter(s => s.reserve && lateShare(s) && shareOf(s) === share).sort(byPriority).slice(0, chars.length).forEach((s, i) => glyphs.push({ slot: s.i, ...chars[i]! }));
     else repeated.filter(g => shareOf(SLOTS[glyphs[g]!.slot]!) === share).slice(0, chars.length).forEach((g, i) => { glyphs[g] = { slot: glyphs[g]!.slot, ...chars[i]! }; });
   }
   return { days: dates.length, stages, dates, glyphs };

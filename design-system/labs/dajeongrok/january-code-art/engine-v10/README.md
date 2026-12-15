@@ -104,6 +104,14 @@ node scripts/january-baseline-gpu.mjs artifacts/january-lab/baseline   # 원본 
 - 0~15일: 날짜가 늘 때마다 새 영역이 열리고, 이미 놓인 글자는 하나도 사라지거나 옮겨지지 않습니다. 같은 날 일기는 그날의 예비 자리만 채웁니다. 수정한 일기는 그 일기의 글자만 바뀌고, 삭제하면 그 일기의 글자가 모두 빠집니다. 숨긴 일기는 쓰지 않습니다.
 - 16~31일(정책 미정, 연구용 선택지): `hold` 15일 모습 유지, `density` 빈 예비 자리에 날짜별로 조금씩 추가(+0~7자), `weave` 반복된 글자만 날짜별로 교체(14~33자, 처음 나온 글자는 바꾸지 않음).
 
+## 16일째 이후 휘날림 (`flurry`, 2026-12-15 추가)
+16일째부터 쓴 날마다 그날 본문의 앞 글자 최대 36자가 양과 해 주위를 날아다닙니다. 양과 해의 형태는 바뀌지 않습니다.
+- 셋 중 하나는 해의 광선 바깥을 금색으로 돌고, 나머지는 양의 발 아래를 지나는 큰 고리를 붉은색으로 돕니다.
+- 양 뒤로 지나갈 때는 가려지고, 앞으로 지나갈 때는 흐려져서 양털 글자를 덮지 않습니다.
+- 바람에 흔들리고, 가끔 종이처럼 뒤집히며 얇아졌다가 돌아옵니다.
+- 날짜가 늘수록 고리가 조금씩 넓어지고, 정지 화면(움직임 줄이기·도감 카드)에도 그 자리에 보입니다.
+- 31일 기준 가짜 예시로 304자. 40초 동안 한 프레임 최대 이동 1.3, 평균 이동 거리 412, 화면 밖으로 나간 글자 0(`npm run test:january-lab`).
+
 ## 확인하지 못한 것
 - 실제 휴대폰, iOS Safari(WebKit), 토스 앱 웹뷰에서의 화면과 성능
 - 실제 모바일 GPU에서의 WebGL 1 경로(WebGL 2를 막은 데스크톱에서만 확인)
@@ -113,11 +121,12 @@ node scripts/january-baseline-gpu.mjs artifacts/january-lab/baseline   # 원본 
 
 ## 정해야 할 것
 1. 움직임: M7(숨 쉬는 양털) · M8(깊은 직조) · M9(넓은 유영) · M6(v0.9.1)
-2. 색: C5 Ember Coral · C6 Camellia · C7 First Light · C4 Vermilion & Honey
-3. 16일째 이후: `hold` · `density` · `weave`
+2. 색: C3 Crimson & Gold · C4 Vermilion & Honey · C7 First Light 중 하나(2026-12-15 사용자가 세 가지로 좁힘)
+3. 16일째 이후: `flurry`(사용자 요청, 실험실 기본값) · `hold` · `density` · `weave`
 4. 1월 성장 방향(문서 48에서 작품별로 정하기로 한 것)
 5. 15일 완성 연출을 쓸지
 6. 기본 30fps로 둘지, 60fps를 허용할지
 
 ## 이 폴더의 그림
 `renderers-canvas-top-webgl-bottom.jpg`: 왼쪽부터 v0.9, v0.9.1, 새 엔진. 위는 Canvas, 아래는 WebGL입니다. · `motions-M4-M9.jpg`: 같은 시각의 M4~M9 · `palettes-C1-C7-still.jpg`: C1~C7과 움직임 줄이기 · `growth-0-1-5-10-15-31-at-340px.jpg` · `surfaces.jpg`: 홈, 저장, 상세, 미리보기, 타일 · `lab-pc.jpg`, `lab-mobile.jpg` · `growth-then-motion-M7-C5.mp4`, `motion-M7-C5-vs-M6-C4.mp4`
+- `flurry-day31.jpg`: 31일째 휘날림(M7 · C7)

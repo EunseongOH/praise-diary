@@ -36,7 +36,12 @@ test('growth 0–31: dates open regions, same-day text only adds density, nothin
     const late = (p: string) => { const at15 = keys(all.slice(0, 15), { late: p }); let moved = 0, changed: number[] = []; let prev = L.assign(all.slice(0, 15), { late: p }); for (let d = 16; d <= 31; d++) { const n = L.assign(all.slice(0, d), { late: p }); const k = new Set(n.glyphs.map(L.glyphKey)); changed.push([...k].filter(x => !new Set(prev.glyphs.map(L.glyphKey)).has(x as string)).length); if (n.glyphs.length < prev.glyphs.length) moved++; prev = n; } return { moved, changed, kept: missing(at15, new Set(prev.glyphs.map(L.glyphKey))), n: prev.glyphs.length, at15: at15.size }; };
     return { counts, lost, same: { stages: [A.stages, B.stages], lost: missing(keys(ten), keys([...ten, more])), added: B.glyphs.length - A.glyphs.length, from: [...new Set(B.glyphs.filter((g: any) => g.entryId === 'same-day').map((g: any) => L.SLOTS[g.slot].stage))] },
       edit: { others: missing(others(A), others(E)), stages: E.stages, text: E.glyphs.filter((g: any) => g.entryId === ten[4].id).every((g: any) => '고쳐 쓴 문장'.includes(g.glyph)) }, removed: { last: last.stages, mid: gone.stages, any: gone.glyphs.some((g: any) => g.entryId === ten[4].id) },
-      backfill: missing(keys(five), keys([...five, bf])), hold: late('hold'), density: late('density'), weave: late('weave') };
+      backfill: missing(keys(five), keys([...five, bf])), hold: late('hold'), density: late('density'), weave: late('weave'), flurry: late('flurry'),
+      air: (() => { const A = L.assign(all, { late: 'flurry' }), S = new L.Sculpture(A), air = S.slots.map((s: any, i: number) => (s.air ? i : -1)).filter((i: number) => i >= 0), v = { params: L.PRESETS.M7, palette: 'C7', light: 1, still: false, moment: null };
+        let jump = 0, prev: number[] | null = null, travel = 0, first: number[] = []; for (let f = 0; f < 30 * 40; f++) { const F = S.compose(10 + f / 30, v), xy = air.flatMap((i: number) => [F.x[i], F.y[i]]); if (!f) first = xy; if (prev) for (let k = 0; k < xy.length; k += 2) jump = Math.max(jump, Math.hypot(xy[k] - prev[k], xy[k + 1] - prev[k + 1])); prev = xy; }
+        for (let k = 0; k < first.length; k += 2) travel += Math.hypot(prev![k] - first[k], prev![k + 1] - first[k + 1]) / (first.length / 2);
+        const inside = air.filter((i: number) => S.frame.x[i] < 0 || S.frame.x[i] > 720 || S.frame.y[i] < 0 || S.frame.y[i] > 720).length;
+        return { n: air.length, jump, travel, inside }; })() };
   });
   expect(r.counts[0]).toBe(0);
   for (let d = 1; d <= 15; d++) { expect(r.counts[d]!, `day ${d} adds a region`).toBeGreaterThan(r.counts[d - 1]!); expect(r.lost[d - 1], `day ${d} keeps what was there`).toBe(0); }
@@ -46,8 +51,10 @@ test('growth 0–31: dates open regions, same-day text only adds density, nothin
   expect(r.backfill).toBe(0); // a diary written later for an earlier date does not renumber the others
   expect(r.hold.changed.every((c: number) => c === 0)).toBe(true);
   expect(r.density.kept).toBe(0); expect(r.density.moved).toBe(0); expect(r.density.changed.some((c: number) => c > 0)).toBe(true);
+  expect(r.flurry.kept).toBe(0); expect(r.flurry.moved).toBe(0); expect(r.flurry.changed.every((c: number) => c > 0 && c <= 36)).toBe(true); // flies around; the form never changes
+  expect(r.air.n).toBe(r.flurry.changed.reduce((a: number, b: number) => a + b, 0)); expect(r.air.jump).toBeLessThan(3); expect(r.air.travel).toBeGreaterThan(40); expect(r.air.inside).toBe(0);
   expect(r.weave.n).toBe(r.weave.at15); expect(r.weave.changed.some((c: number) => c > 0)).toBe(true);
-  console.log('counts', r.counts.join(' '), '| density +', r.density.changed.join(' '), '| weave ~', r.weave.changed.join(' '));
+  console.log('counts', r.counts.join(' '), '| density +', r.density.changed.join(' '), '| weave ~', r.weave.changed.join(' '), '| flurry', JSON.stringify(r.air));
 });
 
 for (const ids of [['M7'], ['M8'], ['M9'], ['M4', '@review'], ['M5', '@review'], ['M6', '@review']]) test(`72 s of motion ${ids.join(' ')}: inside the silhouette, no jumps, varied speeds, no gap in the rings, no still clones`, async ({ page }) => {

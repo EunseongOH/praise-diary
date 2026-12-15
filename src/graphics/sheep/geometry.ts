@@ -21,6 +21,7 @@ export type Slot = {
   /** curve frame: normal, position 0…1 along the curve, curve length */ nx: number; ny: number; t: number; len: number;
   /** auxiliary band: which side of its centre line it rests on (0 = not a band) and how far */ side: number; radius: number;
   reserve: boolean; particle: boolean; ring: boolean; ghost: boolean;
+  /** free-flying glyph of a record date after the 15th (AIR), never part of the form */ air: boolean;
   /** resting depth and the surface normal of the rounded body */ z: number; snx: number; sny: number; snz: number;
 };
 
@@ -33,11 +34,33 @@ export const SLOTS: readonly Slot[] = table.id.map((id, i) => {
   return {
     i, id, x, y, rot: at('rot'), size: at('size'), alpha: at('alpha'), kind, role: table.roles[table.role[i]!] as Role, layer, group: at('group'), stage: at('stage'),
     nx: at('nx'), ny: at('ny'), t: at('t'), len: at('len'), side: at('side'), radius: at('radius'),
-    reserve: !!(flags & 1), particle: !!(flags & 2), ring: !!(flags & 4), ghost: !!(flags & 8),
+    reserve: !!(flags & 1), particle: !!(flags & 2), ring: !!(flags & 4), ghost: !!(flags & 8), air: false,
     z: surface + (layer === 2 ? 4 : layer === 3 ? 5 : layer === 1 ? -3 : -8), snx, sny, snz: Math.sqrt(Math.max(0.1, 1 - snx * snx - sny * sny)),
   };
 });
 export const STAGES = Math.max(...SLOTS.map(s => s.stage));
+
+/**
+ * 15일 이후 'flurry' study: each later record date owns AIR_PER glyphs that fly around the finished sheep and sun.
+ * Every third one circles the sun (gold, always behind the sheep); the rest circle the sheep in depth. The rest pose is
+ * on the orbit, so the still picture shows them too. Phases follow the golden angle, so any count spreads evenly.
+ */
+export const AIR_DAYS = 16, AIR_PER = 36, AIR_BASE = SLOTS.length;
+export const AIR: readonly Slot[] = Array.from({ length: AIR_DAYS * AIR_PER }, (_, k) => {
+  const d = Math.floor(k / AIR_PER), j = k % AIR_PER, sun = j % 3 === 0, id = 900000 + k, phase = ((k * 0.618034) % 1) * TAU;
+  const { cx, cy, ax, ay, depth } = orbitOf(sun, d, id), a = phase;
+  return {
+    i: AIR_BASE + k, id, x: cx + ax * Math.cos(a), y: cy + ay * Math.sin(a), rot: (hash(id, 3) - 0.5) * 0.9, size: 10 + 3.5 * hash(id, 4), alpha: 0.62 + 0.3 * hash(id, 5),
+    kind: sun ? 'sun' : 'body', role: sun ? 'ray' : '', layer: 1, group: id, stage: 0, nx: 0, ny: 0, t: j / AIR_PER, len: phase, side: 0, radius: 0,
+    reserve: false, particle: false, ring: false, ghost: false, air: true, z: depth * Math.sin(a), snx: 0, sny: 0, snz: 1,
+  };
+});
+/** orbit of an AIR glyph: centre, radii, depth reach. Later dates fly a little wider. */
+export function orbitOf(sun: boolean, d: number, id: number) {
+  const r = 1 + 0.02 * (d % 4) + 0.03 * hash(id, 6); // the sun's orbit passes outside its rays; the sheep's passes below its feet
+  return sun ? { cx: SUN_X, cy: SUN_Y, ax: 184 * r, ay: 168 * r, depth: 40 } : { cx: 360, cy: 445, ax: 305 * r, ay: 185 * r, depth: 75 };
+}
+export const slotAt = (i: number) => (i < AIR_BASE ? SLOTS[i]! : AIR[i - AIR_BASE]!);
 
 /** Silhouettes, back to front. Constraints for motion and occlusion only. */
 export const OUTLINES: readonly (readonly [Kind, string])[] = [

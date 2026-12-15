@@ -2,13 +2,14 @@
  * One diary month as a sculpture: which glyph sits in which slot, when it was born, and how it looks at time t.
  * Built when the diary changes; `compose` only rewrites the frame. It knows nothing about Canvas or WebGL.
  */
-import { SLOTS, STAGES, WORLD, clamp, hash, mix, smooth, type Slot } from './geometry';
+import { AIR_BASE as SLOT_COUNT, AIR_PER, STAGES, WORLD, clamp, hash, mix, orbitOf, slotAt, smooth, type Slot } from './geometry';
 import { glyphKey, type Assignment, type Glyph } from './assign';
 import { createFrame, sortFrame, type Beat, type Frame, type MotionParams } from './motion/frame';
 import { fibreAt, fleece, pose } from './motion/structure';
 import { ribbonAt, type Band } from './motion/ribbon';
 import { Particles, clampSpread } from './motion/particles';
 import { sky, solarAt } from './motion/solar';
+import type { Pose } from './motion/structure';
 import { lightFrame, materialOf, paletteTable, type PaletteId } from './lighting';
 
 export const RAMP_S = 2.4, BIRTH_S = 1.15;
@@ -38,7 +39,7 @@ export class Sculpture {
   /** `prev` keeps unchanged glyphs exactly where they are; `now` is the birth time of new ones (omit to show them at once). */
   constructor(a: Assignment, prev?: Sculpture | null, now?: number) {
     this.glyphs = a.glyphs; this.days = a.days; this.stages = a.stages;
-    const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => SLOTS[g.slot]!);
+    const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => slotAt(g.slot));
     this.heavy = Uint8Array.from(this.slots, s => (s.layer === 2 ? 1 : 0)); this.sun = Uint8Array.from(this.slots, s => (s.kind === 'sun' ? 1 : 0)); this.material = Uint8Array.from(this.slots, materialOf);
     this.keys = new Map(a.glyphs.map((g, i) => [glyphKey(g), i]));
     this.born = Float64Array.from(a.glyphs, g => { const o = prev?.keys.get(glyphKey(g)); return o != null ? prev!.born[o]! : now ?? -Infinity; });
@@ -58,7 +59,8 @@ export class Sculpture {
     const sunPower = clamp((this.stages - 9) / 5);
     for (let i = 0; i < this.n; i++) {
       const s = slots[i]!; let alpha = s.alpha, size = s.size, squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
-      if (s.kind === 'sun') {
+      if (s.air) { squash = airAt(o, s, beat, ramp); alpha *= o.glow; o.glow = 0.25 * ramp * squash; }
+      else if (s.kind === 'sun') {
         solarAt(o, band, s, beat, p, spin); squash = band.squash; nx = 0; ny = 0; nz = 1;
         if (s.side) { alpha *= 0.72 + 0.34 * band.front; size *= 1 + 0.1 * band.front; }
         alpha *= sky(o.x, o.y, s.size);
@@ -95,6 +97,21 @@ export class Sculpture {
   }
   /** glyphs a person can actually see now (hidden ring slots behind the sheep are not counted) */
   visible() { let c = 0; for (let i = 0; i < this.n; i++) if (this.frame.alpha[i]! > 0.05) c++; return c; }
+}
+/**
+ * A glyph of a later date flying on its orbit like a scrap of paper in the wind: it drifts around, swells and dips with
+ * the breeze and turns over now and then (squash). Returns the squash; o.glow carries the visibility (hidden behind the
+ * sheep, softened in front of it) so the caller can apply it to alpha.
+ */
+function airAt(o: Pose, s: Slot, b: Beat, ramp: number) {
+  const sun = s.kind === 'sun', d = Math.floor((s.i - SLOT_COUNT) / AIR_PER), { cx, cy, ax, ay, depth } = orbitOf(sun, d, s.id), h = hash(s.id, 7);
+  const w = (sun ? -1 : 1) * (0.075 + 0.015 * (d % 3)) * (sun ? 1.3 : 1), a = s.len + w * b.turn, gust = 1 + ramp * (0.045 * Math.sin(0.41 * b.t + 6 * h) + 0.025 * Math.sin(1.3 * b.t + s.len * 3));
+  const sa = Math.sin(a);
+  o.x = cx + ax * gust * Math.cos(a); o.y = cy + ay * gust * sa - ramp * 9 * Math.sin(0.7 * b.t + 11 * h); o.z = depth * sa; o.tilt = 0;
+  o.rot = s.rot + ramp * (0.55 * Math.sin(0.5 * b.t + 9 * h) + 0.15 * Math.sin(1.7 * b.t + 4 * h));
+  const k = sky(o.x, o.y, s.size), front = sun ? 0 : smooth(0.5 + 2 * sa);
+  o.glow = k + (1 - k) * 0.25 * front;
+  return 1 - ramp * 0.75 * Math.abs(Math.sin(0.23 * b.t + 13 * h)) ** 6; // turning over: thin for a moment, then back
 }
 export const COMPLETE_DAYS = STAGES;
 export { WORLD };
