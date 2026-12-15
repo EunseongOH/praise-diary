@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-spike-${{ github.ref }}
-  cancel-in-progress: true
+  group: native-spike-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   browser:
     runs-on: ubuntu-24.04

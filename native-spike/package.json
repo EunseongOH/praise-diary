@@ -4,9 +4,9 @@
   "version": "0.0.1",
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit && vite build --config vite.config.mts",
-    "android:init": "cap add android",
+    "android:init": "cap add android && node scripts/install-android-vault.mjs",
     "ios:init": "cap add ios",
-    "android:sync": "cap sync android",
+    "android:sync": "node scripts/install-android-vault.mjs && cap sync android",
     "ios:sync": "cap sync ios"
   },
   "dependencies": {

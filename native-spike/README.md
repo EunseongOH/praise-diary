@@ -19,3 +19,6 @@ iOS: macOS / Xcode 26 이상에서 `npm run ios:init` (최초만), `npm run ios:
 - 3D canvas 존재만으로 성공 주장 금지: 색/투명도/굴절/실제 픽셀, SVG fallback과 구분. 메모리 상승/컨텍스트 손실/발열/장시간 사용 기록. 성능 측정과 빌드 성공을 따로 기록.
 - 판정: 실제 렌더러 및 안정성 통과 전 Capacitor 정식 채택 금지. 실패하면 최적화 후 재측정, 대안(네이티브/React Native)을 비교.
 - 범위 밖: 토스 main/운영 Firebase/스토어 배포/실사용자 데이터. 제품 플로우 및 첫 일기 이후 로그인은 별도 단계에서 구현.
+
+## Android 네이티브 첫 기록 저장
+Android init/sync가 QA 전용 GuestVault 플러그인을 생성된 프로젝트에 등록한다. `첫 방문 속도·저장 검수`에서 가상 문장 저장 후 강제 종료/재실행을 검수한다. Android에서는 암호화된 로컬 저장을 사용하며 브라우저/iOS에서는 메모리 실험만 수행한다. 실제 데이터 입력 금지. 상세 절차는 `docs/spec/standalone-android-vault-2026-12-16.md` 참조.
