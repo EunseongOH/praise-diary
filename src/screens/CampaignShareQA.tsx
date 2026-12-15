@@ -4,6 +4,8 @@ import { Button, CompactSelect } from '../components/ui';
 import { campaignDeepLink, isPublicShareLink, type CampaignSource } from '../analytics/campaign.mjs';
 import { getCampaignAttribution } from '../analytics/events';
 
+const SHARE_OG_IMAGE_URL = 'https://dajeongrok-legal.vercel.app/og/share-2026-12-15.webp';
+
 const channels = [['instagram','Instagram'],['tiktok','TikTok'],['youtube','YouTube'],['x','X'],['threads','Threads']] as const;
 
 /** Sandbox-only operator utility. No account, diary, or analytics writes. */
@@ -18,7 +20,7 @@ export function CampaignShareQA(){
     if(busy)return;
     setBusy(true);setResult('');setError('');
     try{
-      const url=await getTossShareLink(deepLink);
+      const url=await getTossShareLink(deepLink, SHARE_OG_IMAGE_URL);
       if(!isPublicShareLink(url))throw Error('Invalid share link');
       setResult(url);
     }catch{setError('링크를 발급하지 못했어요. 실제 토스 앱에서 열었는지와 정식 출시 여부를 확인해 주세요.');}

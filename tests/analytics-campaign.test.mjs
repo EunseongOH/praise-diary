@@ -52,7 +52,7 @@ test('only HTTPS SDK responses are accepted and operator UI is isolated from rel
   assert.equal(isPublicShareLink('http://example.test'),false);
   assert.equal(isPublicShareLink('https://user:pass@example.test'),false);
   assert.match(read('src/screens/SettingsScreen.tsx'),/VITE_AIT_REVIEW_BUILD === '1' && import.meta.env.VITE_BACKEND !== 'firebase'/);
-  assert.match(read('src/screens/CampaignShareQA.tsx'),/await getTossShareLink\(deepLink\)/);
+  assert.match(read('src/screens/CampaignShareQA.tsx'),/await getTossShareLink\(deepLink, SHARE_OG_IMAGE_URL\)/);
   assert.match(read('src/screens/CampaignShareQA.tsx'),/CompactSelect<CampaignSource>/);
   assert.doesNotMatch(read('src/screens/CampaignShareQA.tsx'),/<(?:select|option)\b/);
   assert.match(read('scripts/build-ait-review.mjs'),/campaign-operator-qa/);

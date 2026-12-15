@@ -95,4 +95,10 @@ for (const { slug, title, file } of sources) {
 const home = '<p>다정록의 이용약관과 개인정보 처리방침을 확인할 수 있습니다.</p>' +
   '<p><a href="/terms">이용약관 전문 보기</a></p><p><a href="/privacy">개인정보 처리방침 전문 보기</a></p>';
 fs.writeFileSync(path.join(out, 'index.html'), page('서비스 안내', home), 'utf8');
-console.log('Built ' + (1 + sources.length * (1 + archived.length)) + ' legal-only HTML pages in dist-legal (not published).');
+// Approved share images only (share-YYYY-MM-DD.webp|png); never copy arbitrary files from the repository.
+// Older images stay published because links issued earlier keep pointing at them.
+const ogSource = path.join(root, 'docs/marketing/share-og');
+fs.mkdirSync(path.join(out, 'og'), { recursive: true });
+for (const name of fs.readdirSync(ogSource).filter(name => /^share-\d{4}-\d{2}-\d{2}\.(?:webp|png)$/.test(name)))
+  fs.copyFileSync(path.join(ogSource, name), path.join(out, 'og', name));
+console.log('Built ' + (1 + sources.length * (1 + archived.length)) + ' legal HTML pages and approved share image in dist-legal (not published).');
