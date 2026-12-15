@@ -57,14 +57,15 @@ https://tossminiapp.com/s/BCp6xbws
 
 | 채널 | 발급 URL | og:image (HTTP) | 운영 앱 랜딩·UTM (HTTP) | 카카오톡 미리보기 | 실기기 진입 | 콘솔 UTM 수신 |
 |---|---|---|---|---|---|---|
-| Instagram | https://tossminiapp.com/s/lpDLS9Ke | PASS | PASS | 미검증 | 미검증 | 미검증 |
-| TikTok | https://tossminiapp.com/s/bvMxfBi2 | PASS | PASS | 미검증 | 미검증 | 미검증 |
-| YouTube | https://tossminiapp.com/s/PizmClu3 | PASS | PASS | 미검증 | 미검증 | 미검증 |
-| X | https://tossminiapp.com/s/zbkMnFFv | PASS | PASS | 미검증 | 미검증 | 미검증 |
-| Threads | https://tossminiapp.com/s/vRaeAVtn | PASS | PASS | 미검증 | 미검증 | 미검증 |
+| Instagram | https://tossminiapp.com/s/lpDLS9Ke | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| TikTok | https://tossminiapp.com/s/bvMxfBi2 | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| YouTube | https://tossminiapp.com/s/PizmClu3 | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| X | https://tossminiapp.com/s/zbkMnFFv | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| Threads | https://tossminiapp.com/s/vRaeAVtn | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
 
 - 새 링크 구조: `tossminiapp.com/s/X` → `minion.toss.im/X` → 크롤러에는 `og.toss.im/?returnUrl=minion.toss.im/Y&title=다정록&description=오늘의 칭찬이 작품으로 피어나는 곳&imageUrl=<확정 이미지>&appsintoss_launch_url=https://tossminiapp.com/d/dajeongrok/launch?path=?utm_…` (og:image·twitter:image = 확정 이미지). 모바일 브라우저 User-Agent로 따라가면 `tossminiapp.com/d/dajeongrok/launch?path=?utm_source=<채널>&utm_medium=organic_social&utm_campaign=launch_2026_12&utm_content=profile_01&referrer=ext.appsintoss.sdk_share`에 도착한다. `_deploymentId` 없음.
 - `ogImageUrl` 없이 발급한 2026-12-12 링크는 토스가 자동 생성한 이미지(`s3…/share-og/108416/v4/…png`)를 쓰고 `og.toss.im`을 거치지 않는다. 이미지 지정 여부가 링크 구조 자체를 바꾸므로, **기존 링크는 이미지가 바뀌지 않는다.** 프로필 링크를 새 링크로 교체해야 한다.
+- **카카오톡 미리보기:** 2026-12-15 운영자가 카카오톡에서 확정 이미지로 바뀐 것을 확인했다고 보고했다(어느 채널 링크로 봤는지는 따로 기록하지 않음. 5개 링크의 OG 메타데이터는 채널만 다르고 같다). WebP를 PNG로 바꿀 필요는 없다.
 - HTTP 확인은 크롤러가 받는 메타데이터와 이미지 접근까지다. 카카오가 WebP를 실제 썸네일로 보여 주는지는 카카오톡 또는 카카오 공유 디버거(카카오 계정 로그인 필요)에서 확인해야 한다. 썸네일이 비면 같은 그림을 PNG로 바꿔(§6 절차) 다시 발급한다.
 - 이전 링크(2026-12-12, 기본 이미지): Instagram `BCp6xbws`, YouTube `b9LGxaUr`, TikTok `tTONhdcl`, X `F0jqXIf6`(모두 `https://tossminiapp.com/s/` 뒤). 계속 운영 앱으로 연결된다.
 
