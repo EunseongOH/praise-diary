@@ -105,7 +105,7 @@ export class WebGLRenderer implements Renderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[1]!); gl.bufferData(gl.ARRAY_BUFFER, this.bytes.byteLength, gl.DYNAMIC_DRAW);
     }
   }
-  resize(px: number) { if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px; }
+  resize(px: number) { if (this.canvas.width !== px || this.canvas.height !== px) this.canvas.width = this.canvas.height = px; }
   draw(f: Frame, cam: Camera) {
     if (this.gl.isContextLost()) throw new Error('context-lost'); // the browser's event can come half a second later
     const gl = this.gl, F = this.floats, U = this.u8, C = this.glyphCells; let k = 0;

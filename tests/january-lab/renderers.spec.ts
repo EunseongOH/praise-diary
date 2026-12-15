@@ -134,6 +134,8 @@ test('works at every place ArtworkSlot would put it', async ({ page }) => {
   const at = (v: string) => page.locator(`[data-surface=${v}]`);
   for (const v of ['home', 'saved', 'detail', 'preview', 'tile']) { await at(v).scrollIntoViewIfNeeded(); await expect(at(v).locator('canvas').first()).toBeAttached(); }
   await expect.poll(() => at('saved').getAttribute('data-phase'), { timeout: 15000 }).toBe('settled');
+  // 300 px is also a new canvas's default width: every picture layer must still be square
+  expect(await page.locator('[data-surface] canvas').evaluateAll(cs => (cs as HTMLCanvasElement[]).filter(c => c.style.visibility !== 'hidden' && (c.width !== c.height || Math.abs(c.clientWidth - c.clientHeight) > 1)).length)).toBe(0);
   expect(await at('tile').locator('[data-sheep]').getAttribute('data-sheep')).toBe('still');
   expect(await at('tile').locator('[data-layer=webgl]').evaluate((c: HTMLCanvasElement) => c.style.visibility)).toBe('hidden');
   // the same save never plays twice, and the onboarding form reports prepared → complete

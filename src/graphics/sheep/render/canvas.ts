@@ -17,7 +17,8 @@ export class CanvasRenderer implements Renderer {
     this.g = g;
   }
   setContent(s: Sculpture, atlas: Atlas) { this.atlas = atlas; this.cells = s.glyphs.map((g, i) => atlas.cells.get(Atlas.key(g.glyph, !!s.heavy[i]))!); }
-  resize(px: number) { if (this.canvas.width !== px) { this.canvas.width = this.canvas.height = px; this.image = null; } }
+  resize(px: number) { if (this.canvas.width !== px || this.canvas.height !== px) { // a new canvas is 300 × 150
+      this.canvas.width = this.canvas.height = px; this.image = null; } }
   draw(f: Frame, cam: Camera) {
     const W = this.canvas.width, atlas = this.atlas; if (!W || !atlas) return;
     const image = (this.image ??= this.g.createImageData(W, W)), out = image.data, k = (W / 720) * cam.zoom; out.fill(0);

@@ -39,7 +39,7 @@ export class Particles {
     const n = (this.n = slots.length), F = fields();
     const f = () => new Float32Array(n);
     this.x = f(); this.y = f(); this.px = f(); this.py = f(); this.open = f(); this.popen = f(); this.vx = f(); this.vy = f(); this.cx = f().fill(NaN); this.cy = f(); this.next = new Int16Array(n);
-    this.traits = slots.map(s => { const field = F[s.kind]; return { speed: 0.55 + hash(s.id, 61) * 0.95, seed: hash(s.id, 62) * 400, roam: 0.65 + hash(s.id, 63) * 0.75, margin: s.size * 0.62 + 1, field, rest: sample(field, s.x, s.y) }; });
+    this.traits = slots.map(s => { const field = F[s.kind]; return { speed: 0.25 + hash(s.id, 61) * 1.55, seed: hash(s.id, 62) * 400, roam: 0.65 + hash(s.id, 63) * 0.75, margin: s.size * 0.62 + 1, field, rest: sample(field, s.x, s.y) }; });
     // Adding a diary must not reset the ones already swimming.
     const old = new Map(prev?.slots.map((s, i) => [s.i, i])); this.steps = prev?.steps ?? 0;
     slots.forEach((s, i) => { const o = old.get(s.i); this.x[i] = this.px[i] = s.x; this.y[i] = this.py[i] = s.y; this.open[i] = this.popen[i] = openness(s.x, s.y, s.size); if (o != null) { this.open[i] = prev!.open[o]!; this.popen[i] = prev!.popen[o]!; this.x[i] = prev!.x[o]!; this.y[i] = prev!.y[o]!; this.px[i] = prev!.px[o]!; this.py[i] = prev!.py[o]!; this.vx[i] = prev!.vx[o]!; this.vy[i] = prev!.vy[o]!; this.cx[i] = prev!.cx[o]!; this.cy[i] = prev!.cy[o]!; } });

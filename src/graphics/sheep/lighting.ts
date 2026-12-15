@@ -90,7 +90,7 @@ export function paletteTable(id: PaletteId) {
   return t;
 }
 
-const BASE: Record<Material, number> = { wool: 0.3, curl: 0.28, band: 0.32, drift: 0.3, face: 0.36, horn: 0.34, ring: 0.36, ringBand: 0.3, ray: 0.3 };
+const BASE: Record<Material, number> = { wool: 0.3, curl: 0.28, band: 0.32, drift: 0.3, face: 0.36, horn: 0.34, ring: 0.54, ringBand: 0.42, ray: 0.46 };
 const BASES = MATERIALS.map(m => BASE[m]);
 /**
  * Fills frame.rgb (and lowers alpha with depth). sunPower: share of the sun that already exists, 0…1.

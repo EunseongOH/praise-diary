@@ -46,7 +46,7 @@ export class ArtworkHost {
   private newQuality() { return new Quality(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, this.options.fps); }
   private measure() {
     const css = this.root.clientWidth; if (!css) return false;
-    const px = this.quality.pixels(css), changed = px !== this.flat.width || css !== this.css; this.css = css;
+    const px = this.quality.pixels(css), changed = px !== this.flat.width || px !== this.flat.height || css !== this.css; this.css = css;
     if (changed) { this.canvas.resize(px); if (this.gl) this.gl.resize(px); }
     return changed;
   }
