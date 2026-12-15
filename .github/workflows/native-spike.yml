@@ -15,6 +15,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: node native-spike/scripts/check-production-isolation.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -60,8 +63,18 @@ jobs:
       - run: npm --prefix native-spike run build
       - run: npm run android:init && npm run android:sync
         working-directory: native-spike
-      - run: ./gradlew assembleDebug --no-daemon
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Assemble QA APK with bounded rate-limit retry
         working-directory: native-spike/android
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle-attempt.log"; then exit 0; fi
+            if ! grep -Eq '429|Too Many Requests|503 Service Unavailable' "$RUNNER_TEMP/gradle-attempt.log"; then exit 1; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep "$((attempt * 30))"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: dajeongrok-native-QA-android-debug

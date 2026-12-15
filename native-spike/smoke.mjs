@@ -49,6 +49,15 @@ try {
   await page.getByRole('button',{name:'나중에 하기'}).click();
   await page.getByTestId('guest-continue').waitFor();
   assert.equal(await page.getByText('가상 칭찬 테스트',{exact:true}).count(),1);
+  await page.goto('http://127.0.0.1:4188/product-qa.html');
+  await page.getByLabel('나에게 남길 칭찬').fill('공통 화면 가상 기록 237');
+  await page.getByRole('button',{name:'칭찬 남기기',exact:true}).click();
+  await page.getByTestId('shared-saved').waitFor({timeout:45000});
+  await page.getByText('1일의 칭찬',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'내가 남긴 칭찬 보기'}).click();
+  await page.locator('.diary-list').waitFor();
+  await page.getByRole('button',{name:'도감',exact:true}).click();
+  await page.locator('.collection-screen').waitFor();
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Browser smoke passed; physical-device GPU, keyboard IME and native lifecycle remain unverified.');
 } finally { await browser?.close(); await new Promise(resolve=>server.httpServer.close(resolve)); }

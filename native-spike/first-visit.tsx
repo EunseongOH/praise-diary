@@ -1,25 +1,10 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Capacitor } from '@capacitor/core';
-import { androidGuestVault } from './guest/android-vault';
-import { firstRecordFlow, type FirstRecord, type GuestState } from './guest/first-record.mjs';
-import { encryptedVault } from './guest/vault.mjs';
-import { createFirstVisit } from './guest/startup.mjs';
+import { type FirstRecord, type GuestState } from './guest/first-record.mjs';
+import { android, visit } from './guest/qa-session';
 import './first-visit.css';
 
-// QA-only ephemeral storage: synthetic text only; never use this adapter in production.
-// No IndexedDB/localStorage, persistent keys, server or sign-in SDK.
-const android=Capacitor.getPlatform()==='android';
-const visit=createFirstVisit(async()=>{
-  if(android)return firstRecordFlow(androidGuestVault()); // no plaintext/memory fallback on Android
-  const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-  let token:string|null=null;
-  return firstRecordFlow(encryptedVault({
-    async read(){return token;},
-    async compareAndSwap(expected,next){if(token!==expected)return false;token=next;return true;}
-  },key));
-});
 const Artwork=lazy(()=>import('./first-artwork'));
 class ArtworkBoundary extends Component<{children:ReactNode},{failed:boolean}> {
   state={failed:false};
