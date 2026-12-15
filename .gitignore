@@ -45,6 +45,10 @@ dist-real-check/
 artifacts/glass-lab/
 dist-glass-lab/
 
+# January artwork engine lab (npm run review:january-lab regenerates it)
+artifacts/january-lab/
+dist-january-lab/
+
 # Opt-in 3D integration E2E is always rebuilt from source
 dist-glass-integration/
 
