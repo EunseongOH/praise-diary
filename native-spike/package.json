@@ -1,0 +1,20 @@
+{
+  "name": "dajeongrok-native-spike",
+  "private": true,
+  "version": "0.0.1",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && vite build --config vite.config.mts",
+    "android:init": "cap add android",
+    "ios:init": "cap add ios",
+    "android:sync": "cap sync android",
+    "ios:sync": "cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.7.1",
+    "@capacitor/android": "8.7.1",
+    "@capacitor/ios": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  }
+}

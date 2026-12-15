@@ -1,0 +1,8 @@
+{
+  "appId": "com.dajeongrok.spike",
+  "appName": "Dajeongrok QA",
+  "webDir": "www",
+  "server": {
+    "allowNavigation": []
+  }
+}

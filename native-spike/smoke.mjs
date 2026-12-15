@@ -1,0 +1,36 @@
+import { chromium } from '@playwright/test';
+import { preview } from 'vite';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+const server=await preview({configFile:fileURLToPath(new URL('./vite.config.mts',import.meta.url)),preview:{host:'127.0.0.1',port:4188,strictPort:true}});
+let browser;
+try {
+  browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  const errors=[], external=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>{
+    if (new URL(route.request().url()).origin==='http://127.0.0.1:4188') return route.continue();
+    external.push(route.request().url());return route.abort();
+  });
+  await page.goto('http://127.0.0.1:4188');
+  await page.locator('[data-testid="flake-canvas"]').waitFor({timeout:45000});
+  await page.waitForFunction(()=>{
+    const c=document.querySelector('[data-testid="flake-canvas"]');
+    if(!c?.width||!c?.height)return false;
+    const ctx=c.getContext('2d');if(!ctx)return false;
+    const pixels=ctx.getImageData(0,0,c.width,c.height).data;
+    let n=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>20&&++n>=20)return true;}return false;
+  },{},{timeout:45000});
+  await page.getByRole('button',{name:'유리병',exact:true}).click();
+  await page.locator('[data-engine]').first().waitFor({timeout:30000});
+  // SVG fallback alone is not a 3D pass.
+  await page.locator('.rediscover-jar__canvas').waitFor({timeout:30000});
+  await page.getByRole('button',{name:'쪽지 꺼내기'}).click();
+  await page.getByText('꺼내기 완료',{exact:true}).waitFor({timeout:15000});
+  await page.getByRole('button',{name:'한글 입력'}).click();
+  await page.locator('textarea').fill('가상 테스트 문장');
+  assert.equal(await page.locator('textarea').inputValue(),'가상 테스트 문장');
+  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+  console.log('Browser smoke passed; physical-device GPU, keyboard IME and native lifecycle remain unverified.');
+} finally { await browser?.close(); await new Promise(resolve=>server.httpServer.close(resolve)); }
