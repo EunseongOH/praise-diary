@@ -68,6 +68,33 @@ jobs:
           path: native-spike/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+  android-recovery:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: dajeongrok-native-QA-android-debug
+          path: native-spike/qa-apk
+      - name: Enable KVM access for disposable emulator
+        run: |
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Android emulator persistence and process death
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: node native-spike/scripts/android-recovery.mjs
   ios-simulator:
     needs: browser
     runs-on: macos-15
