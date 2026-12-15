@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - run: node --test native-spike/guest/*.test.mjs
       - run: npm ci --no-audit --no-fund
       - run: npm --prefix native-spike install --no-audit --no-fund
       - run: npm --prefix native-spike run build
@@ -43,7 +44,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Install Android SDK command-line tools and platform 36
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          accept-android-sdk-licenses: 'true'
+      - run: sdkmanager --version
+      - run: java -version
       - run: npm ci --no-audit --no-fund
       - uses: actions/download-artifact@v4
         with:
