@@ -31,6 +31,24 @@ try {
   await page.getByRole('button',{name:'한글 입력'}).click();
   await page.locator('textarea').fill('가상 테스트 문장');
   assert.equal(await page.locator('textarea').inputValue(),'가상 테스트 문장');
+  // Independently load the lightweight first-visit page; block its artwork module until save.
+  let release; const gate=new Promise(resolve=>{release=resolve;});
+  let artRequested=0;
+  await page.route('**/assets/first-artwork-*.js',async route=>{artRequested++;await gate;await route.continue();});
+  await page.goto('http://127.0.0.1:4188/first-visit.html');
+  await page.getByTestId('first-input').fill('가상 칭찬 테스트');
+  assert.equal(artRequested,0);
+  assert.equal(await page.getByTestId('link-offer').count(),0);
+  await page.getByTestId('first-save').click();
+  await page.getByTestId('first-saved').waitFor();
+  assert.equal(await page.getByTestId('link-offer').count(),0);
+  release();
+  await page.getByTestId('artwork-confirm').waitFor({timeout:45000});
+  await page.getByTestId('artwork-confirm').click();
+  await page.getByTestId('link-offer').waitFor();
+  await page.getByRole('button',{name:'나중에 하기'}).click();
+  await page.getByTestId('guest-continue').waitFor();
+  assert.equal(await page.getByText('가상 칭찬 테스트',{exact:true}).count(),1);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Browser smoke passed; physical-device GPU, keyboard IME and native lifecycle remain unverified.');
 } finally { await browser?.close(); await new Promise(resolve=>server.httpServer.close(resolve)); }

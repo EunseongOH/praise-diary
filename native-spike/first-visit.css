@@ -1,0 +1,6 @@
+html,body{margin:0;background:#1E1C27;color:#E9E4F2}
+.first-qa{box-sizing:border-box;max-width:520px;margin:auto;padding:calc(env(safe-area-inset-top,0px) + 20px) 20px calc(env(safe-area-inset-bottom,0px) + 24px);font-family:system-ui,sans-serif;line-height:1.6}
+.first-qa h1{font-size:22px}.first-qa h2{font-size:18px}.first-qa p{overflow-wrap:anywhere}.first-qa header p,.first-qa>p{font-size:13px;color:#B8AEC8}.first-qa a{color:#D3C2EF}
+.first-qa label,.first-qa textarea{display:block;width:100%;box-sizing:border-box}.first-qa textarea{min-height:160px;margin:8px 0;padding:12px;font:inherit;color:inherit;background:#282631;border:1px solid #82778F;border-radius:8px}
+.first-qa button{display:block;width:100%;min-height:48px;margin:8px 0;padding:8px 12px;font:inherit;color:inherit;background:#302A3A;border:1px solid #82778F;border-radius:8px}.first-qa button:disabled{opacity:.55}
+.first-qa dl{display:grid;grid-template-columns:1fr auto;gap:8px;font-size:13px}.first-qa dd{margin:0}

@@ -14,5 +14,8 @@ export default defineConfig({
     'import.meta.env.VITE_GLASS_3D': JSON.stringify('1'),
     'import.meta.env.VITE_SNOWFLAKE_COMPLETION_REPLAY': JSON.stringify('0'),
   },
-  build: { outDir: 'www', emptyOutDir: true },
+  build: { outDir: 'www', emptyOutDir: true, rollupOptions: { input: {
+    graphics: fileURLToPath(new URL('./index.html', import.meta.url)),
+    firstVisit: fileURLToPath(new URL('./first-visit.html', import.meta.url)),
+  } } },
 });

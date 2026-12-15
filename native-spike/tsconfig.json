@@ -1,7 +1,7 @@
 {
   "extends": "../tsconfig.json",
   "include": [
-    "main.tsx"
+    "main.tsx", "first-visit.tsx", "first-artwork.tsx"
   ],
   "compilerOptions": {
     "types": [
