@@ -95,4 +95,7 @@ for (const { slug, title, file } of sources) {
 const home = '<p>다정록의 이용약관과 개인정보 처리방침을 확인할 수 있습니다.</p>' +
   '<p><a href="/terms">이용약관 전문 보기</a></p><p><a href="/privacy">개인정보 처리방침 전문 보기</a></p>';
 fs.writeFileSync(path.join(out, 'index.html'), page('서비스 안내', home), 'utf8');
-console.log('Built ' + (1 + sources.length * (1 + archived.length)) + ' legal-only HTML pages in dist-legal (not published).');
+// Public marketing image only; never copy arbitrary files from the repository.
+fs.mkdirSync(path.join(out, 'og'), { recursive: true });
+fs.copyFileSync(path.join(root, 'docs/marketing/share-og/share-2026-12-15.webp'), path.join(out, 'og', 'share-2026-12-15.webp'));
+console.log('Built ' + (1 + sources.length * (1 + archived.length)) + ' legal HTML pages and approved share image in dist-legal (not published).');
