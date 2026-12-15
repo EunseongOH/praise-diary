@@ -17,10 +17,12 @@ test('only explicitly approved release can collect analytics; all private modes 
   }
   assert.throws(()=>resolveBehaviorAnalytics('release',config,{releaseEvidence:{privacyTermsPublished:true}}),/not approved/);
 });
-test('four operator-issued links are distinct HTTPS links; expected UTM mapping is round-trippable',()=>{
-  const {links,medium,name,content}=manifest.campaign;
-  assert.deepEqual(Object.keys(links).sort(),['instagram','tiktok','x','youtube']);
-  assert.equal(new Set(Object.values(links)).size,4);
+test('five operator-issued links are distinct HTTPS links; expected UTM mapping is round-trippable',()=>{
+  const {links,medium,name,content,ogImageUrl}=manifest.campaign;
+  assert.deepEqual(Object.keys(links).sort(),['instagram','threads','tiktok','x','youtube']);
+  assert.equal(new Set(Object.values(links)).size,5);
+  // Links record the OG image the issuing screen used.
+  assert.ok(fs.readFileSync(new URL('../src/screens/CampaignShareQA.tsx',import.meta.url),'utf8').includes(`const SHARE_OG_IMAGE_URL = '${ogImageUrl}';`));
   for(const [source,url] of Object.entries(links)){
     assert.match(url,/^https:\/\/tossminiapp\.com\/s\/[A-Za-z0-9]+$/);
     assert.deepEqual(readLaunchCampaign(campaignDeepLink({source,medium,campaign:name,content})),{utm_source:source,utm_medium:medium,utm_campaign:name,utm_content:content});

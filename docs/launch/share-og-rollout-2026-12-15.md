@@ -45,7 +45,29 @@ https://tossminiapp.com/s/BCp6xbws
 
 ## 5. 실행 결과
 
-main 병합 뒤 실행한 결과(Vercel 배포, 검수 번들, 발급 링크, 미리보기·진입 검수)는 후속 문서 PR에서 이 절에 추가한다. 이 절에 기록되지 않은 항목은 미검증이다.
+2026-12-15 실행 결과. 여기에 PASS로 적지 않은 항목은 미검증이다.
+
+**코드·CI**: PR #97 → main `2447a78` (PR 마지막 커밋 5aa6c46). 로컬 `npm ci`, `npm run check` EXIT 0, `test:ait` 6/6, `check:secrets` PASS. PR CI `check` PASS.
+
+**이미지 호스팅 (PASS)**: Vercel `dajeongrok-legal` 운영 deployment `dpl_DDbnwGPzGG1urr7rBCJU5t2PpMJ8`(`--prod --skip-domain` → 바이트 비교 → `promote`). 롤백 대상 `dpl_DvDvkHkQk8aSsCbq9beXLcvVSqaZ`(2026-12-12 게시본). 공개 주소는 인증 없이 HTTPS 200, `image/webp`, 24,750 B, 1200×600, sha256 원본과 같음, 리디렉션 없음. 카카오·페이스북·트위터 크롤러 User-Agent도 200. 브라우저 표시 정상. `/`, `/terms`, `/privacy`, `/terms-2026-12-10`, `/privacy-2026-12-10`은 배포 전후 바이트가 같다.
+
+**검수 번들 (PASS)**: sandbox, `doNotSubmit: true`, 분석·알림 OFF, Firebase·Functions 주소 0건, 경로 역슬래시 0, dist와 일치. `dajeongrok.ait` 5,142,047 B, sha256 `b3f01ebce6193302dc14f54491460b6312d7cb7509f852fd7fb728eb3dea33b9`, commit `2447a78`, SDK 3.12.0. 콘솔 버전 20261215-23, deploymentId `01a27953-38a1-715d-97f9-cec68259552c`, CREATED, 테스트 푸시 발송. 검수 요청하지 않았다. 운영 라이브 번들은 20261213-22 그대로.
+
+**발급 링크**: 운영자가 위 번들에서 SDK로 발급(2026-12-15).
+
+| 채널 | 발급 URL | og:image (HTTP) | 운영 앱 랜딩·UTM (HTTP) | 카카오톡 미리보기 | 실기기 진입 | 콘솔 UTM 수신 |
+|---|---|---|---|---|---|---|
+| Instagram | https://tossminiapp.com/s/lpDLS9Ke | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| TikTok | https://tossminiapp.com/s/bvMxfBi2 | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| YouTube | https://tossminiapp.com/s/PizmClu3 | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| X | https://tossminiapp.com/s/zbkMnFFv | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+| Threads | https://tossminiapp.com/s/vRaeAVtn | PASS | PASS | 확정 이미지 표시(운영자 보고) | 미검증 | 미검증 |
+
+- 새 링크 구조: `tossminiapp.com/s/X` → `minion.toss.im/X` → 크롤러에는 `og.toss.im/?returnUrl=minion.toss.im/Y&title=다정록&description=오늘의 칭찬이 작품으로 피어나는 곳&imageUrl=<확정 이미지>&appsintoss_launch_url=https://tossminiapp.com/d/dajeongrok/launch?path=?utm_…` (og:image·twitter:image = 확정 이미지). 모바일 브라우저 User-Agent로 따라가면 `tossminiapp.com/d/dajeongrok/launch?path=?utm_source=<채널>&utm_medium=organic_social&utm_campaign=launch_2026_12&utm_content=profile_01&referrer=ext.appsintoss.sdk_share`에 도착한다. `_deploymentId` 없음.
+- `ogImageUrl` 없이 발급한 2026-12-12 링크는 토스가 자동 생성한 이미지(`s3…/share-og/108416/v4/…png`)를 쓰고 `og.toss.im`을 거치지 않는다. 이미지 지정 여부가 링크 구조 자체를 바꾸므로, **기존 링크는 이미지가 바뀌지 않는다.** 프로필 링크를 새 링크로 교체해야 한다.
+- **카카오톡 미리보기:** 2026-12-15 운영자가 카카오톡에서 확정 이미지로 바뀐 것을 확인했다고 보고했다(어느 채널 링크로 봤는지는 따로 기록하지 않음. 5개 링크의 OG 메타데이터는 채널만 다르고 같다). WebP를 PNG로 바꿀 필요는 없다.
+- HTTP 확인은 크롤러가 받는 메타데이터와 이미지 접근까지다. 카카오가 WebP를 실제 썸네일로 보여 주는지는 카카오톡 또는 카카오 공유 디버거(카카오 계정 로그인 필요)에서 확인해야 한다. 썸네일이 비면 같은 그림을 PNG로 바꿔(§6 절차) 다시 발급한다.
+- 이전 링크(2026-12-12, 기본 이미지): Instagram `BCp6xbws`, YouTube `b9LGxaUr`, TikTok `tTONhdcl`, X `F0jqXIf6`(모두 `https://tossminiapp.com/s/` 뒤). 계속 운영 앱으로 연결된다.
 
 ## 6. 다음에 이미지를 바꿀 때
 
