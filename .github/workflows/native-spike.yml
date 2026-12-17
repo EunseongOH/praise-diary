@@ -133,9 +133,9 @@ jobs:
       - run: npm --prefix native-spike run build
       - run: npm run ios:init && npm run ios:sync
         working-directory: native-spike
-      - name: Build unsigned simulator app
+      - name: Build ad-hoc signed simulator app (no distribution credentials)
         working-directory: native-spike
-        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -derivedDataPath DerivedData build
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -derivedDataPath DerivedData build
       - name: iOS disposable simulator native storage recovery
         working-directory: native-spike
         run: node scripts/ios-recovery.mjs DerivedData/Build/Products/Debug-iphonesimulator/App.app

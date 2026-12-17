@@ -95,6 +95,7 @@ try {
   // Writer back must not discard a draft until explicitly confirmed.
   await page.getByRole('button',{name:'칭찬 남기기',exact:true}).click();
   await body.fill('취소 검수 전용');
+  await page.getByTestId('qa-draft-status').getByText('임시 저장됨',{exact:true}).waitFor();
   await page.getByRole('button',{name:'뒤로가기'}).click();
   await page.getByRole('button',{name:'계속 작성'}).click();
   assert.equal(await body.inputValue(),'취소 검수 전용');

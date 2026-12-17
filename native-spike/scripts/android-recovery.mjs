@@ -164,6 +164,41 @@ try{
   for(const s of [marker,second,third,fourth])assert.ok(!updatedDb.includes(Buffer.from(s)),'plaintext in DB');
   console.log('Shared writer native append, per-day list, exact reader and process-death recovery PASS');
 
+  // Existing journal is unchanged by draft writes. Confirm the ack before killing the app.
+  const fifth='QA draft process death synthetic 7395',draftFile='no_backup/guest-draft-v1.enc';
+  await open('product-qa.html',testId('shared-saved'));
+  await click('button[aria-label="칭찬 남기기"]');
+  await wait(exists(testId('shared-writer')),'draft writer ready');
+  await fill('textarea[aria-label="나에게 남길 칭찬"]',fifth);
+  await wait(content(testId('qa-draft-status'),'임시 저장됨'),'native draft acknowledgement');
+  const draftCipher=adb('shell','run-as',pkg,'cat',draftFile);
+  assert.ok(JSON.parse(draftCipher).ct&&!draftCipher.includes(fifth));
+  assert.deepEqual(binary('exec-out','run-as',pkg,'cat','no_backup/guest-journal-v1.sqlite'),updatedDb);
+  assert.equal(vault(),first);
+  stop();page=await connect();await open('product-qa.html',testId('shared-writer'));
+  await wait(`document.querySelector('textarea[aria-label="나에게 남길 칭찬"]')?.value===${JSON.stringify(fifth)}`,'draft restored after force-stop');
+  await click('.writer-layout .ui-button--full');
+  await wait(exists(testId('shared-saved')),'draft committed');
+  stop();page=await connect();await open('product-qa.html',testId('shared-saved'));
+  assert.equal(await page.evaluate(exists(testId('shared-writer'))),false);
+  await open('journal-qa.html',testId('journal-count'));
+  await wait(content(testId('journal-count'),'5개 기록'),'exactly one additional record');
+  await wait(content(testId('journal-records'),fifth),'committed draft restored');
+  assert.equal(vault(),first);
+  console.log('Independent encrypted draft, force-stop restore, one-time commit and cleared-draft restart PASS');
+
+
+  stop();
+  const finalDb=binary('exec-out','run-as',pkg,'cat','no_backup/guest-journal-v1.sqlite');
+  adb('shell','run-as',pkg,'sh','-c',"'printf corrupt > no_backup/guest-draft-v1.enc'");
+  page=await connect();await open('product-qa.html',testId('shared-saved'));
+  await wait(content('[role="alert"]','임시 저장을 확인하지 못했어요'),'draft corruption feedback');
+  await click('button[aria-label="칭찬 남기기"]');
+  assert.equal(await page.evaluate(exists(testId('shared-writer'))),false);
+  assert.equal(adb('shell','run-as',pkg,'cat',draftFile),'corrupt');
+  assert.deepEqual(binary('exec-out','run-as',pkg,'cat','no_backup/guest-journal-v1.sqlite'),finalDb);
+  assert.equal(vault(),first);
+  console.log('Corrupt draft fails closed; existing journal remains readable PASS');
   stop();
   adb('shell','run-as',pkg,'sh','-c',"'printf corrupt > no_backup/guest-journal-v1.sqlite'");
   page=await connect();await open('product-qa.html',testId('journal-recovery'));

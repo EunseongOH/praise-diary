@@ -7,6 +7,7 @@ import UIKit
 
 private enum GuestStorageError: Error {
     case invalid, unavailable, conflict, missingKey, missingFile, oversized, corrupt, full
+    case keychainRead(OSStatus), keychainAdd(OSStatus)
 }
 
 private let guestIO = DispatchQueue(label: "com.dajeongrok.spike.guest-storage")
@@ -86,7 +87,8 @@ private struct SealedStore {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data, data.count == 32 else {
+        guard status == errSecSuccess else { throw GuestStorageError.keychainRead(status) }
+        guard let data = result as? Data, data.count == 32 else {
             throw GuestStorageError.unavailable
         }
         return SymmetricKey(data: data)
@@ -99,7 +101,8 @@ private struct SealedStore {
         request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         request[kSecValueData as String] = bytes
         // Never update or delete an existing key. A collision is a failure, not recovery.
-        guard SecItemAdd(request as CFDictionary, nil) == errSecSuccess else { throw GuestStorageError.unavailable }
+        let status = SecItemAdd(request as CFDictionary, nil)
+        guard status == errSecSuccess else { throw GuestStorageError.keychainAdd(status) }
         return key
     }
 
@@ -250,6 +253,7 @@ private struct GuestJournal {
 }
 
 private func firstStore(_ paths: QAPaths) -> SealedStore { SealedStore(paths: paths, name: "guest-first-v1", maxBytes: maxRecordBytes) }
+private func draftStore(_ paths: QAPaths) -> SealedStore { SealedStore(paths: paths, name: "guest-draft-v1", maxBytes: maxRecordBytes) }
 private func journalStore(_ paths: QAPaths) -> GuestJournal {
     GuestJournal(store: SealedStore(paths: paths, name: "guest-journal-v1", maxBytes: maxJournalBytes))
 }
@@ -285,6 +289,40 @@ public final class QAGuestVaultPlugin: CAPPlugin, CAPBridgedPlugin {
                 let committed = try firstStore(QAPaths.native()).compareAndSwap(expected: expected, value: value)
                 call.resolve(["committed": committed])
             } catch { call.reject("guest_vault_write_failed") }
+        }
+    }
+}
+
+@objc(QAGuestDraftPlugin)
+public final class QAGuestDraftPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "QAGuestDraftPlugin"
+    public let jsName = "GuestDraft"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compareAndSwap", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func read(_ call: CAPPluginCall) {
+        guestIO.async {
+            do {
+                let snapshot = try draftStore(QAPaths.native()).read()
+                call.resolve(["token": snapshot.token.map { $0 as Any } ?? NSNull(), "value": snapshot.value.map { $0 as Any } ?? NSNull()])
+            } catch { call.reject("guest_draft_unreadable") }
+        }
+    }
+
+    @objc func compareAndSwap(_ call: CAPPluginCall) {
+        guard let raw = call.options["expected"],
+              raw is NSNull || raw is String,
+              let value = call.options["value"] as? [String: Any] else {
+            call.reject("guest_draft_invalid"); return
+        }
+        let expected = raw as? String
+        guestIO.async {
+            do {
+                let committed = try draftStore(QAPaths.native()).compareAndSwap(expected: expected, value: value)
+                call.resolve(["committed": committed])
+            } catch { call.reject("guest_draft_write_failed") }
         }
     }
 }
@@ -328,6 +366,7 @@ public final class QAGuestBridgeViewController: CAPBridgeViewController {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(QAGuestVaultPlugin())
         bridge?.registerPluginInstance(QAGuestJournalPlugin())
+        bridge?.registerPluginInstance(QAGuestDraftPlugin())
         #if DEBUG && targetEnvironment(simulator)
         NativeStoreSelfTest.runIfRequested()
         #endif
@@ -344,7 +383,7 @@ private enum NativeStoreSelfTest {
               let phaseArg = args.first(where: { $0.hasPrefix("--dj-store-phase=") }) else { return }
         let run = String(runArg.dropFirst("--dj-store-run=".count))
         let phase = String(phaseArg.dropFirst("--dj-store-phase=".count))
-        guard uuid(run), ["write", "read", "corrupt-journal", "corrupt-first"].contains(phase),
+        guard uuid(run), ["write", "read", "corrupt-draft", "corrupt-journal", "corrupt-first"].contains(phase),
               Bundle.main.bundleIdentifier == "com.dajeongrok.spike" else { return }
         guestIO.async {
             do {
@@ -357,8 +396,17 @@ private enum NativeStoreSelfTest {
                     try execute(phase: phase, paths: paths)
                     try Data(("PASS:" + phase).utf8).write(to: result, options: [.atomic])
                 } catch {
-                    // Fail with a phase marker only. No record, key, or payload is logged.
-                    try Data(("FAIL:" + phase).utf8).write(to: result, options: [.atomic])
+                    // Only a fixed error category / numeric status; no payload, path or key.
+                    let code: String
+                    switch error {
+                    case GuestStorageError.keychainRead(let status): code = "keychain-read-\(status)"
+                    case GuestStorageError.keychainAdd(let status): code = "keychain-add-\(status)"
+                    case let storage as GuestStorageError: code = String(describing: storage)
+                    default:
+                        let ns = error as NSError
+                        code = "native-error-\(ns.code)"
+                    }
+                    try Data(("FAIL:" + phase + ":" + code).utf8).write(to: result, options: [.atomic])
                 }
             } catch { NSLog("QA self-test could not write result marker") }
         }
@@ -391,6 +439,8 @@ private enum NativeStoreSelfTest {
     private static func execute(phase: String, paths: QAPaths) throws {
         let first = firstStore(paths)
         let journal = journalStore(paths)
+        let draft = draftStore(paths)
+        let draftObject: [String: Any] = ["version": 1, "guest": guest, "revision": 1, "draft": ["phase": "editing", "updatedAt": 1797436800000 as Int64, "record": try records[2].object()]]
         let expected = try encoded(firstState())
         let garbage = Data("corrupt".utf8)
 
@@ -409,6 +459,11 @@ private enum NativeStoreSelfTest {
             try mustFail { _ = try journal.append(guest: guest, record: changed) }
             try mustFail { _ = try journal.list(guest: other) }
             try check(journal.list(guest: guest) == records)
+            let journalBytes = try Data(contentsOf: journal.store.file)
+            try check(draft.read().value == nil)
+            try check(draft.compareAndSwap(expected: nil, value: draftObject))
+            try check(!draft.compareAndSwap(expected: "wrong-token", value: draftObject))
+            try check(Data(contentsOf: journal.store.file) == journalBytes)
             try check(Data(contentsOf: first.file) == firstBytes)
             // Only run-specific test objects are manipulated. Missing key/file is not a fresh store.
             let absentKey = SealedStore(paths: paths, name: "selftest-missing-key", maxBytes: maxRecordBytes)
@@ -428,10 +483,22 @@ private enum NativeStoreSelfTest {
             try check(journal.list(guest: guest) == records)
             let firstBytes = try Data(contentsOf: first.file)
             let journalBytes = try Data(contentsOf: journal.store.file)
+            let draftBytes = try Data(contentsOf: draft.file)
+            guard let recoveredDraft = try draft.read().value else { throw GuestStorageError.corrupt }
+            try check(encoded(recoveredDraft) == encoded(draftObject))
             for record in records {
                 let text = Data(record.body.utf8)
-                try check(firstBytes.range(of: text) == nil && journalBytes.range(of: text) == nil)
+                try check(firstBytes.range(of: text) == nil && journalBytes.range(of: text) == nil && draftBytes.range(of: text) == nil)
             }
+        case "corrupt-draft":
+            let firstBytes = try Data(contentsOf: first.file)
+            let journalBytes = try Data(contentsOf: journal.store.file)
+            try garbage.write(to: draft.file, options: [.atomic, .completeFileProtection])
+            try mustFail { _ = try draft.read() }
+            try mustFail { _ = try draft.compareAndSwap(expected: nil, value: draftObject) }
+            try check(Data(contentsOf: draft.file) == garbage)
+            try check(Data(contentsOf: first.file) == firstBytes)
+            try check(Data(contentsOf: journal.store.file) == journalBytes)
         case "corrupt-journal":
             let firstBytes = try Data(contentsOf: first.file)
             try garbage.write(to: journal.store.file, options: [.atomic, .completeFileProtection])

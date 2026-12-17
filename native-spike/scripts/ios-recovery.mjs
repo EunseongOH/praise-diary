@@ -40,7 +40,7 @@ try {
     while(Date.now()<end){
       if(existsSync(result)){
         const status=readFileSync(result,'utf8');
-        if(status==='FAIL:'+name)throw Error('Native storage self-test failed: '+name);
+        if(status==='FAIL:'+name||status.startsWith('FAIL:'+name+':'))throw Error('Native storage self-test failed: '+status);
         if(status==='PASS:'+name){console.log('iOS simulator native storage '+name+' PASS');return;}
       }
       await pause(500);
@@ -48,13 +48,15 @@ try {
     throw Error('No native self-test result: '+name);
   }
   await phase('write');
-  const a=readFileSync(first),b=readFileSync(journal);
-  assert.ok(a.subarray(0,6).equals(Buffer.from('DJIOS1'))&&b.subarray(0,6).equals(Buffer.from('DJIOS1')));
+  const a=readFileSync(first),b=readFileSync(journal),draft=join(testDir,'guest-draft-v1.enc'),d=readFileSync(draft);
+  assert.ok(a.subarray(0,6).equals(Buffer.from('DJIOS1'))&&b.subarray(0,6).equals(Buffer.from('DJIOS1'))&&d.subarray(0,6).equals(Buffer.from('DJIOS1')));
   for(const needle of ['QA iOS first synthetic 5811','QA iOS same day synthetic 5812','QA iOS prior day synthetic 5813']){
-    assert.ok(!a.includes(Buffer.from(needle))&&!b.includes(Buffer.from(needle)),'Plaintext payload in encrypted snapshot');
+    assert.ok(!a.includes(Buffer.from(needle))&&!b.includes(Buffer.from(needle))&&!d.includes(Buffer.from(needle)),'Plaintext payload in encrypted snapshot');
   }
   await phase('read');
-  assert.deepEqual(readFileSync(first),a);assert.deepEqual(readFileSync(journal),b);
+  assert.deepEqual(readFileSync(first),a);assert.deepEqual(readFileSync(journal),b);assert.deepEqual(readFileSync(draft),d);
+  await phase('corrupt-draft');
+  assert.equal(readFileSync(draft,'utf8'),'corrupt');assert.deepEqual(readFileSync(first),a);assert.deepEqual(readFileSync(journal),b);
   await phase('corrupt-journal');
   assert.equal(readFileSync(journal,'utf8'),'corrupt');assert.deepEqual(readFileSync(first),a);
   await phase('corrupt-first');

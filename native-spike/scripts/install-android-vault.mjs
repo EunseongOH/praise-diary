@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void onCreate(Bundle savedInstanceState) {
         registerPlugin(GuestVaultPlugin.class);
         registerPlugin(GuestJournalPlugin.class);
+        registerPlugin(GuestDraftPlugin.class);
         super.onCreate(savedInstanceState);
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
@@ -37,9 +38,11 @@ public class MainActivity extends BridgeActivity {
     }
 }
 `;
-if(original!==replacement&&original!==previous&&!/^package com\.dajeongrok\.spike;\s+import com\.getcapacitor\.BridgeActivity;\s+public class MainActivity extends BridgeActivity\s*\{\s*\}\s*$/.test(original))throw Error('Unexpected MainActivity; review before registering plugin');
+const previousJournal=replacement.replace("        registerPlugin(GuestDraftPlugin.class);\n","");
+if(original!==replacement&&original!==previousJournal&&original!==previous&&!/^package com\.dajeongrok\.spike;\s+import com\.getcapacitor\.BridgeActivity;\s+public class MainActivity extends BridgeActivity\s*\{\s*\}\s*$/.test(original))throw Error('Unexpected MainActivity; review before registering plugin');
 await copyFile(path.join(root,'native/android/GuestVaultPlugin.java'),path.join(java,'GuestVaultPlugin.java'));
 await copyFile(path.join(root,'native/android/GuestJournalPlugin.java'),path.join(java,'GuestJournalPlugin.java'));
+await copyFile(path.join(root,'native/android/GuestDraftPlugin.java'),path.join(java,'GuestDraftPlugin.java'));
 if(original!==replacement)await writeFile(main,replacement);
 console.log('Installed QA GuestVault native bridge');
 
