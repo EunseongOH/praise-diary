@@ -1,6 +1,6 @@
 // CI only: create and destroy a dedicated new simulator, never touch physical devices or an existing simulator.
 import {execFileSync} from 'node:child_process';
-import {readFileSync,existsSync} from 'node:fs';
+import {readFileSync,existsSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -61,7 +61,52 @@ try {
   assert.equal(readFileSync(journal,'utf8'),'corrupt');assert.deepEqual(readFileSync(first),a);
   await phase('corrupt-first');
   assert.equal(readFileSync(first,'utf8'),'corrupt');
-  console.log('iOS native Keychain/CryptoKit storage, process death, idempotency, scope and fail-closed corruption checks PASS. No physical-device or UI-bridge claim.');
+  console.log('iOS native Keychain/CryptoKit storage, process death, idempotency, scope and fail-closed corruption checks PASS.');
+  // Native self test above uses another Keychain namespace/dir. Now exercise the actual
+  // product URL and bridge on this brand-new simulator's otherwise empty local QA storage.
+  const productDir=join(container,'Library','Application Support','DajeongrokGuestQA-v1');
+  const productResult=join(container,'Library','Application Support','DajeongrokProductSelfTest-'+run,'result.txt');
+  const productFirst=join(productDir,'guest-first-v1.enc'),productJournal=join(productDir,'guest-journal-v1.enc'),productDraft=join(productDir,'guest-draft-v1.enc');
+  assert.ok(!existsSync(productFirst)&&!existsSync(productJournal)&&!existsSync(productDraft),'Refusing non-empty product QA store');
+  async function productPhase(name,alreadyStopped=false){
+    if(!alreadyStopped)sim('terminate',udid,pkg);
+    sim('launch',udid,pkg,'--dj-ui-run='+run,'--dj-ui-phase='+name);
+    const end=Date.now()+180000;
+    while(Date.now()<end){
+      if(existsSync(productResult)){
+        const value=readFileSync(productResult,'utf8');
+        if(value.startsWith('FAIL:'+name+':'))throw Error('Product UI self-test failed: '+value);
+        if(value==='PASS:'+name){console.log('iOS product UI '+name+' PASS');return;}
+      }
+      await pause(500);
+    }
+    throw Error('No product UI self-test result: '+name);
+  }
+  await productPhase('seed');
+  const sourceFirst=readFileSync(productFirst),sourceJournal=readFileSync(productJournal);
+  await productPhase('draft-write');
+  const draftCipher=readFileSync(productDraft);
+  assert.ok(draftCipher.subarray(0,6).equals(Buffer.from('DJIOS1')));
+  for(const needle of ['QA iOS product recovered draft 6812','QA iOS draft title 6812'])assert.ok(!draftCipher.includes(Buffer.from(needle)));
+  assert.deepEqual(readFileSync(productFirst),sourceFirst);
+  assert.deepEqual(readFileSync(productJournal),sourceJournal);
+  await productPhase('draft-commit');
+  const committedJournal=readFileSync(productJournal),clearedDraft=readFileSync(productDraft);
+  assert.notDeepEqual(committedJournal,sourceJournal);
+  assert.notDeepEqual(clearedDraft,draftCipher);
+  assert.deepEqual(readFileSync(productFirst),sourceFirst);
+  for(const needle of ['QA iOS product seed 6811','QA iOS product recovered draft 6812','QA iOS draft title 6812'])assert.ok(!committedJournal.includes(Buffer.from(needle)));
+  await productPhase('verify');
+  assert.deepEqual(readFileSync(productJournal),committedJournal);
+  assert.deepEqual(readFileSync(productDraft),clearedDraft);
+  // Mutate only this newly generated disposable simulator, after terminating the app.
+  sim('terminate',udid,pkg);
+  writeFileSync(productDraft,'corrupt');
+  await productPhase('corrupt-draft',true);
+  assert.equal(readFileSync(productDraft,'utf8'),'corrupt');
+  assert.deepEqual(readFileSync(productFirst),sourceFirst);
+  assert.deepEqual(readFileSync(productJournal),committedJournal);
+  console.log('iOS product UI/Capacitor bridge draft process-death recovery, exact ID commit, cleared restart and corrupt draft refusal PASS. Simulator, not physical device.');
 }finally{
   try{sim('terminate',udid,pkg);}catch{}
   try{sim('shutdown',udid);}catch{}

@@ -4,6 +4,7 @@ import CryptoKit
 import Security
 import Capacitor
 import UIKit
+import WebKit
 
 private enum GuestStorageError: Error {
     case invalid, unavailable, conflict, missingKey, missingFile, oversized, corrupt, full
@@ -369,6 +370,7 @@ public final class QAGuestBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(QAGuestDraftPlugin())
         #if DEBUG && targetEnvironment(simulator)
         NativeStoreSelfTest.runIfRequested()
+        ProductDraftSelfTest.runIfRequested(webView)
         #endif
     }
 }
@@ -392,8 +394,9 @@ private enum NativeStoreSelfTest {
                 let paths = try QAPaths.make(directory: root.appendingPathComponent("DajeongrokNativeSelfTest-" + run, isDirectory: true),
                                              service: "com.dajeongrok.spike.ios.selftest." + run)
                 let result = paths.directory.appendingPathComponent("result.txt")
+                var stage = "start"
                 do {
-                    try execute(phase: phase, paths: paths)
+                    try execute(phase: phase, paths: paths, stage: &stage)
                     try Data(("PASS:" + phase).utf8).write(to: result, options: [.atomic])
                 } catch {
                     // Only a fixed error category / numeric status; no payload, path or key.
@@ -406,7 +409,7 @@ private enum NativeStoreSelfTest {
                         let ns = error as NSError
                         code = "native-error-\(ns.code)"
                     }
-                    try Data(("FAIL:" + phase + ":" + code).utf8).write(to: result, options: [.atomic])
+                    try Data(("FAIL:" + phase + ":" + stage + ":" + code).utf8).write(to: result, options: [.atomic])
                 }
             } catch { NSLog("QA self-test could not write result marker") }
         }
@@ -436,7 +439,7 @@ private enum NativeStoreSelfTest {
          "linkStatus": "pending", "accountUid": NSNull(), "backedUpRecordId": NSNull()]
     }
 
-    private static func execute(phase: String, paths: QAPaths) throws {
+    private static func execute(phase: String, paths: QAPaths, stage: inout String) throws {
         let first = firstStore(paths)
         let journal = journalStore(paths)
         let draft = draftStore(paths)
@@ -446,31 +449,41 @@ private enum NativeStoreSelfTest {
 
         switch phase {
         case "write":
+            stage = "initial-first-read"
             try check(first.read().value == nil)
+            stage = "first-cas"
             try check(first.compareAndSwap(expected: nil, value: firstState()))
+            stage = "first-readback"
             guard let original = try first.read().value else { throw GuestStorageError.corrupt }
             try check(encoded(original) == expected)
             let firstBytes = try Data(contentsOf: first.file)
             try check(!first.compareAndSwap(expected: "wrong-token", value: firstState()))
+            stage = "journal-append"
             for record in records { try check(journal.append(guest: guest, record: record).inserted) }
+            stage = "journal-idempotency"
             try check(!journal.append(guest: guest, record: records[0]).inserted)
+            stage = "journal-conflicts"
             let changed = JournalRecord(id: records[1].id, entryDate: records[1].entryDate, title: "", body: "different",
                                         createdAt: records[1].createdAt, referencePrompt: nil)
             try mustFail { _ = try journal.append(guest: guest, record: changed) }
             try mustFail { _ = try journal.list(guest: other) }
             try check(journal.list(guest: guest) == records)
             let journalBytes = try Data(contentsOf: journal.store.file)
+            stage = "draft-initial-read"
             try check(draft.read().value == nil)
+            stage = "draft-cas"
             try check(draft.compareAndSwap(expected: nil, value: draftObject))
             try check(!draft.compareAndSwap(expected: "wrong-token", value: draftObject))
             try check(Data(contentsOf: journal.store.file) == journalBytes)
             try check(Data(contentsOf: first.file) == firstBytes)
             // Only run-specific test objects are manipulated. Missing key/file is not a fresh store.
+            stage = "missing-key"
             let absentKey = SealedStore(paths: paths, name: "selftest-missing-key", maxBytes: maxRecordBytes)
             try firstBytes.write(to: absentKey.file, options: [.atomic, .completeFileProtection])
             try mustFail { _ = try absentKey.read() }
             try mustFail { _ = try absentKey.compareAndSwap(expected: nil, value: firstState()) }
             try check(Data(contentsOf: absentKey.file) == firstBytes)
+            stage = "missing-file"
             let absentFile = SealedStore(paths: paths, name: "selftest-missing-file", maxBytes: maxRecordBytes)
             try check(absentFile.compareAndSwap(expected: nil, value: firstState()))
             try FileManager.default.removeItem(at: absentFile.file)
@@ -478,6 +491,7 @@ private enum NativeStoreSelfTest {
             try mustFail { _ = try absentFile.compareAndSwap(expected: nil, value: firstState()) }
             try check(!FileManager.default.fileExists(atPath: absentFile.file.path))
         case "read":
+            stage = "reopen"
             guard let original = try first.read().value else { throw GuestStorageError.corrupt }
             try check(encoded(original) == expected)
             try check(journal.list(guest: guest) == records)
@@ -491,6 +505,7 @@ private enum NativeStoreSelfTest {
                 try check(firstBytes.range(of: text) == nil && journalBytes.range(of: text) == nil && draftBytes.range(of: text) == nil)
             }
         case "corrupt-draft":
+            stage = "draft-corruption"
             let firstBytes = try Data(contentsOf: first.file)
             let journalBytes = try Data(contentsOf: journal.store.file)
             try garbage.write(to: draft.file, options: [.atomic, .completeFileProtection])
@@ -500,6 +515,7 @@ private enum NativeStoreSelfTest {
             try check(Data(contentsOf: first.file) == firstBytes)
             try check(Data(contentsOf: journal.store.file) == journalBytes)
         case "corrupt-journal":
+            stage = "journal-corruption"
             let firstBytes = try Data(contentsOf: first.file)
             try garbage.write(to: journal.store.file, options: [.atomic, .completeFileProtection])
             try mustFail { _ = try journal.list(guest: guest) }
@@ -507,6 +523,7 @@ private enum NativeStoreSelfTest {
             try check(Data(contentsOf: journal.store.file) == garbage)
             try check(Data(contentsOf: first.file) == firstBytes)
         case "corrupt-first":
+            stage = "first-corruption"
             try garbage.write(to: first.file, options: [.atomic, .completeFileProtection])
             try mustFail { _ = try first.read() }
             try mustFail { _ = try first.compareAndSwap(expected: nil, value: firstState()) }
@@ -514,5 +531,210 @@ private enum NativeStoreSelfTest {
         default: throw GuestStorageError.invalid
         }
     }
+}
+
+// Uses the actual shared writer in a fresh disposable simulator. The local app origin,
+// fixed phases and synthetic payloads are the only allowed inputs. No bridge testing
+// API or script injection capability exists in a device/release build.
+@MainActor
+private enum ProductDraftSelfTest {
+    private static let firstBody = "QA iOS product seed 6811"
+    private static let draftBody = "QA iOS product recovered draft 6812"
+    private static let draftTitle = "QA iOS draft title 6812"
+    private static let phases = ["seed", "draft-write", "draft-commit", "verify", "corrupt-draft"]
+
+    static func runIfRequested(_ view: WKWebView?) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let runArg = args.first(where: { $0.hasPrefix("--dj-ui-run=") }),
+              let phaseArg = args.first(where: { $0.hasPrefix("--dj-ui-phase=") }) else { return }
+        let run = String(runArg.dropFirst("--dj-ui-run=".count))
+        let phase = String(phaseArg.dropFirst("--dj-ui-phase=".count))
+        guard uuid(run), phases.contains(phase),
+              Bundle.main.bundleIdentifier == "com.dajeongrok.spike" else { return }
+        Task { @MainActor in
+            do {
+                let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                       appropriateFor: nil, create: true)
+                let directory = root.appendingPathComponent("DajeongrokProductSelfTest-" + run, isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let result = directory.appendingPathComponent("result.txt")
+                let outcome: String
+                do {
+                    guard let view else { throw ProductTestError.stage("missing-webview") }
+                    outcome = try await execute(phase: phase, webView: view)
+                } catch ProductTestError.stage(let stage) {
+                    outcome = "FAIL:" + phase + ":" + stage
+                } catch {
+                    // No exception descriptions, paths, keys or record payloads in markers.
+                    outcome = "FAIL:" + phase + ":native-code-" + String((error as NSError).code)
+                }
+                try Data(outcome.utf8).write(to: result, options: [.atomic])
+            } catch { NSLog("QA product self-test could not write result marker") }
+        }
+    }
+
+    private enum ProductTestError: Error { case stage(String) }
+
+    private static func pause() async throws {
+        try await Task.sleep(nanoseconds: 200_000_000)
+    }
+
+    private static func execute(phase: String, webView: WKWebView) async throws -> String {
+        // capacitorDidLoad occurs before the initial navigation. Wait for its actual local URL.
+        let navigationDeadline = Date().addingTimeInterval(45)
+        while Date() < navigationDeadline {
+            if let url = webView.url, url.scheme == "capacitor", url.host == "localhost", !webView.isLoading {
+                break
+            }
+            try await pause()
+        }
+        guard let url = webView.url, url.scheme == "capacitor", url.host == "localhost",
+              !webView.isLoading,
+              let destination = URL(string: "/product-qa.html", relativeTo: url)?.absoluteURL,
+              destination.scheme == "capacitor", destination.host == "localhost" else {
+            throw ProductTestError.stage("initial-local-page")
+        }
+        // Read the exact acknowledged draft before the UI commits it, then verify by immutable ID.
+        var recovered: JournalRecord?
+        if phase == "draft-commit" {
+            recovered = try guestIO.sync {
+                guard let snapshot = try draftStore(QAPaths.native()).read().value,
+                      let draft = snapshot["draft"] as? [String: Any],
+                      draft["phase"] as? String == "editing",
+                      let object = draft["record"] as? [String: Any] else {
+                    throw ProductTestError.stage("missing-editing-draft")
+                }
+                return try JournalRecord.from(object)
+            }
+            guard let recovered, recovered.body == draftBody, recovered.title == draftTitle,
+                  recovered.entryDate == "2026-12-15", let question = recovered.referencePrompt,
+                  !question.isEmpty else { throw ProductTestError.stage("wrong-draft-payload") }
+        }
+        webView.load(URLRequest(url: destination))
+        let pageDeadline = Date().addingTimeInterval(45)
+        while Date() < pageDeadline {
+            if webView.url?.path == "/product-qa.html", !webView.isLoading { break }
+            try await pause()
+        }
+        guard webView.url?.path == "/product-qa.html", webView.url?.scheme == "capacitor",
+              webView.url?.host == "localhost", !webView.isLoading else {
+            throw ProductTestError.stage("product-page")
+        }
+        let answer = try await webView.callAsyncJavaScript(script, arguments: [
+            "phase": phase, "firstBody": firstBody, "draftBody": draftBody,
+            "draftTitle": draftTitle, "expectedQuestion": recovered?.referencePrompt ?? ""
+        ], in: nil, contentWorld: .page)
+        guard let status = answer as? String else { throw ProductTestError.stage("missing-ui-result") }
+        // Only whitelisted diagnostic strings from this fixed local script.
+        if status != "PASS" {
+            let safeStages = ["bridge", "initial-writer", "seed-ack", "seed-saved", "home", "calendar",
+                              "day", "date-write", "writer", "date", "title", "prompt", "draft-ack",
+                              "restored", "restored-fields", "commit", "verify-home", "corrupt-alert",
+                              "corrupt-block", "unexpected"]
+            throw ProductTestError.stage(safeStages.contains(status) ? status : "unexpected")
+        }
+        if phase == "seed" || phase == "draft-commit" || phase == "verify" {
+            let expected = recovered
+            try guestIO.sync {
+                let paths = try QAPaths.native()
+                guard let state = try firstStore(paths).read().value,
+                      let owner = state["localGuestId"] as? String else {
+                    throw ProductTestError.stage("missing-owner")
+                }
+                let records = try journalStore(paths).list(guest: owner)
+                let count = phase == "seed" ? 1 : 2
+                guard records.count == count, records.filter({ $0.body == firstBody }).count == 1,
+                      records.filter({ $0.body == draftBody }).count == count - 1 else {
+                    throw ProductTestError.stage("journal-count")
+                }
+                if let expected {
+                    guard records.contains(where: {
+                        $0.id == expected.id && $0.title == expected.title && $0.body == expected.body &&
+                        $0.entryDate == expected.entryDate && $0.referencePrompt == expected.referencePrompt
+                    }) else { throw ProductTestError.stage("committed-draft-identity") }
+                }
+                let snapshot = try draftStore(paths).read().value
+                guard snapshot?["draft"] is NSNull else { throw ProductTestError.stage("draft-not-cleared") }
+            }
+        }
+        return "PASS:" + phase
+    }
+
+    private static let script = #"""
+        const q = selector => document.querySelector(selector);
+        const text = (selector, value) => q(selector)?.textContent?.includes(value) === true;
+        const button = label => Array.from(document.querySelectorAll("button")).find(e => e.textContent.trim() === label);
+        const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+        let stage = "unexpected";
+        const wait = async (name, predicate) => {
+          stage = name;
+          const until = Date.now() + 25000;
+          while (Date.now() < until) {
+            if (predicate()) return;
+            await sleep(150);
+          }
+          throw Error("timeout");
+        };
+        const click = async (name, find) => {
+          await wait(name, () => {const e = find(); return !!e && !e.disabled;});
+          find().click();
+        };
+        const fill = async (name, selector, value) => {
+          await wait(name, () => {const e = q(selector); return !!e && !e.disabled && !e.readOnly;});
+          const e = q(selector);
+          const proto = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, "value").set.call(e, value);
+          e.dispatchEvent(new Event("input", {bubbles: true}));
+          e.dispatchEvent(new Event("change", {bubbles: true}));
+          await wait(name, () => q(selector)?.value === value);
+        };
+        const saved = () => !!q('[data-testid="shared-saved"]');
+        const writer = () => !!q('[data-testid="shared-writer"]');
+        const body = 'textarea[aria-label="나에게 남길 칭찬"]';
+        const title = 'input[aria-label="제목 (선택)"]';
+        const ack = () => q('[data-testid="qa-draft-status"]')?.textContent?.trim() === "임시 저장됨";
+        const save = () => q('.writer-layout .ui-button--full');
+        try {
+          await wait("bridge", () => window.Capacitor?.getPlatform() === "ios" &&
+            ["GuestVault", "GuestJournal", "GuestDraft"].every(p => window.Capacitor.isPluginAvailable(p)));
+          if (phase === "seed") {
+            await wait("initial-writer", writer);
+            await fill("initial-writer", body, firstBody);
+            await wait("seed-ack", ack);
+            await click("seed-saved", save);
+            await wait("seed-saved", saved);
+          } else if (phase === "draft-write") {
+            await wait("home", saved);
+            await click("calendar", () => q('button[aria-label="달력으로 보기"]'));
+            await click("day", () => q('button[data-date="2026-12-15"]'));
+            await click("date-write", () => button("12월 15일의 칭찬 남기기"));
+            await wait("writer", writer);
+            await wait("date", () => !!q('button[aria-label="일기를 남길 날짜: 2026년 12월 15일"]'));
+            await click("title", () => button("제목 추가"));
+            await fill("title", title, draftTitle);
+            await click("prompt", () => button("어떤 칭찬을 남길지 고민되나요?"));
+            await click("prompt", () => q(".ui-prompt-option"));
+            await wait("prompt", () => !!q(".writer-selected-prompt"));
+            await fill("draft-ack", body, draftBody);
+            await wait("draft-ack", ack);
+          } else if (phase === "draft-commit") {
+            await wait("restored", writer);
+            await wait("restored-fields", () => q(body)?.value === draftBody &&
+              q(title)?.value === draftTitle && !!q('button[aria-label="일기를 남길 날짜: 2026년 12월 15일"]') &&
+              q(".writer-selected-prompt .small-caption")?.textContent === expectedQuestion);
+            await click("commit", save);
+            await wait("commit", saved);
+          } else if (phase === "verify") {
+            await wait("verify-home", () => saved() && !writer());
+            await wait("verify-home", () => text(".home-artwork-count", "2일의 칭찬"));
+          } else if (phase === "corrupt-draft") {
+            await wait("corrupt-alert", () => saved() && text('[role="alert"]', "임시 저장을 확인하지 못했어요"));
+            await click("corrupt-block", () => q('button[aria-label="칭찬 남기기"]'));
+            await sleep(500);
+            if (writer() || !saved()) return "corrupt-block";
+          } else { return "unexpected"; }
+          return "PASS";
+        } catch { return stage; }
+    """#
 }
 #endif
