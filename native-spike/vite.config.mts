@@ -27,6 +27,8 @@ export default defineConfig({
   build: { outDir: 'www', emptyOutDir: true, rollupOptions: { input: {
     graphics: fileURLToPath(new URL('./index.html', import.meta.url)),
     firstVisit: fileURLToPath(new URL('./first-visit.html', import.meta.url)),
+    journalQA: fileURLToPath(new URL('./journal-qa.html', import.meta.url)),
     productQA: fileURLToPath(new URL('./product-qa.html', import.meta.url)),
   } } },
 });
+

@@ -1,5 +1,5 @@
-// Disposable emulator only. Never clear app data on a physical device.
-import { chromium } from '@playwright/test';
+// Disposable emulator only. CDP page target, rather than Chromium's browser-level endpoint:
+// Android WebView does not necessarily expose /json/version with a browser WebSocket.
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -7,71 +7,153 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 const pkg='com.dajeongrok.spike', component=pkg+'/.MainActivity';
 const dir=fileURLToPath(new URL('../qa-apk/',import.meta.url));
-const adb=(...args)=>execFileSync('adb',args,{encoding:'utf8',timeout:30000}).trim();
+const raw=(...args)=>execFileSync('adb',args,{encoding:'utf8',timeout:30000}).trim();
+const devices=raw('devices').split('\n').slice(1).filter(line=>line.trim());
+assert.equal(devices.length,1,'requires exactly one disposable device');
+const serial=devices[0].split(/\s+/)[0];
+assert.match(serial,/^emulator-\d+$/,'refusing physical device');
+const adb=(...args)=>raw('-s',serial,...args);
+const binary=(...args)=>execFileSync('adb',['-s',serial,...args],{timeout:30000,maxBuffer:8*1024*1024});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 assert.equal(adb('shell','getprop','ro.kernel.qemu'),'1','refusing non-emulator');
+assert.equal(adb('shell','getprop','sys.boot_completed'),'1');
 const apk=readdirSync(dir).filter(f=>f.endsWith('.apk'));
 assert.equal(apk.length,1);
-adb('install','-r',path.join(dir,apk[0]));
-adb('shell','pm','clear',pkg);
+assert.match(adb('install','-r',path.join(dir,apk[0])),/Success/);
+assert.equal(adb('shell','pm','clear',pkg),'Success');
 const marker='QA offline recovery synthetic record 7391';
-async function connect(){
-  adb('shell','am','start','-n',component);
+const second='QA same day synthetic 7392', third='QA earlier synthetic 7393';
+function pageClient(url){
+  return new Promise((resolve,reject)=>{
+    const ws=new WebSocket(url), pending=new Map();let next=1;
+    const connectTimer=setTimeout(()=>{ws.close();reject(Error('page websocket timeout'));},5000);
+    ws.addEventListener('message',e=>{
+      const response=JSON.parse(e.data);const p=pending.get(response.id);if(!p)return;
+      pending.delete(response.id);clearTimeout(p.timer);
+      if(response.error)p.reject(Error(response.error.message));else p.resolve(response.result);
+    });
+    ws.addEventListener('close',()=>{clearTimeout(connectTimer);for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('page websocket closed'));}pending.clear();});
+    ws.addEventListener('error',()=>{clearTimeout(connectTimer);reject(Error('page websocket error'));});
+    ws.addEventListener('open',()=>{
+      clearTimeout(connectTimer);
+      resolve({
+        close:()=>ws.close(),
+        async evaluate(expression){
+          const id=next++;
+          const result=await new Promise((resolve,reject)=>{
+            const timer=setTimeout(()=>{pending.delete(id);reject(Error('CDP evaluation timeout'));},5000);
+            pending.set(id,{resolve,reject,timer});
+            ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}}));
+          });
+          if(result.exceptionDetails)throw Error('page evaluation failed');
+          return result.result.value;
+        }
+      });
+    },{once:true});
+  });
+}
+async function connect(launch=true,filename){
+  const started=launch?adb('shell','am','start','-W','-n',component):'existing activity';
+  if(/Error:|Exception/.test(started))throw Error('QA activity failed to start: '+started);
+  let last='not started';
   for(let i=0;i<60;i++){
-    try {
+    let page;
+    try{
       const pid=adb('shell','pidof',pkg).split(/\s+/)[0];
       assert.match(pid,/^\d+$/);
-      const sockets=adb('shell','cat','/proc/net/unix');
-      if(!sockets.includes('@webview_devtools_remote_'+pid))throw Error('no socket');
+      // No /proc/net/unix assumption; some Android builds deny shell access.
       adb('forward','tcp:9227','localabstract:webview_devtools_remote_'+pid);
-      const version=await fetch('http://127.0.0.1:9227/json/version',{signal:AbortSignal.timeout(2000)}).then(r=>r.json());
-      if(!version.webSocketDebuggerUrl)throw Error('no CDP endpoint');
-      const browser=await chromium.connectOverCDP('http://127.0.0.1:9227',{timeout:5000});
-      const page=browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().startsWith('https://localhost')||p.url().startsWith('http://localhost'));
-      if(page)return {browser,page};
-      await browser.close().catch(()=>{});
-    }catch { /* WebView cold boot; retry bounded */ }
+      const targets=await fetch('http://127.0.0.1:9227/json/list',{signal:AbortSignal.timeout(2000)}).then(r=>r.json());
+      const target=targets.find(t=>t.type==='page'&&/^https?:\/\/localhost(?::\d+)?(?:\/|$)/.test(t.url)&&t.webSocketDebuggerUrl&&(!filename||new URL(t.url).pathname.endsWith("/"+filename)));
+      if(!target)throw Error('localhost page target absent');
+      const url=new URL(target.webSocketDebuggerUrl);
+      url.hostname='127.0.0.1';url.port='9227';
+      page=await pageClient(url.toString());
+      await page.evaluate('document.readyState');
+      return page;
+    }catch(e){page?.close();last=String(e.message).slice(0,200);}
     await pause(1000);
   }
-  throw Error('debug WebView unavailable');
+  console.error('QA activity start status:',started);
+  console.error('Last CDP connection failure:',last);
+  // Diagnostics are limited to synthetic debug QA app/process, not device-wide logs.
+  try{const pid=adb('shell','pidof',pkg).split(/\s+/)[0];if(/^\d+$/.test(pid))console.error(adb('logcat','-d','--pid='+pid,'-t','100').slice(-6000));}catch{}
+  throw Error('debug WebView page target unavailable');
 }
-let active;
-try {
-  active=await connect();
-  let page=active.page;
-  await page.getByText('첫 방문 속도·저장 검수',{exact:true}).click();
-  await page.getByTestId('first-input').fill(marker);
-  await page.getByTestId('first-save').click();
-  await page.getByTestId('first-saved').waitFor({timeout:20000});
-  assert.equal(await page.getByText(marker,{exact:true}).count(),1);
-  const first=adb('shell','run-as',pkg,'cat','no_backup/guest-first-v1.enc');
-  const envelope=JSON.parse(first);
-  assert.equal(envelope.v,1);assert.ok(envelope.iv&&envelope.ct);
-  assert.ok(!first.includes(marker),'plaintext in vault');
-  adb('shell','am','force-stop',pkg);
-  await active.browser.close().catch(()=>{});active=undefined;
-  active=await connect();page=active.page;
-  await page.getByText('첫 방문 속도·저장 검수',{exact:true}).click();
-  await page.getByTestId('first-saved').waitFor({timeout:20000});
-  assert.equal(await page.getByText(marker,{exact:true}).count(),1);
-  assert.equal(await page.getByTestId('first-input').count(),0);
-  const recovered=adb('shell','run-as',pkg,'cat','no_backup/guest-first-v1.enc');
-  assert.equal(recovered,first,'opening existing vault should not rewrite it');
-  // Simulate corrupted ciphertext only in this disposable debug app, never a real user's vault.
-  adb('shell','am','force-stop',pkg);
-  await active.browser.close().catch(()=>{});active=undefined;
+let page;
+const testId=id=>'[data-testid="'+id+'"]';
+const exists=selector=>'!!document.querySelector('+JSON.stringify(selector)+')';
+async function wait(expression, label, timeout=25000){
+  const end=Date.now()+timeout;
+  while(Date.now()<end){if(await page.evaluate(expression))return;await pause(250);}
+  throw Error('Timed out: '+label);
+}
+async function open(filename, selector){
+  // In-page navigation can tear down the Runtime execution context. Do not await that navigation.
+  await page.evaluate('setTimeout(()=>location.href='+JSON.stringify('./'+filename)+',50);true');
+  await pause(500);
+  // Reconnect after navigation to avoid relying on a page WebSocket across WebView renderer swaps.
+  page.close();page=await connect(false,filename);
+  await wait(exists(selector),filename);
+}
+async function fill(selector,value){
+  const ok=await page.evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.readOnly||e.disabled)return false;
+    const proto=e instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+  assert.equal(ok,true,'input unavailable');
+}
+async function click(selector){
+  await wait(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return !!e&&!e.disabled;})()`,selector);
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click();true`),true);
+}
+const content=(selector,value)=>`document.querySelector(${JSON.stringify(selector)})?.textContent?.includes(${JSON.stringify(value)})===true`;
+function stop(){adb('shell','am','force-stop',pkg);page?.close();page=undefined;}
+const vault=()=>adb('shell','run-as',pkg,'cat','no_backup/guest-first-v1.enc');
+try{
+  page=await connect();await open('first-visit.html',testId('first-input'));
+  await fill(testId('first-input'),marker);await click(testId('first-save'));
+  await wait(exists(testId('first-saved')),'first record acknowledged');
+  await wait(content('main',marker),'first text shown');
+  const first=vault(), envelope=JSON.parse(first);
+  assert.equal(envelope.v,1);assert.ok(envelope.iv&&envelope.ct);assert.ok(!first.includes(marker));
+  stop();page=await connect();await open('first-visit.html',testId('first-saved'));
+  await wait(content('main',marker),'first text recovered');
+  assert.equal(await page.evaluate(exists(testId('first-input'))),false);
+  assert.equal(vault(),first,'opening must not rewrite first record');
+  console.log('First-record ciphertext and process-death recovery PASS');
+  await open('journal-qa.html',testId('journal-count'));
+  await wait(content(testId('journal-count'),'1개 기록'),'idempotent first copy');
+  assert.equal(vault(),first,'journal copy never rewrites the source');
+  await fill(testId('journal-input'),second);await click(testId('journal-save'));
+  await wait(content(testId('journal-count'),'2개 기록'),'second record');
+  await fill(testId('journal-date'),'2026-12-15');
+  await fill(testId('journal-input'),third);await click(testId('journal-save'));
+  await wait(content(testId('journal-count'),'3개 기록'),'third record');
+  stop();
+  const db=binary('exec-out','run-as',pkg,'cat','no_backup/guest-journal-v1.sqlite');
+  assert.ok(db.length>0);for(const s of [marker,second,third])assert.ok(!db.includes(Buffer.from(s)),'plaintext in DB');
+  page=await connect();await open('journal-qa.html',testId('journal-count'));
+  await wait(content(testId('journal-count'),'3개 기록'),'all three records recovered');
+  for(const s of [marker,second,third])await wait(content(testId('journal-records'),s),'recovered text');
+  assert.equal(vault(),first);
+  console.log('Multiple same/prior-day records, non-destructive copy, process death and ciphertext inspection PASS');
+  stop();
+  adb('shell','run-as',pkg,'sh','-c',"'printf corrupt > no_backup/guest-journal-v1.sqlite'");
+  page=await connect();await open('journal-qa.html','[role="alert"]');
+  assert.equal(await page.evaluate(exists(testId('journal-count'))),false);
+  assert.equal(adb('shell','run-as',pkg,'cat','no_backup/guest-journal-v1.sqlite'),'corrupt');
+  assert.equal(vault(),first);
+  console.log('Corrupt journal refusal and original vault preservation PASS');
+  stop();
   adb('shell','run-as',pkg,'sh','-c',"'printf corrupt > no_backup/guest-first-v1.enc'");
-  active=await connect();page=active.page;
-  await page.getByText('첫 방문 속도·저장 검수',{exact:true}).click();
-  await page.getByRole('alert').waitFor({timeout:20000});
-  await page.getByTestId('first-input').fill('QA must not overwrite');
-  await page.getByTestId('first-save').click();
-  await page.waitForFunction(()=>!document.querySelector('[data-testid="first-save"]')?.disabled);
-  assert.equal(await page.getByTestId('first-saved').count(),0);
-  assert.equal(adb('shell','run-as',pkg,'cat','no_backup/guest-first-v1.enc'),'corrupt');
-  console.log('Android emulator: saved ciphertext, process death recovery, corrupt vault refusal PASS. Not physical-device performance.');
+  page=await connect();await open('first-visit.html','[role="alert"]');
+  await fill(testId('first-input'),'QA must not overwrite');
+  await click(testId('first-save'));
+  await wait(`!document.querySelector(${JSON.stringify(testId('first-save'))})?.disabled`,'failed write settled');
+  assert.equal(await page.evaluate(exists(testId('first-saved'))),false);
+  assert.equal(vault(),'corrupt');
+  console.log('Corrupt first vault refusal PASS. Emulator only, not physical-device validation.');
 } finally {
-  try{adb('shell','am','force-stop',pkg);}catch{}
-  await active?.browser.close().catch(()=>{});
+  try{stop();}catch{}
   try{adb('forward','--remove','tcp:9227');}catch{}
 }

@@ -68,7 +68,7 @@ function Spike() {
   const draw = () => { setPick(0); setFinished(false); };
   return <main className="spike-shell">
     <header><h1>다정록 기기 검수</h1><p>개발 전용 · 가상 기록만 사용 · 저장/로그인/분석 없음</p></header>
-    <a href="./first-visit.html">첫 방문 속도·저장 검수</a><p><a href="./product-qa.html">실제 공통 화면 검수</a></p>
+    <a href="./first-visit.html">첫 방문 속도·저장 검수</a><p><a href="./product-qa.html">실제 공통 화면 검수</a></p><p><a href="./journal-qa.html">여러 기록 저장 검수</a></p>
     <nav aria-label="검수 장면">
       <button aria-pressed={scene==='snowflake'} onClick={()=>choose('snowflake')}>눈꽃</button>
       <button aria-pressed={scene==='jar'} onClick={()=>choose('jar')}>유리병</button>
@@ -95,3 +95,4 @@ function Spike() {
   </main>;
 }
 createRoot(document.getElementById('root')!).render(<Spike/>);
+

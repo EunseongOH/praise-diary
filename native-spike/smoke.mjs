@@ -58,6 +58,10 @@ try {
   await page.locator('.diary-list').waitFor();
   await page.getByRole('button',{name:'도감',exact:true}).click();
   await page.locator('.collection-screen').waitFor();
+  await page.goto('http://127.0.0.1:4188/journal-qa.html');
+  await page.getByTestId('journal-unavailable').waitFor();
+  assert.equal(await page.getByTestId('journal-save').count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Browser smoke passed; physical-device GPU, keyboard IME and native lifecycle remain unverified.');
 } finally { await browser?.close(); await new Promise(resolve=>server.httpServer.close(resolve)); }
+
