@@ -17,3 +17,8 @@
 - QA bundle ID, simulator platform 및 code signature를 설치 전 확인. 앱 storage failure는 retry/skip하지 않는다.
 - 선택적 일회성 unsigned control: commit message에 `[p0-signing-probe]`가 있을 때만 별도 derived data에 동일 코드의 무서명 simulator 앱 빌드. 서명 앱의 모든 회귀 검사가 끝난 뒤 동일한 disposable simulator에서 가상 QA 앱만 교체하고 새 run UUID로 native write marker 확인. 저장 실패 OSStatus가 Keychain을 가리키면 원인 확인; 설치/실행 실패·marker 없음·무서명 성공은 원인 단정 금지. 무서명 앱은 artifact로 업로드하지 않는다. signed gate 실패는 언제나 실패로 유지.
 - 이 수정은 테스트 harness와 문서/워크플로만 변경한다. 실제 모바일 실기기, OS의 강제 전원 차단, 최초 방문 전용 및 수정 화면은 별도 검증 필요.
+
+## 재현 가능한 QA 의존성
+- 50115753863 browser: unpinned install selected glob 15.0.6; npm registry tarball 404 before build. No application test executed.
+- Tracked native-spike/package-lock.json is extracted from the successful 50086609140 artifact 17130528601 (ZIP SHA-256 77b00c49c2563b2b6172c64b937e691db0446737cb7e44f8d8b0cd63253b6ae1, verified). Lockfile SHA-256 65f46d496ecfd50724b0d4d8f050e9cc9541e07f592c9093ebc536fb647806e2; glob 15.0.5, exact Capacitor 8.7.1 graph. All dependency archives resolved from npm registry and integrity-pinned.
+- All QA builds now use npm ci from this tracked lock rather than runtime dependency resolution or exchanging newly generated lock artifacts. Root package.json/package-lock.json and production dependency graph are untouched.
