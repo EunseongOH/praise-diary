@@ -22,7 +22,7 @@ assert.equal(apk.length,1);
 assert.match(adb('install','-r',path.join(dir,apk[0])),/Success/);
 assert.equal(adb('shell','pm','clear',pkg),'Success');
 const marker='QA offline recovery synthetic record 7391';
-const second='QA same day synthetic 7392', third='QA earlier synthetic 7393';
+const second='QA same day synthetic 7392', third='QA earlier synthetic 7393', fourth='QA shared writer synthetic 7394';
 function pageClient(url){
   return new Promise((resolve,reject)=>{
     const ws=new WebSocket(url), pending=new Map();let next=1;
@@ -137,9 +137,38 @@ try{
   for(const s of [marker,second,third])await wait(content(testId('journal-records'),s),'recovered text');
   assert.equal(vault(),first);
   console.log('Multiple same/prior-day records, non-destructive copy, process death and ciphertext inspection PASS');
+  // Verify the actual shared product screen consumes the native journal, not a detached memory copy.
+  await open('product-qa.html',testId('shared-saved'));
+  await wait(content('.home-artwork-count','2일의 칭찬'),'two recorded days in artwork');
+  await click('button[aria-label="칭찬 남기기"]');
+  await wait(exists(testId('shared-writer')),'shared writer');
+  await fill('textarea[aria-label="나에게 남길 칭찬"]',fourth);
+  await click('.writer-layout .ui-button--full');
+  await wait(exists(testId('shared-saved')),'shared writer acknowledged');
+  await wait(content('.home-artwork-count','2일의 칭찬'),'same day does not add artwork day');
+  await click('button[aria-label="달력으로 보기"]');
+  await click('button[data-date="2026-12-15"]');
+  // Distinguish the original day's list from all records.
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='이날의 칭찬 보기').click();true`);
+  await wait(exists('.diary-row'),'day list');
+  assert.equal(await page.evaluate('document.querySelectorAll(".diary-row").length'),1);
+  assert.equal(await page.evaluate(content('.diary-row',third)),true);
+  await click('.diary-row');
+  await wait(content(testId('qa-diary-reader'),third),'exact original reader');
+  stop();
+  page=await connect();await open('journal-qa.html',testId('journal-count'));
+  await wait(content(testId('journal-count'),'4개 기록'),'shared writer record survived process death');
+  await wait(content(testId('journal-records'),fourth),'shared writer record restored');
+  assert.equal(vault(),first);
+  const updatedDb=binary('exec-out','run-as',pkg,'cat','no_backup/guest-journal-v1.sqlite');
+  for(const s of [marker,second,third,fourth])assert.ok(!updatedDb.includes(Buffer.from(s)),'plaintext in DB');
+  console.log('Shared writer native append, per-day list, exact reader and process-death recovery PASS');
+
   stop();
   adb('shell','run-as',pkg,'sh','-c',"'printf corrupt > no_backup/guest-journal-v1.sqlite'");
-  page=await connect();await open('journal-qa.html','[role="alert"]');
+  page=await connect();await open('product-qa.html',testId('journal-recovery'));
+  assert.equal(await page.evaluate(exists(testId('shared-saved'))),false);
+  await open('journal-qa.html','[role="alert"]');
   assert.equal(await page.evaluate(exists(testId('journal-count'))),false);
   assert.equal(adb('shell','run-as',pkg,'cat','no_backup/guest-journal-v1.sqlite'),'corrupt');
   assert.equal(vault(),first);
