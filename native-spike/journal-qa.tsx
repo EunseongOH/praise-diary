@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { android, visit } from './guest/qa-session';
+import { nativeDevice, android, visit } from './guest/qa-session';
 import { createJournal, type JournalDriver } from './guest/journal.mjs';
 import type { FirstRecord } from './guest/first-record.mjs';
 import './first-visit.css';
@@ -14,7 +14,7 @@ function JournalQA(){
   const [needsFirst,setNeedsFirst]=useState(false);
   const journal=useRef<ReturnType<typeof createJournal>|null>(null);
   const pending=useRef<FirstRecord|null>(null), busy=useRef(false);
-  const available=android&&Capacitor.isPluginAvailable('GuestJournal');
+  const available=nativeDevice&&Capacitor.isPluginAvailable('GuestJournal');
   async function load(){
     if(!available||busy.current)return;
     busy.current=true;setSaving(true);setError(null);
@@ -37,9 +37,9 @@ function JournalQA(){
     finally{busy.current=false;setSaving(false);}
   }
   return <main className="first-qa">
-    <header><a href="./index.html">검수 메뉴</a><p>개발용 · 가상 기록만 · Android 별도 암호화 DB · 운영 연결 없음</p></header>
+    <header><a href="./index.html">검수 메뉴</a><p>개발용 · 가상 기록만 · {nativeDevice?(android?'Android 암호화 DB':'iOS 암호화 파일'):'기기 전용 저장 검수'} · 운영 연결 없음</p></header>
     <h1>여러 기록 저장 검수</h1>
-    {!available?<p role="status" data-testid="journal-unavailable">Android 검수 앱에서만 사용할 수 있어요.</p>:<>
+    {!available?<p role="status" data-testid="journal-unavailable">{nativeDevice?'네이티브 저장소를 사용할 수 없어요. 기존 기록을 초기화하지 않아요.':'기기 검수 앱에서만 사용할 수 있어요.'}</p>:<>
       {needsFirst&&<p><a href="./first-visit.html">첫 가상 기록을 먼저 남기기</a></p>}
       {rows===null&&!needsFirst&&<button disabled={saving} onClick={()=>void load()}>저장소 다시 확인</button>}
       {rows!==null&&<>

@@ -136,6 +136,9 @@ jobs:
       - name: Build unsigned simulator app
         working-directory: native-spike
         run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -derivedDataPath DerivedData build
+      - name: iOS disposable simulator native storage recovery
+        working-directory: native-spike
+        run: node scripts/ios-recovery.mjs DerivedData/Build/Products/Debug-iphonesimulator/App.app
       - name: Archive simulator app (not installable on iPad)
         working-directory: native-spike
         run: ditto -c -k --keepParent DerivedData/Build/Products/Debug-iphonesimulator/App.app ios-simulator.zip
@@ -145,3 +148,4 @@ jobs:
           path: native-spike/ios-simulator.zip
           if-no-files-found: error
           retention-days: 7
+

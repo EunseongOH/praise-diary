@@ -33,7 +33,7 @@ export function createProductSession(visit,journalFor){
   };
 }
 
-// Browser/iOS QA only. Explicitly volatile; not a production fallback or persistent data store.
+// Browser QA only. Explicitly volatile; not a production fallback or persistent data store.
 export function createVolatileJournalDriver(){
   let owner;const rows=new Map();
   const read=()=>Array.from(rows.values(),r=>structuredClone(r));

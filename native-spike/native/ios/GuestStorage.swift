@@ -1,0 +1,451 @@
+// Isolated standalone QA target only. Synthetic records; no Firebase or account access.
+import Foundation
+import CryptoKit
+import Security
+import Capacitor
+import UIKit
+
+private enum GuestStorageError: Error {
+    case invalid, unavailable, conflict, missingKey, missingFile, oversized, corrupt, full
+}
+
+private let guestIO = DispatchQueue(label: "com.dajeongrok.spike.guest-storage")
+private let maxRecordBytes = 100_000
+private let maxJournalBytes = 12_000_000
+private let maxEntries = 100
+
+private func encoded(_ object: [String: Any]) throws -> Data {
+    guard JSONSerialization.isValidJSONObject(object) else { throw GuestStorageError.invalid }
+    return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+}
+
+private func getObject(_ data: Data) throws -> [String: Any] {
+    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        throw GuestStorageError.corrupt
+    }
+    return object
+}
+
+private func token(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", Int($0)) }.joined()
+}
+
+private func uuid(_ value: String) -> Bool {
+    value.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", options: .regularExpression) != nil
+}
+
+private struct QAPaths {
+    let directory: URL
+    let service: String
+
+    static func native() throws -> QAPaths {
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+        return try QAPaths.make(directory: root.appendingPathComponent("DajeongrokGuestQA-v1", isDirectory: true),
+                                service: "com.dajeongrok.spike.ios.guest.v1")
+    }
+
+    static func make(directory: URL, service: String) throws -> QAPaths {
+        var dir = directory
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try dir.setResourceValues(flags)
+        guard try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else {
+            throw GuestStorageError.unavailable
+        }
+        return QAPaths(directory: dir, service: service)
+    }
+}
+
+private struct Snapshot {
+    let token: String?
+    let value: [String: Any]?
+}
+
+private struct SealedStore {
+    let paths: QAPaths
+    let name: String
+    let maxBytes: Int
+
+    var file: URL { paths.directory.appendingPathComponent(name + ".enc") }
+    private var aad: Data { Data(("dajeongrok:ios:qa:v1:" + paths.service + ":" + name).utf8) }
+    private var header: Data { Data("DJIOS1".utf8) }
+    private var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: paths.service,
+         kSecAttrAccount as String: name,
+         kSecAttrSynchronizable as String: false]
+    }
+
+    private func existingKey() throws -> SymmetricKey? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data, data.count == 32 else {
+            throw GuestStorageError.unavailable
+        }
+        return SymmetricKey(data: data)
+    }
+
+    private func createKey() throws -> SymmetricKey {
+        let key = SymmetricKey(size: .bits256)
+        let bytes = key.withUnsafeBytes { Data($0) }
+        var request = query
+        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        request[kSecValueData as String] = bytes
+        // Never update or delete an existing key. A collision is a failure, not recovery.
+        guard SecItemAdd(request as CFDictionary, nil) == errSecSuccess else { throw GuestStorageError.unavailable }
+        return key
+    }
+
+    private func raw() throws -> Data? {
+        do {
+            let meta = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard meta.isRegularFile == true, let size = meta.fileSize, size <= maxBytes + 128 else {
+                throw GuestStorageError.oversized
+            }
+        } catch let error as NSError {
+            // Only positive ENOENT is absence; permission/locked-device/I/O errors are not empty.
+            if error.domain == NSCocoaErrorDomain &&
+                (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError) { return nil }
+            throw error
+        }
+        let data = try Data(contentsOf: file)
+        guard data.count <= maxBytes + 128 else { throw GuestStorageError.oversized }
+        return data
+    }
+
+    func read() throws -> Snapshot {
+        let key = try existingKey()
+        guard let data = try raw() else {
+            // Deliberately fail closed even after a possible interrupted first write or reinstall.
+            guard key == nil else { throw GuestStorageError.missingFile }
+            return Snapshot(token: nil, value: nil)
+        }
+        guard let key = key else { throw GuestStorageError.missingKey }
+        guard data.starts(with: header), data.count >= header.count + 28 else { throw GuestStorageError.corrupt }
+        let box = try AES.GCM.SealedBox(combined: Data(data.dropFirst(header.count)))
+        let clear = try AES.GCM.open(box, using: key, authenticating: aad)
+        guard clear.count <= maxBytes else { throw GuestStorageError.oversized }
+        return Snapshot(token: token(data), value: try getObject(clear))
+    }
+
+    func compareAndSwap(expected: String?, value: [String: Any]) throws -> Bool {
+        let prior = try read() // authentication/permission/corruption errors stop before any write
+        guard prior.token == expected else { return false }
+        let clear = try encoded(value)
+        guard clear.count <= maxBytes else { throw GuestStorageError.oversized }
+        let key: SymmetricKey
+        if let current = try existingKey() { key = current }
+        else {
+            guard prior.token == nil else { throw GuestStorageError.missingKey }
+            key = try createKey()
+        }
+        let box = try AES.GCM.seal(clear, using: key, authenticating: aad)
+        guard let combined = box.combined else { throw GuestStorageError.unavailable }
+        var data = header
+        data.append(combined)
+        // Atomic replace, never plaintext. An acknowledged operation additionally verifies read-back.
+        // Not a claim of flush-to-hardware or power-loss durability.
+        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        let verified = try read()
+        guard verified.token == token(data), let object = verified.value, try encoded(object) == clear else {
+            throw GuestStorageError.corrupt
+        }
+        return true
+    }
+}
+
+private struct JournalRecord: Codable, Equatable {
+    let id: String
+    let entryDate: String
+    let title: String
+    let body: String
+    let createdAt: String
+    let referencePrompt: String?
+
+    func validate() throws {
+        guard uuid(id), entryDate.range(of: "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$", options: .regularExpression) != nil,
+              title.utf16.count <= 200, body.utf16.count <= 12_000,
+              !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              (referencePrompt?.utf16.count ?? 0) <= 500 else { throw GuestStorageError.invalid }
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.calendar = Calendar(identifier: .gregorian)
+        day.timeZone = TimeZone(secondsFromGMT: 0)
+        day.dateFormat = "yyyy-MM-dd"
+        day.isLenient = false
+        guard let parsedDay = day.date(from: entryDate), day.string(from: parsedDay) == entryDate else {
+            throw GuestStorageError.invalid
+        }
+        let instant = ISO8601DateFormatter()
+        instant.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        instant.timeZone = TimeZone(secondsFromGMT: 0)
+        guard createdAt.range(of: "^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$", options: .regularExpression) != nil,
+              instant.date(from: createdAt) != nil,
+              try JSONEncoder().encode(self).count <= maxRecordBytes else {
+            throw GuestStorageError.invalid
+        }
+    }
+
+    static func from(_ object: [String: Any]) throws -> JournalRecord {
+        let value = try JSONDecoder().decode(JournalRecord.self, from: encoded(object))
+        try value.validate()
+        return value
+    }
+
+    func object() throws -> [String: Any] { try getObject(JSONEncoder().encode(self)) }
+}
+
+private struct JournalSnapshot: Codable {
+    let version: Int
+    let guest: String
+    var records: [JournalRecord]
+
+    func validate(guest expected: String) throws {
+        guard version == 1, uuid(guest), guest == expected, records.count <= maxEntries,
+              Set(records.map { $0.id }).count == records.count else { throw GuestStorageError.invalid }
+        for record in records { try record.validate() }
+    }
+}
+
+private struct GuestJournal {
+    let store: SealedStore
+
+    private func load(guest: String) throws -> (Snapshot, JournalSnapshot?) {
+        guard uuid(guest) else { throw GuestStorageError.invalid }
+        let snapshot = try store.read()
+        guard let object = snapshot.value else { return (snapshot, nil) }
+        let decoded = try JSONDecoder().decode(JournalSnapshot.self, from: encoded(object))
+        try decoded.validate(guest: guest)
+        return (snapshot, decoded)
+    }
+
+    func list(guest: String) throws -> [JournalRecord] {
+        guard let snapshot = try load(guest: guest).1 else { throw GuestStorageError.missingFile }
+        return snapshot.records
+    }
+
+    func append(guest: String, record: JournalRecord) throws -> (inserted: Bool, records: [JournalRecord]) {
+        try record.validate()
+        let (prior, saved) = try load(guest: guest)
+        var journal = saved ?? JournalSnapshot(version: 1, guest: guest, records: [])
+        if let old = journal.records.first(where: { $0.id == record.id }) {
+            guard try encoded(old.object()) == encoded(record.object()) else { throw GuestStorageError.conflict }
+            return (false, journal.records)
+        }
+        guard journal.records.count < maxEntries else { throw GuestStorageError.full }
+        journal.records.append(record)
+        let object = try getObject(JSONEncoder().encode(journal))
+        guard try store.compareAndSwap(expected: prior.token, value: object) else { throw GuestStorageError.conflict }
+        let confirmed = try list(guest: guest)
+        guard confirmed == journal.records else { throw GuestStorageError.corrupt }
+        return (true, confirmed)
+    }
+}
+
+private func firstStore(_ paths: QAPaths) -> SealedStore { SealedStore(paths: paths, name: "guest-first-v1", maxBytes: maxRecordBytes) }
+private func journalStore(_ paths: QAPaths) -> GuestJournal {
+    GuestJournal(store: SealedStore(paths: paths, name: "guest-journal-v1", maxBytes: maxJournalBytes))
+}
+
+// Bridge responses use the same shape as the existing Android plugins.
+@objc(QAGuestVaultPlugin)
+public final class QAGuestVaultPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "QAGuestVaultPlugin"
+    public let jsName = "GuestVault"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "compareAndSwap", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func read(_ call: CAPPluginCall) {
+        guestIO.async {
+            do {
+                let snapshot = try firstStore(QAPaths.native()).read()
+                call.resolve(["token": snapshot.token.map { $0 as Any } ?? NSNull(), "value": snapshot.value.map { $0 as Any } ?? NSNull()])
+            } catch { call.reject("guest_vault_unreadable") }
+        }
+    }
+
+    @objc func compareAndSwap(_ call: CAPPluginCall) {
+        guard let raw = call.options["expected"],
+              raw is NSNull || raw is String,
+              let value = call.options["value"] as? [String: Any] else {
+            call.reject("guest_vault_invalid"); return
+        }
+        let expected = raw as? String
+        guestIO.async {
+            do {
+                let committed = try firstStore(QAPaths.native()).compareAndSwap(expected: expected, value: value)
+                call.resolve(["committed": committed])
+            } catch { call.reject("guest_vault_write_failed") }
+        }
+    }
+}
+
+@objc(QAGuestJournalPlugin)
+public final class QAGuestJournalPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "QAGuestJournalPlugin"
+    public let jsName = "GuestJournal"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "append", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func list(_ call: CAPPluginCall) {
+        guard let guest = call.getString("guest") else { call.reject("guest_journal_invalid"); return }
+        guestIO.async {
+            do {
+                let records = try journalStore(QAPaths.native()).list(guest: guest)
+                call.resolve(["records": try records.map { try $0.object() }])
+            } catch { call.reject("guest_journal_unreadable") }
+        }
+    }
+
+    @objc func append(_ call: CAPPluginCall) {
+        guard let guest = call.getString("guest"), let object = call.options["record"] as? [String: Any] else {
+            call.reject("guest_journal_invalid"); return
+        }
+        guestIO.async {
+            do {
+                let record = try JournalRecord.from(object)
+                let result = try journalStore(QAPaths.native()).append(guest: guest, record: record)
+                call.resolve(["inserted": result.inserted, "records": try result.records.map { try $0.object() }])
+            } catch { call.reject("guest_journal_write_failed") }
+        }
+    }
+}
+
+@objc(QAGuestBridgeViewController)
+public final class QAGuestBridgeViewController: CAPBridgeViewController {
+    override public func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(QAGuestVaultPlugin())
+        bridge?.registerPluginInstance(QAGuestJournalPlugin())
+        #if DEBUG && targetEnvironment(simulator)
+        NativeStoreSelfTest.runIfRequested()
+        #endif
+    }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+// Self-test is not a bridge method. Only the debug simulator launch arguments enable it.
+// It uses a fresh run-specific directory and Keychain service, never the QA app's real vault.
+private enum NativeStoreSelfTest {
+    static func runIfRequested() {
+        let args = ProcessInfo.processInfo.arguments
+        guard let runArg = args.first(where: { $0.hasPrefix("--dj-store-run=") }),
+              let phaseArg = args.first(where: { $0.hasPrefix("--dj-store-phase=") }) else { return }
+        let run = String(runArg.dropFirst("--dj-store-run=".count))
+        let phase = String(phaseArg.dropFirst("--dj-store-phase=".count))
+        guard uuid(run), ["write", "read", "corrupt-journal", "corrupt-first"].contains(phase),
+              Bundle.main.bundleIdentifier == "com.dajeongrok.spike" else { return }
+        guestIO.async {
+            do {
+                let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                       appropriateFor: nil, create: true)
+                let paths = try QAPaths.make(directory: root.appendingPathComponent("DajeongrokNativeSelfTest-" + run, isDirectory: true),
+                                             service: "com.dajeongrok.spike.ios.selftest." + run)
+                let result = paths.directory.appendingPathComponent("result.txt")
+                do {
+                    try execute(phase: phase, paths: paths)
+                    try Data(("PASS:" + phase).utf8).write(to: result, options: [.atomic])
+                } catch {
+                    // Fail with a phase marker only. No record, key, or payload is logged.
+                    try Data(("FAIL:" + phase).utf8).write(to: result, options: [.atomic])
+                }
+            } catch { NSLog("QA self-test could not write result marker") }
+        }
+    }
+
+    private static let guest = "10000000-0000-4000-8000-000000000001"
+    private static let other = "10000000-0000-4000-8000-000000000002"
+    private static let records = [
+        JournalRecord(id: "20000000-0000-4000-8000-000000000001", entryDate: "2026-12-16", title: "QA title 1",
+                      body: "QA iOS first synthetic 5811", createdAt: "2026-12-16T12:00:00.000Z", referencePrompt: nil),
+        JournalRecord(id: "20000000-0000-4000-8000-000000000002", entryDate: "2026-12-16", title: "",
+                      body: "QA iOS same day synthetic 5812", createdAt: "2026-12-16T13:00:00.000Z", referencePrompt: "QA question"),
+        JournalRecord(id: "20000000-0000-4000-8000-000000000003", entryDate: "2026-12-15", title: "",
+                      body: "QA iOS prior day synthetic 5813", createdAt: "2026-12-16T14:00:00.000Z", referencePrompt: nil)
+    ]
+
+    private static func check(_ condition: Bool) throws {
+        if !condition { throw GuestStorageError.corrupt }
+    }
+    private static func mustFail(_ action: () throws -> Void) throws {
+        do { try action() } catch { return }
+        throw GuestStorageError.corrupt
+    }
+    private static func firstState() throws -> [String: Any] {
+        ["version": 1, "revision": 2, "installationId": "30000000-0000-4000-8000-000000000001",
+         "localGuestId": guest, "firstRecord": try records[0].object(), "artworkSeen": false,
+         "linkStatus": "pending", "accountUid": NSNull(), "backedUpRecordId": NSNull()]
+    }
+
+    private static func execute(phase: String, paths: QAPaths) throws {
+        let first = firstStore(paths)
+        let journal = journalStore(paths)
+        let expected = try encoded(firstState())
+        let garbage = Data("corrupt".utf8)
+
+        switch phase {
+        case "write":
+            try check(first.read().value == nil)
+            try check(first.compareAndSwap(expected: nil, value: firstState()))
+            guard let original = try first.read().value else { throw GuestStorageError.corrupt }
+            try check(encoded(original) == expected)
+            let firstBytes = try Data(contentsOf: first.file)
+            try check(!first.compareAndSwap(expected: "wrong-token", value: firstState()))
+            for record in records { try check(journal.append(guest: guest, record: record).inserted) }
+            try check(!journal.append(guest: guest, record: records[0]).inserted)
+            let changed = JournalRecord(id: records[1].id, entryDate: records[1].entryDate, title: "", body: "different",
+                                        createdAt: records[1].createdAt, referencePrompt: nil)
+            try mustFail { _ = try journal.append(guest: guest, record: changed) }
+            try mustFail { _ = try journal.list(guest: other) }
+            try check(journal.list(guest: guest) == records)
+            try check(Data(contentsOf: first.file) == firstBytes)
+            // Only run-specific test objects are manipulated. Missing key/file is not a fresh store.
+            let absentKey = SealedStore(paths: paths, name: "selftest-missing-key", maxBytes: maxRecordBytes)
+            try firstBytes.write(to: absentKey.file, options: [.atomic, .completeFileProtection])
+            try mustFail { _ = try absentKey.read() }
+            try mustFail { _ = try absentKey.compareAndSwap(expected: nil, value: firstState()) }
+            try check(Data(contentsOf: absentKey.file) == firstBytes)
+            let absentFile = SealedStore(paths: paths, name: "selftest-missing-file", maxBytes: maxRecordBytes)
+            try check(absentFile.compareAndSwap(expected: nil, value: firstState()))
+            try FileManager.default.removeItem(at: absentFile.file)
+            try mustFail { _ = try absentFile.read() }
+            try mustFail { _ = try absentFile.compareAndSwap(expected: nil, value: firstState()) }
+            try check(!FileManager.default.fileExists(atPath: absentFile.file.path))
+        case "read":
+            guard let original = try first.read().value else { throw GuestStorageError.corrupt }
+            try check(encoded(original) == expected)
+            try check(journal.list(guest: guest) == records)
+            let firstBytes = try Data(contentsOf: first.file)
+            let journalBytes = try Data(contentsOf: journal.store.file)
+            for record in records {
+                let text = Data(record.body.utf8)
+                try check(firstBytes.range(of: text) == nil && journalBytes.range(of: text) == nil)
+            }
+        case "corrupt-journal":
+            let firstBytes = try Data(contentsOf: first.file)
+            try garbage.write(to: journal.store.file, options: [.atomic, .completeFileProtection])
+            try mustFail { _ = try journal.list(guest: guest) }
+            try mustFail { _ = try journal.append(guest: guest, record: records[2]) }
+            try check(Data(contentsOf: journal.store.file) == garbage)
+            try check(Data(contentsOf: first.file) == firstBytes)
+        case "corrupt-first":
+            try garbage.write(to: first.file, options: [.atomic, .completeFileProtection])
+            try mustFail { _ = try first.read() }
+            try mustFail { _ = try first.compareAndSwap(expected: nil, value: firstState()) }
+            try check(Data(contentsOf: first.file) == garbage)
+        default: throw GuestStorageError.invalid
+        }
+    }
+}
+#endif

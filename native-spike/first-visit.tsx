@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { type FirstRecord, type GuestState } from './guest/first-record.mjs';
-import { android, visit } from './guest/qa-session';
+import { nativeDevice, platform, visit } from './guest/qa-session';
 import './first-visit.css';
 
 const Artwork=lazy(()=>import('./first-artwork'));
@@ -78,7 +78,7 @@ function FirstVisit(){
     finally{busy.current=false;}
   }
   return <main className="first-qa">
-    <header><a href="./index.html">그래픽 검수로 돌아가기</a><p>개발용 · 가상 문장만 입력 · {android?'Android 암호화 파일 저장 실험':'메모리 저장 실험(앱 종료 시 삭제)'} · 실제 로그인 없음</p></header>
+    <header><a href="./index.html">그래픽 검수로 돌아가기</a><p>개발용 · 가상 문장만 입력 · {nativeDevice?(platform==='ios'?'iOS':'Android')+' 암호화 파일 저장 실험':'메모리 저장 실험(앱 종료 시 삭제)'} · 실제 로그인 없음</p></header>
     {!record?<section>
       <h1>오늘도 나에게 다정한 한 줄</h1>
       <label>가상 칭찬 문장<textarea data-testid="first-input" maxLength={12000} value={body} readOnly={saving||!!pendingRecord.current} onChange={e=>setBody(e.target.value)}/></label>
@@ -98,7 +98,8 @@ function FirstVisit(){
     <dl><dt>입력 화면 paint 기회</dt><dd data-testid="input-ms">{inputMs===null?'측정 중':Math.round(inputMs)+' ms'}</dd>
     <dt>저장 클릭 → 로컬 확인</dt><dd data-testid="save-ms">{saveMs===null?'—':Math.round(saveMs)+' ms'}</dd>
     <dt>저장 확인 → 눈꽃 픽셀</dt><dd>{artMs===null?'—':Math.round(artMs)+' ms'}</dd></dl>
-    <p>화면 시간은 WebView Navigation Timing 기준 참고값이에요. {android?'저장 시간에는 네이티브 브리지와 암호화 파일 확인이 포함돼요.':'메모리 저장 시간이며 실제 디스크 성능이 아니에요.'}</p>
+    <p>화면 시간은 WebView Navigation Timing 기준 참고값이에요. {nativeDevice?'저장 시간에는 네이티브 브리지와 암호화 파일 확인이 포함돼요.':'메모리 저장 시간이며 실제 디스크 성능이 아니에요.'}</p>
   </main>;
 }
 createRoot(document.getElementById('root')!).render(<FirstVisit/>);
+

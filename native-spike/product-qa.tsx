@@ -4,7 +4,7 @@ import { WriterLayout } from '../src/screens/WriterLayout';
 import { AppBar, Button } from '../src/components/ui';
 import { findPrompt, pickPrompts, type Prompt } from '../src/data/prompts';
 import { isWritable, relativeDay } from '../src/lib/date';
-import { android } from './guest/qa-session';
+import { nativeDevice, android } from './guest/qa-session';
 import { productSession } from './guest/product-runtime';
 import type { FirstRecord } from './guest/first-record.mjs';
 import type { ProductRead } from './guest/product-session.mjs';
@@ -98,7 +98,7 @@ function ProductQA(){
     <div className="product-qa-banner"><a href="./index.html" onClick={event=>{
       if(busy.current||pending.current){event.preventDefault();return;}
       if(screen==='writer'&&edited.current&&(body.trim()||title.trim()||selected)){event.preventDefault();setDiscard('menu');}
-    }}>검수 메뉴</a><span>개발용 · 가상 기록만 · {android?'Android 암호화 DB':'메모리 저장(새로고침 시 삭제)'} · 최대 100편 · 운영 연결 없음</span></div>
+    }}>검수 메뉴</a><span>개발용 · 가상 기록만 · {nativeDevice?(android?'Android 암호화 DB':'iOS 암호화 파일'):'메모리 저장(새로고침 시 삭제)'} · 최대 100편 · 운영 연결 없음</span></div>
     {screen==='journal-recovery'?<main className="app-content app-content--no-tabs">
       <AppBar title="기록 확인"/>
       <p role="status" data-testid="journal-recovery">첫 기록은 저장되어 있어요. 전체 기록을 불러오지 못했어요.</p>
