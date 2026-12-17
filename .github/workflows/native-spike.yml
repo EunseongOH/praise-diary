@@ -110,9 +110,8 @@ jobs:
           script: node native-spike/scripts/android-recovery.mjs
   ios-simulator:
     needs: browser
-    # Standard GitHub-hosted macOS 26 runner; no larger/paid runner or distribution signing.
-    # The previous macOS 15 run remains available for same-host regression evidence.
-    runs-on: macos-26
+    # Use the proven macOS 15 / Xcode 26 simulator runner. Standard hosted runner only.
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -138,9 +137,18 @@ jobs:
       - name: Build ad-hoc signed simulator app (no distribution credentials)
         working-directory: native-spike
         run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -derivedDataPath DerivedData build
+      - name: Build unsigned causal control (one-off diagnostic, never archived)
+        if: contains(github.event.head_commit.message, '[p0-signing-probe]')
+        working-directory: native-spike
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -derivedDataPath UnsignedDerivedData build
       - name: iOS disposable simulator native storage recovery
         working-directory: native-spike
-        run: node scripts/ios-recovery.mjs DerivedData/Build/Products/Debug-iphonesimulator/App.app
+        run: |
+          args=(DerivedData/Build/Products/Debug-iphonesimulator/App.app)
+          if [ -d UnsignedDerivedData/Build/Products/Debug-iphonesimulator/App.app ]; then
+            args+=(UnsignedDerivedData/Build/Products/Debug-iphonesimulator/App.app)
+          fi
+          node scripts/ios-recovery.mjs "${args[@]}"
       - name: Archive simulator app (not installable on iPad)
         working-directory: native-spike
         run: ditto -c -k --keepParent DerivedData/Build/Products/Debug-iphonesimulator/App.app ios-simulator.zip

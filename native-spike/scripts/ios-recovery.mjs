@@ -4,12 +4,29 @@ import {readFileSync,existsSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-const app=resolve(process.argv[2]??'');
-assert.ok(app.endsWith('/App.app')&&existsSync(join(app,'Info.plist')),'Expected the built QA simulator App.app');
 const pkg='com.dajeongrok.spike';
-const plist=execFileSync('/usr/libexec/PlistBuddy',['-c','Print CFBundleIdentifier',join(app,'Info.plist')],{encoding:'utf8'}).trim();
-assert.equal(plist,pkg,'Refusing any non-QA bundle');
-const sim=(...args)=>execFileSync('xcrun',['simctl',...args],{encoding:'utf8',timeout:240000,maxBuffer:8*1024*1024}).trim();
+function qaBundle(argument){
+  const path=resolve(argument??'');
+  assert.ok(path.endsWith('/App.app')&&existsSync(join(path,'Info.plist')),'Expected a built QA simulator App.app');
+  const plist=(key)=>execFileSync('/usr/libexec/PlistBuddy',['-c','Print '+key,join(path,'Info.plist')],{encoding:'utf8'}).trim();
+  assert.equal(plist('CFBundleIdentifier'),pkg,'Refusing any non-QA bundle');
+  assert.equal(plist('CFBundleSupportedPlatforms:0'),'iPhoneSimulator','Refusing a non-simulator bundle');
+  return path;
+}
+const app=qaBundle(process.argv[2]);
+const unsignedProbe=process.argv[3]?qaBundle(process.argv[3]):null;
+assert.notEqual(app,unsignedProbe,'Diagnostic bundle must be a separate build');
+// A signed simulator app is the acceptance target; fail before boot on absent/invalid signature.
+execFileSync('/usr/bin/codesign',['--verify','--deep','--strict',app],{timeout:60000,stdio:'pipe'});
+console.log('QA simulator app code signature verified');
+const sim=(...args)=>execFileSync('xcrun',['simctl',...args],{
+  encoding:'utf8',
+  // Fresh simulator cold-boot includes Apple OS migrations; the observed macOS 26
+  // incident stalled here before installing our app. Only this infrastructure
+  // deadline is extended; application write/read/assertion deadlines are unchanged.
+  timeout:args[0]==='bootstatus'?720000:240000,
+  maxBuffer:8*1024*1024
+}).trim();
 const runtimes=JSON.parse(sim('list','runtimes','-j')).runtimes
   .filter(r=>r.isAvailable&&r.identifier.includes('.iOS-')).sort((a,b)=>b.version.localeCompare(a.version,undefined,{numeric:true}));
 assert.ok(runtimes.length,'No available iOS simulator runtime; persistence test cannot run');
@@ -25,7 +42,14 @@ assert.match(udid,/^[0-9a-f-]{36}$/i);
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 try {
   sim('boot',udid);
-  sim('bootstatus',udid,'-b');
+  const bootStart=Date.now();
+  console.log('Waiting for disposable iOS simulator OS boot (maximum 12 minutes)');
+  try{sim('bootstatus',udid,'-b');}
+  catch(error){
+    console.error('Simulator infrastructure boot failure, before app installation:',error?.code??'nonzero_exit');
+    throw error;
+  }
+  console.log('Simulator OS ready in '+Math.round((Date.now()-bootStart)/1000)+' seconds');
   sim('install',udid,app);
   const container=sim('get_app_container',udid,pkg,'data');
   assert.ok(container.includes('/data/Containers/Data/Application/'),'Unexpected simulator data container');
@@ -107,6 +131,43 @@ try {
   assert.deepEqual(readFileSync(productFirst),sourceFirst);
   assert.deepEqual(readFileSync(productJournal),committedJournal);
   console.log('iOS product UI/Capacitor bridge draft process-death recovery, exact ID commit, cleared restart and corrupt draft refusal PASS. Simulator, not physical device.');
+  // Optional, one-off causal diagnostic only after every signed acceptance assertion
+  // passed. Both builds come from the same source and run on the same disposable sim.
+  // Never disable signing, downgrade encryption or accept a failed signed test.
+  if(unsignedProbe){
+    let stage='terminate';
+    try{
+      sim('terminate',udid,pkg);
+      stage='uninstall-synthetic-qa';
+      sim('uninstall',udid,pkg);
+      stage='install-unsigned-control';
+      sim('install',udid,unsignedProbe);
+      stage='launch-unsigned-control';
+      const probeRun=randomUUID();
+      const fresh=sim('get_app_container',udid,pkg,'data');
+      assert.ok(fresh.includes('/data/Containers/Data/Application/'));
+      const probeResult=join(fresh,'Library','Application Support','DajeongrokNativeSelfTest-'+probeRun,'result.txt');
+      sim('launch',udid,pkg,'--dj-store-run='+probeRun,'--dj-store-phase=write');
+      stage='wait-for-unsigned-marker';
+      const end=Date.now()+60000;
+      while(Date.now()<end&&!existsSync(probeResult))await pause(500);
+      if(!existsSync(probeResult))console.log('SIGNING PROBE INCONCLUSIVE: no unsigned marker');
+      else{
+        const marker=readFileSync(probeResult,'utf8');
+        if(marker==='PASS:write')console.log('SIGNING PROBE INCONCLUSIVE: unsigned write also passed');
+        else if(/^FAIL:write:[a-z-]+:keychain-(read|add)--?\d+$/.test(marker))
+          console.log('SIGNING PROBE CONFIRMED: signed write passed; unsigned control failed Keychain: '+marker);
+        else if(/^FAIL:write:[a-z-]+:[a-z0-9-]+$/.test(marker))
+          console.log('SIGNING PROBE FAILED AT OTHER STAGE: '+marker);
+        else console.log('SIGNING PROBE INCONCLUSIVE: unexpected marker');
+      }
+    }catch(error){
+      // The negative-control result is recorded separately and never changes the
+      // signed gate. An unsigned install/launch rejection is not a Keychain diagnosis.
+      console.log('SIGNING PROBE INCONCLUSIVE: '+stage+' ('+(error?.code==='ETIMEDOUT'?'timeout':'error')+')');
+    }
+  }
+
 }finally{
   try{sim('terminate',udid,pkg);}catch{}
   try{sim('shutdown',udid);}catch{}
