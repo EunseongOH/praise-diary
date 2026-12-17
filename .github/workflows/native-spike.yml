@@ -110,7 +110,9 @@ jobs:
           script: node native-spike/scripts/android-recovery.mjs
   ios-simulator:
     needs: browser
-    runs-on: macos-15
+    # Standard GitHub-hosted macOS 26 runner; no larger/paid runner or distribution signing.
+    # The previous macOS 15 run remains available for same-host regression evidence.
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
