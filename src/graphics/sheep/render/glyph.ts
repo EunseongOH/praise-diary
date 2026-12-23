@@ -18,3 +18,8 @@ export type Camera = { x: number; y: number; zoom: number };
 export const CENTRE: Camera = { x: 360, y: 360, zoom: 1 };
 export interface Renderer { resize(px: number): void; draw(frame: import('../motion/frame').Frame, camera: Camera): void; dispose(): void }
 export const INVISIBLE = 0.012;
+/**
+ * Coverage exponent for a glyph `px` pixels tall: below 10 px, partial pixels are lifted (cover^0.7 at 4 px) the way browsers
+ * render small text, so small letters keep their weight instead of fading into the background. Same in both renderers.
+ */
+export const contrast = (px: number) => 1 - 0.3 * Math.max(0, Math.min(1, (10 - px) / 6));

@@ -6,7 +6,10 @@
 import type { Sculpture } from '../sculpture';
 import type { Frame } from '../motion/frame';
 import { Atlas, CELL_PX, LEVELS, type Cell } from './atlas';
-import { EM, INVISIBLE, type Camera, type Renderer } from './glyph';
+import { EM, INVISIBLE, contrast, type Camera, type Renderer } from './glyph';
+
+/** contrast() as 16 lookup tables over byte coverage, so the inner loop stays a table read */
+const LIFT = Array.from({ length: 16 }, (_, j) => Float32Array.from({ length: 257 }, (_, c) => 255 * (Math.min(c, 255) / 255) ** (0.7 + (0.3 * j) / 15)));
 
 export class CanvasRenderer implements Renderer {
   private g: CanvasRenderingContext2D;
@@ -28,13 +31,13 @@ export class CanvasRenderer implements Renderer {
       const hx = (cell.hx + 1) * scale, hy = (cell.hy + 1) * scale * q, bw = Math.abs(cos) * hx + Math.abs(sin) * hy, bh = Math.abs(sin) * hx + Math.abs(cos) * hy;
       const x0 = Math.max(0, Math.floor(x - bw)), x1 = Math.min(W - 1, Math.ceil(x + bw)), y0 = Math.max(0, Math.floor(y - bh)), y1 = Math.min(W - 1, Math.ceil(y + bh)); if (x0 > x1 || y0 > y1) continue;
       const level = Math.max(0, Math.min(LEVELS - 1, Math.floor(-Math.log2(scale)))), map = atlas.pages[cell.page]![level]!, S = atlas.size >> level, t = 1 / (scale * (1 << level)), cx = (cell.u + CELL_PX / 2) / (1 << level) - 0.5, cy = (cell.v + CELL_PX / 2) / (1 << level) - 0.5;
-      const ux = cos * t, uy = sin * t, vx = (-sin * t) / q, vy = (cos * t) / q, mx = (cell.hx + 1) / (1 << level), my = (cell.hy + 1) / (1 << level), R = f.rgb[i * 3]!, G = f.rgb[i * 3 + 1]!, B = f.rgb[i * 3 + 2]!, A = alpha / 255;
+      const lift = LIFT[Math.round(((contrast(scale * EM) - 0.7) / 0.3) * 15)]!, ux = cos * t, uy = sin * t, vx = (-sin * t) / q, vy = (cos * t) / q, mx = (cell.hx + 1) / (1 << level), my = (cell.hy + 1) / (1 << level), R = f.rgb[i * 3]!, G = f.rgb[i * 3 + 1]!, B = f.rgb[i * 3 + 2]!, A = alpha / 255;
       for (let py = y0; py <= y1; py++) {
         const dy = py + 0.5 - y; let dx = x0 + 0.5 - x, u = dx * ux + dy * uy, v = dx * vx + dy * vy, p = (py * W + x0) * 4;
         for (let px = x0; px <= x1; px++, u += ux, v += vx, p += 4) {
           if (u < -mx || u > mx || v < -my || v > my) continue;
           const sx = cx + u, sy = cy + v, ix = sx | 0, iy = sy | 0, fx = sx - ix, fy = sy - iy, m = iy * S + ix;
-          const a = A * ((map[m]! * (1 - fx) + map[m + 1]! * fx) * (1 - fy) + (map[m + S]! * (1 - fx) + map[m + S + 1]! * fx) * fy);
+          const a = A * lift[((map[m]! * (1 - fx) + map[m + 1]! * fx) * (1 - fy) + (map[m + S]! * (1 - fx) + map[m + S + 1]! * fx) * fy + 0.5) | 0]!;
           if (a < 0.004) continue;
           const under = out[p + 3]!;
           if (!under) { out[p] = R; out[p + 1] = G; out[p + 2] = B; out[p + 3] = a * 255; continue; }

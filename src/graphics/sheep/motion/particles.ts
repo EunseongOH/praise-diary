@@ -11,24 +11,25 @@ export const STEP = 1 / 30;
 const MODES = Array.from({ length: 6 }, (_, i) => { const a = i * 1.07 + 0.35, k = [0.016, 0.021, 0.028, 0.037, 0.05, 0.066][i]!; return { kx: Math.cos(a) * k, ky: Math.sin(a) * k, w: [0.21, -0.27, 0.33, -0.24, 0.39, -0.31][i]!, a: [1, 0.95, 0.8, 0.65, 0.5, 0.35][i]! / k, p: hash(i, 51) * TAU }; });
 const SEPARATE = 15, CELLS = Math.ceil(720 / SEPARATE);
 
-/** Distance to the nearest structural glyph at rest: particles dip under a fibre and rise again in the open. */
-let rails: Float32Array | null = null;
-export function railField() {
-  if (rails) return rails;
-  rails = new Float32Array(GRID * GRID).fill(26);
-  for (const s of SLOTS) if (s.layer === 2 && !s.particle && s.kind !== 'sun') {
+/** Distance to the nearest structural glyph at rest: lines only (`bands` false), or lines and the bands winding around them. */
+const rails = new Map<boolean, Float32Array>();
+export function railField(bands = false) {
+  let r = rails.get(bands);
+  if (r) return r;
+  r = new Float32Array(GRID * GRID).fill(26); rails.set(bands, r);
+  for (const s of SLOTS) if ((s.layer === 2 || (bands && s.side)) && !s.particle && s.kind !== 'sun') {
     const X = s.x / CELL, Y = s.y / CELL, R = 13;
     for (let y = Math.max(0, Math.floor(Y - R)); y <= Math.min(GRID - 1, Y + R); y++) for (let x = Math.max(0, Math.floor(X - R)); x <= Math.min(GRID - 1, X + R); x++) {
-      const d = Math.hypot(x + 0.5 - X, y + 0.5 - Y) * CELL; if (d < rails[y * GRID + x]!) rails[y * GRID + x] = d;
+      const d = Math.hypot(x + 0.5 - X, y + 0.5 - Y) * CELL; if (d < r[y * GRID + x]!) r[y * GRID + x] = d;
     }
   }
-  return rails;
+  return r;
 }
 
 export class Particles {
   readonly n: number;
   x: Float32Array; y: Float32Array; px: Float32Array; py: Float32Array;
-  /** openness, eased over ~0.4 s: a glyph passing quickly under a fibre dims smoothly instead of blinking */ open: Float32Array; popen: Float32Array;
+  /** openness, eased over ~0.6 s: a glyph passing quickly under a fibre dims smoothly instead of blinking */ open: Float32Array; popen: Float32Array;
   private vx: Float32Array; private vy: Float32Array;
   /** the current where each particle is; it changes slowly, so a quarter of them are refreshed per step (NaN = never yet) */ private cx: Float32Array; private cy: Float32Array;
   private head = new Int16Array(CELLS * CELLS); private next: Int16Array;
@@ -78,6 +79,9 @@ export class Particles {
           if (d < reach && d > 0.01) { const f = 110 * (1 - d / reach) / d; ax += dx * f; ay += dy * f; }
         }
       }
+      // lines and bands push gently: particles stream through the gaps between curls instead of sliding under the letters
+      const R = railField(true), rail = sample(R, X, Y), clear = s.size * 0.55 + 6;
+      if (rail < clear) { const rx = sample(R, X + 2, Y) - sample(R, X - 2, Y), ry = sample(R, X, Y + 2) - sample(R, X, Y - 2), g = Math.sqrt(rx * rx + ry * ry) || 1, k = 60 * (1 - rail / clear); ax += (rx / g) * k; ay += (ry / g) * k; }
       let wx = (vx[i]! + ax * 1.5 * STEP) * damp, wy = (vy[i]! + ay * 1.5 * STEP) * damp;
       let nx = X + wx * STEP * start, ny = Y + wy * STEP * start;
       const margin = Math.min(c.margin, c.rest), dist = sample(c.field, nx, ny);
@@ -87,10 +91,10 @@ export class Particles {
         if (into < 0) { const k = smooth((margin + 7 - dist) / 7); wx -= gxn * into * k; wy -= gyn * into * k; }
         if (dist < margin) { const push = Math.min(margin - dist, 0.8); nx += gxn * push; ny += gyn * push; }
       }
-      vx[i] = wx; vy[i] = wy; x[i] = nx; y[i] = ny; this.open[i]! += (openness(nx, ny, s.size) - this.open[i]!) * 0.09;
+      vx[i] = wx; vy[i] = wy; x[i] = nx; y[i] = ny; this.open[i]! += (openness(nx, ny, s.size) - this.open[i]!) * 0.06;
     }
   }
 }
-/** 0 directly under a fibre … 1 in open space */
+/** 0 directly under a line … 1 in open space (bands are kept off by the push above) */
 export const openness = (x: number, y: number, size: number) => smooth((sample(railField(), x, y) - size * 0.55) / 9);
 export const clampSpread = (stages: number) => clamp(0.3 + stages * 0.07);

@@ -10,6 +10,7 @@ import { ribbonAt, type Band } from './motion/ribbon';
 import { Particles, clampSpread } from './motion/particles';
 import { sky, solarAt } from './motion/solar';
 import type { Pose } from './motion/structure';
+import { LOOK } from './refine';
 import { lightFrame, materialOf, paletteTable, type PaletteId } from './lighting';
 
 export const RAMP_S = 2.4, BIRTH_S = 1.15;
@@ -30,17 +31,19 @@ export class Sculpture {
   readonly frame: Frame;
   readonly particles: Particles;
   private material: Uint8Array;
+  /** new-engine size factor (refine.ts); 0 = not shown */ private look: Float32Array;
   private particleAt: Int16Array;
   /** phase and speed of each particle's slow rise and fall */ private bob: Float32Array;
   private keys: Map<string, number>;
   private o = pose();
-  private band: Band = { front: 0, squash: 1 };
+  private band: Band = { front: 0, squash: 1, cross: 0 };
 
   /** `prev` keeps unchanged glyphs exactly where they are; `now` is the birth time of new ones (omit to show them at once). */
   constructor(a: Assignment, prev?: Sculpture | null, now?: number) {
     this.glyphs = a.glyphs; this.days = a.days; this.stages = a.stages;
     const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => slotAt(g.slot));
     this.heavy = Uint8Array.from(this.slots, s => (s.layer === 2 ? 1 : 0)); this.sun = Uint8Array.from(this.slots, s => (s.kind === 'sun' ? 1 : 0)); this.material = Uint8Array.from(this.slots, materialOf);
+    this.look = Float32Array.from(this.slots, s => (s.air ? 1 : LOOK.hidden[s.i] ? 0 : LOOK.scale[s.i]!));
     this.keys = new Map(a.glyphs.map((g, i) => [glyphKey(g), i]));
     this.born = Float64Array.from(a.glyphs, g => { const o = prev?.keys.get(glyphKey(g)); return o != null ? prev!.born[o]! : now ?? -Infinity; });
     const drift = this.slots.filter(s => s.particle); let k = 0;
@@ -58,22 +61,23 @@ export class Sculpture {
     const blend = still || !p.particles ? 0 : this.particles.seek(t, p), swim = Math.min(1, p.particles * 2) * ramp;
     const sunPower = clamp((this.stages - 9) / 5);
     for (let i = 0; i < this.n; i++) {
-      const s = slots[i]!; let alpha = s.alpha, size = s.size, squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
+      const s = slots[i]!, look = this.look[i]!; let alpha = look ? s.alpha : 0, size = s.size * (look || 1), squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
       if (s.air) { squash = airAt(o, s, beat, ramp); alpha *= o.glow; o.glow = 0.25 * ramp * squash; }
       else if (s.kind === 'sun') {
         solarAt(o, band, s, beat, p, spin); squash = band.squash; nx = 0; ny = 0; nz = 1;
-        if (s.side) { alpha *= 0.72 + 0.34 * band.front; size *= 1 + 0.1 * band.front; }
+        if (s.side) { alpha *= (0.72 + 0.34 * band.front) * (1 - 0.9 * band.cross); size *= (1 + 0.1 * band.front) * (1 - 0.2 * band.cross * Math.max(0, band.front)); }
         alpha *= sky(o.x, o.y, s.size);
       } else if (s.particle) {
         const k = this.particleAt[i]!, P = this.particles; o.rot = s.rot; o.glow = 0; o.z = s.z; o.tilt = 0;
         o.x = s.x + (P.px[k]! + (P.x[k]! - P.px[k]!) * blend - s.x) * swim; o.y = s.y + (P.py[k]! + (P.y[k]! - P.py[k]!) * blend - s.y) * swim;
         const phase = this.bob[k * 2]!, bob = Math.sin(beat.t * this.bob[k * 2 + 1]! + phase), open = P.popen[k]! + (P.open[k]! - P.popen[k]!) * blend, lift = open * (0.55 + 0.45 * bob);
         o.z += swim * (-16 + 46 * lift); o.rot += swim * 0.32 * Math.sin(beat.t * 0.31 + phase * 2);
-        alpha = mix(alpha, 0.3 + 0.36 * open + 0.34 * lift, swim); size *= 1 + swim * (-0.06 + 0.34 * lift); o.glow = swim * 0.5 * lift;
+        alpha = mix(alpha * (0.2 + 0.8 * open), open * (0.4 + 0.42 * lift), swim); // under a fibre it fades away instead of showing through size *= 1 + swim * (-0.06 + 0.34 * lift); o.glow = swim * 0.5 * lift;
         fleece(o, o.x, o.y, p.structure * ramp, beat.t);
       } else if (s.side) {
         ribbonAt(o, band, s, beat, p); squash = band.squash;
-        alpha = Math.min(1, alpha * (1 + (band.front < 0 ? 0.6 : 0.2) * band.front)); size *= 1 + (band.front < 0 ? 0.18 : 0.3) * band.front; o.glow += (s.role === 'contour' ? 0.2 : 0.42) * Math.max(0, band.front);
+        // where the band passes over its line it gives way: hidden behind it, faint and smaller in front, so the line stays legible
+        alpha = Math.min(1, alpha * (1 + (band.front < 0 ? 0.6 : 0.2) * band.front)) * (1 - band.cross * (0.86 - 0.06 * clamp(band.front * 4, -1, 1))); size *= (1 + (band.front < 0 ? 0.18 : 0.3) * band.front) * (1 - 0.2 * band.cross * Math.max(0, band.front)); o.glow += (s.role === 'contour' ? 0.2 : 0.42) * Math.max(0, band.front);
         nx += s.nx * o.tilt; ny += s.ny * o.tilt;
       } else { fibreAt(o, s, s.x, s.y, beat, p); nx += Math.cos(s.rot) * o.tilt * 0.6; ny += Math.sin(s.rot) * o.tilt * 0.6; }
       let X = o.x, Y = o.y, Z = o.z;

@@ -5,7 +5,7 @@
  */
 import { RINGS, SUN_X, SUN_Y, TAU, clamp, fields, mix, sample, smooth, type Slot } from '../geometry';
 import { waveAt, type Beat, type MotionParams } from './frame';
-import { sideways, type Band } from './ribbon';
+import { crossing, sideways, type Band } from './ribbon';
 import type { Pose } from './structure';
 
 const PERIOD = [64, 88, 112, 140, 176], TWISTS = [3, 4, 5, 7, 8]; // seconds per turn · band windings per ring
@@ -13,16 +13,16 @@ export const ringOf = (s: Slot) => clamp(Math.round((s.len / TAU - RINGS[0]) / 2
 
 export function solarAt(o: Pose, band: Band, s: Slot, b: Beat, p: MotionParams, spin: number) {
   const on = Math.min(1, p.solar) * b.ramp, gain = p.solar * b.ramp;
-  o.rot = s.rot; o.z = s.z; o.tilt = 0; o.glow = 0; band.front = 0; band.squash = 1;
+  o.rot = s.rot; o.z = s.z; o.tilt = 0; o.glow = 0; band.front = 0; band.squash = 1; band.cross = 0;
   if (s.ring) {
     const j = ringOf(s), dir = j % 2 ? -1 : 1, R: number = RINGS[j]!, rest = s.t * TAU, angle = rest + dir * ((b.turn * TAU) / PERIOD[j]!) * p.solar + dir * spin;
     const axis = 0.11 * b.t * (j % 2 ? 1 : -1) + j * 1.3, lean = 0.2 * gain, depth = Math.sin(angle - axis);
     let r: number;
     if (s.side) {
-      const th = Math.PI + TWISTS[j]! * rest * on + b.turn * (0.34 - j * 0.03), reach = s.radius * (1 - 0.18 * on);
+      const th = Math.PI + TWISTS[j]! * rest + b.turn * (0.34 - j * 0.03), reach = s.radius * (1 - 0.18 * on);
       r = mix(Math.hypot(s.x - SUN_X, s.y - SUN_Y), R + reach * sideways(Math.cos(th)), on);
       band.front = Math.sin(th + p.tilt) * on; band.squash = 1 - 0.25 * on * Math.abs(Math.cos(th + p.tilt));
-      o.z += 24 * gain * Math.sin(th + p.tilt);
+      o.z += 24 * gain * Math.sin(th + p.tilt); band.cross = crossing(r - R);
     } else r = R * (1 + 0.011 * gain * Math.sin(0.5 * b.t - j * 0.9));
     // gyroscope lean: depth along the ring, and the matching slight narrowing of the circle
     const along = Math.cos(angle - axis), k = Math.cos(lean);

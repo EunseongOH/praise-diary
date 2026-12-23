@@ -11,20 +11,21 @@ import { INVISIBLE, type Camera, type Renderer } from './glyph';
 
 const VS = `
 attribute vec2 corner; attribute vec4 place; attribute vec4 cell; attribute vec4 ink;
-uniform vec4 camera; uniform float cellUV; uniform vec2 sun;
-varying vec2 vUV; varying vec4 vInk; varying float vPage; varying vec2 vSun;
+uniform vec4 camera; uniform float cellUV; uniform vec2 sun; uniform float pxScale;
+varying vec2 vUV; varying vec4 vInk; varying float vPage; varying vec2 vSun; varying float vGamma;
 void main() {
   float c = cos(place.w), s = sin(place.w);
   vec2 q = corner * place.z * ${(QUAD / 2).toFixed(6)} * vec2(1.0, cell.x);
   vec2 world = place.xy + vec2(q.x * c - q.y * s, q.x * s + q.y * c);
   gl_Position = vec4((world - camera.xy) * camera.zw, 0.0, 1.0);
   vUV = cell.yz + (corner * 0.5 + 0.5) * cellUV; vInk = ink; vPage = cell.w;
+  vGamma = 1.0 - 0.3 * clamp((10.0 - place.z * pxScale) / 6.0, 0.0, 1.0); // glyph.ts contrast()
   vec2 d = normalize(sun - place.xy + vec2(0.001)); vSun = vec2(d.x * c + d.y * s, -d.x * s + d.y * c) * cellUV * 0.035;
 }`;
 const FS = `
 precision mediump float;
 uniform sampler2D page0; uniform sampler2D page1; uniform sampler2D page2; uniform sampler2D page3; uniform float relief;
-varying highp vec2 vUV; varying vec4 vInk; varying float vPage; varying highp vec2 vSun;
+varying highp vec2 vUV; varying vec4 vInk; varying float vPage; varying highp vec2 vSun; varying float vGamma;
 float cover(highp vec2 uv) {
   if (vPage < 0.5) return texture2D(page0, uv, -0.5).a;
   if (vPage < 1.5) return texture2D(page1, uv, -0.5).a;
@@ -32,7 +33,7 @@ float cover(highp vec2 uv) {
   return texture2D(page3, uv, -0.5).a;
 }
 void main() {
-  float a = cover(vUV);
+  float a = pow(cover(vUV), vGamma);
   vec3 c = vInk.rgb;
   if (relief > 0.0) { float edge = a - cover(vUV + vSun); c = clamp(c + relief * (max(edge, 0.0) * vec3(0.5, 0.36, 0.2) + min(edge, 0.0) * vec3(0.22, 0.2, 0.12)), 0.0, 1.0); }
   a *= vInk.a;
@@ -71,7 +72,7 @@ export class WebGLRenderer implements Renderer {
     gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p); gl.deleteShader(vs); gl.deleteShader(fs);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { const log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error(`program-link: ${log}`); }
     this.program = p; gl.useProgram(p);
-    for (const u of ['camera', 'cellUV', 'sun', 'relief']) this.uniforms[u] = gl.getUniformLocation(p, u);
+    for (const u of ['camera', 'cellUV', 'sun', 'relief', 'pxScale']) this.uniforms[u] = gl.getUniformLocation(p, u);
     for (let i = 0; i < MAX_PAGES; i++) gl.uniform1i(gl.getUniformLocation(p, `page${i}`), i);
     gl.uniform2f(this.uniforms.sun!, SUN_X, SUN_Y);
     const quad = gl.createBuffer()!, inst = gl.createBuffer()!; this.buffers = [quad, inst];
@@ -119,7 +120,7 @@ export class WebGLRenderer implements Renderer {
     gl.viewport(0, 0, W, W); gl.clear(gl.COLOR_BUFFER_BIT);
     if (!k) return;
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, F.subarray(0, k * 9));
-    gl.uniform4f(this.uniforms.camera!, cam.x, cam.y, s, -s); gl.uniform1f(this.uniforms.relief!, this.relief);
+    gl.uniform4f(this.uniforms.camera!, cam.x, cam.y, s, -s); gl.uniform1f(this.uniforms.relief!, this.relief); gl.uniform1f(this.uniforms.pxScale!, (W / 720) * cam.zoom);
     this.inst.draw(k);
   }
   /**
