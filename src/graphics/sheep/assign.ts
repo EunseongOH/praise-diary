@@ -8,6 +8,7 @@
  */
 import type { DiaryEntry } from '../../data/types';
 import { AIR_BASE, AIR_DAYS, AIR_PER, SLOTS, STAGES, hash, type Slot } from './geometry';
+import { EYE_SLOT } from './refine';
 
 export type SheepEntry = Pick<DiaryEntry, 'id' | 'entryDate' | 'createdAt' | 'body' | 'artworkExcluded'>;
 export type Glyph = { slot: number; glyph: string; entryId: string; offset: number };
@@ -36,18 +37,52 @@ export function graphemesOf(body: string, punctuation = false) {
 
 const byWriting = (a: SheepEntry, b: SheepEntry) => a.createdAt.localeCompare(b.createdAt) || a.entryDate.localeCompare(b.entryDate) || a.id.localeCompare(b.id);
 export type Assignment = { days: number; stages: number; dates: string[]; glyphs: Glyph[] };
-export type AssignOptions = { late?: LatePolicy; /** v0.9 comparison only */ punctuation?: boolean };
+/** study: the v0.9 / v0.9.1 comparison — punctuation kept and the study's glyph order (the M4–M6 ports must match those files) */
+export type AssignOptions = { late?: LatePolicy; study?: boolean };
 
 const stageSlots = (() => { const m = Array.from({ length: STAGES + 1 }, () => [] as Slot[]); for (const s of SLOTS) m[s.stage]!.push(s); return m.map(list => [...list.filter(s => !s.ghost), ...list.filter(s => s.ghost)]); })();
+/** New engine: lines, rings, rays and bands take the diary's sentences first, in order; fill and particles take what follows. */
+const reading = (s: Slot) => (s.ghost ? 3 : s.particle ? 2 : s.layer === 2 || s.side ? 0 : 1);
+/**
+ * Each line is read along its curve, in the direction its letters face. Letters are kept upright, so a ring reads left to
+ * right over the top and again left to right along the bottom: the line is cut where the facing turns and each piece is
+ * filled in its own reading direction.
+ */
+function readingOrder(list: Slot[]) {
+  const groups = new Map<string, Slot[]>(), rest = list.filter(s => reading(s)).sort((a, b) => reading(a) - reading(b)), out: Slot[] = [];
+  for (const s of list) if (!reading(s)) { const k = `${s.group}|${s.side}`; groups.set(k, [...(groups.get(k) ?? []), s]); }
+  for (const g of groups.values()) {
+    g.sort((a, b) => a.t - b.t);
+    let run: Slot[] = [], dir = 0;
+    g.forEach((a, i) => {
+      const m = g[i ? i - 1 : 0]!, n = g[Math.min(g.length - 1, i + 1)]!, d = Math.sign((n.x - m.x) * Math.cos(a.rot) + (n.y - m.y) * Math.sin(a.rot)) || dir || 1;
+      if (run.length && d !== dir) { out.push(...(dir < 0 ? run.reverse() : run)); run = []; }
+      dir = d; run.push(a);
+    });
+    out.push(...(dir < 0 ? run.reverse() : run));
+  }
+  return [...out, ...rest];
+}
+const stageLines = stageSlots.map(readingOrder);
+/** How much a grapheme looks like an open round eye: ㅇ above and below, a flat vowel between (응 5, 옹 5, 오 3), 0/o 5. */
+function roundness(g: string) {
+  if (/^[0oOㅇ○●◯⭕]$/u.test(g)) return 5;
+  const c = g.codePointAt(0)! - 0xac00;
+  if (g.length !== 1 || c < 0 || c > 11171) return 0;
+  const [first, vowel, last] = [Math.floor(c / 588), Math.floor((c % 588) / 28), c % 28];
+  return (first === 11 ? 2 : 0) + (last === 21 ? 2 : 0) + ([8, 13, 18].includes(vowel) ? 1 : 0);
+}
+/** the eye takes the roundest grapheme of its own diary (the first one, if several); a diary without one keeps its order */
+const eyeOf = <C extends { glyph: string }>(chars: C[]) => { let best = -1, at = -1; chars.forEach((c, i) => { const r = roundness(c.glyph); if (r > best) { best = r; at = i; } }); return best >= 2 ? chars[at] : undefined; };
 const byPriority = (a: Slot, b: Slot) => hash(a.id, 11) - hash(b.id, 11);
 /** Reserved slots are shared out by slot id, so same-day text and later dates can never compete for one. */
 const lateShare = (s: Slot) => hash(s.id, 210) < 0.4, shareOf = (s: Slot) => Math.floor(hash(s.id, 211) * (MONTH_DAYS - STAGES));
 
-export function assign(entries: readonly SheepEntry[], { late = 'hold', punctuation = false }: AssignOptions = {}): Assignment {
+export function assign(entries: readonly SheepEntry[], { late = 'hold', study = false }: AssignOptions = {}): Assignment {
   const dates: string[] = [], text = new Map<string, { glyph: string; offset: number; entryId: string }[][]>();
   for (const e of [...entries].sort(byWriting)) {
     if (e.artworkExcluded) continue;
-    const chars = graphemesOf(e.body, punctuation).map(g => ({ ...g, entryId: e.id }));
+    const chars = graphemesOf(e.body, study).map(g => ({ ...g, entryId: e.id }));
     if (!chars.length) continue;
     if (!text.has(e.entryDate)) { dates.push(e.entryDate); text.set(e.entryDate, []); }
     text.get(e.entryDate)!.push(chars);
@@ -55,12 +90,12 @@ export function assign(entries: readonly SheepEntry[], { late = 'hold', punctuat
   const glyphs: Glyph[] = [], repeated: number[] = [];
   const stages = Math.min(STAGES, dates.length);
   for (let st = 1; st <= stages; st++) {
-    const [first, ...more] = text.get(dates[st - 1]!)!, slots = stageSlots[st]!, chars = first!, extra = more.flat();
+    const [first, ...more] = text.get(dates[st - 1]!)!, slots = (study ? stageSlots : stageLines)[st]!, chars = first!, extra = more.flat();
     const free = slots.filter(s => s.reserve && (late !== 'density' || !lateShare(s))).sort(byPriority).slice(0, extra.length);
     const filled = new Map(free.map((s, i) => [s.i, extra[i]!]));
     let k = 0;
     for (const s of slots) {
-      const c = s.reserve ? filled.get(s.i) : chars[k % chars.length];
+      const c = s.reserve ? filled.get(s.i) : (!study && s.i === EYE_SLOT && eyeOf(chars)) || chars[k % chars.length];
       if (!s.reserve && k++ >= chars.length && s.kind !== 'face') repeated.push(glyphs.length);
       if (c) glyphs.push({ slot: s.i, ...c });
     }

@@ -128,6 +128,25 @@ test('off screen and hidden it stops; leaving the screen frees everything', asyn
   expect(r).toEqual({ got: ['verified'], left: 0 });
 });
 
+test('15일 완성: the saved screen replays day 0 → 15, then the completion study, without a long frame', async ({ page }) => {
+  test.setTimeout(60000);
+  const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto('/january-lab.html?t=0'); await ready(page);
+  const r = await page.evaluate(async () => {
+    const L = (window as any).__january, box = document.createElement('div'); box.style.width = '360px'; document.body.prepend(box);
+    const es = L.entries().slice(0, 15), log: [string, number][] = [], t0 = performance.now(), gaps: number[] = [];
+    let last = t0, run = true; const tick = (now: number) => { gaps.push(now - last); last = now; if (run) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+    const root = L.createRoot(box); root.render(L.createElement(L.SheepArtwork, { entries: es, reducedMotion: false, label: '', variant: 'saved', playback: { kind: 'complete', eventId: es[14].id }, onPlaybackState: (s: string) => log.push([s, Math.round(performance.now() - t0)]) }));
+    while (!log.some(([s]) => s === 'settled') && performance.now() - t0 < 30000) await new Promise(f => setTimeout(f, 100));
+    run = false; root.unmount(); box.remove();
+    return { log, worst: Math.max(...gaps.slice(3)), frames: gaps.length };
+  });
+  console.log(JSON.stringify(r));
+  expect(r.log.map(x => x[0])).toEqual(['preparing', 'replaying', 'settled']);
+  expect(r.log[2]![1]).toBeGreaterThan(9500); // ~0.8 s rewind + 15 days + writing-in + 6 s study
+  expect(r.worst).toBeLessThan(120); expect(errors).toEqual([]);
+});
+
 test('works at every place ArtworkSlot would put it', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('/january-lab.html?surfaces=1&t=0'); await ready(page);

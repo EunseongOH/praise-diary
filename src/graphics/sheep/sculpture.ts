@@ -2,7 +2,7 @@
  * One diary month as a sculpture: which glyph sits in which slot, when it was born, and how it looks at time t.
  * Built when the diary changes; `compose` only rewrites the frame. It knows nothing about Canvas or WebGL.
  */
-import { AIR_BASE as SLOT_COUNT, AIR_PER, STAGES, WORLD, clamp, hash, mix, orbitOf, slotAt, smooth, type Slot } from './geometry';
+import { AIR_BASE as SLOT_COUNT, AIR_PER, STAGES, WORLD, clamp, hash, mix, orbitOf, smooth, type Slot } from './geometry';
 import { glyphKey, type Assignment, type Glyph } from './assign';
 import { createFrame, sortFrame, type Beat, type Frame, type MotionParams } from './motion/frame';
 import { fibreAt, fleece, pose } from './motion/structure';
@@ -10,11 +10,11 @@ import { ribbonAt, type Band } from './motion/ribbon';
 import { Particles, clampSpread } from './motion/particles';
 import { sky, solarAt } from './motion/solar';
 import type { Pose } from './motion/structure';
-import { LOOK } from './refine';
+import { EYE_SLOT, LOOK, shaped } from './refine';
 import { lightFrame, materialOf, paletteTable, type PaletteId } from './lighting';
 
 export const RAMP_S = 2.4, BIRTH_S = 1.15;
-export type View = { params: MotionParams; palette: PaletteId; light: number; still: boolean; /** seconds since the completion moment began, or null */ moment: number | null };
+export type View = { params: MotionParams; palette: PaletteId; light: number; still: boolean; /** seconds since the completion moment began, or null */ moment: number | null; /** how fast new glyphs are written in (2.5 in the 0 → 15 replay) */ tempo?: number };
 /** 15일 완성 study: two light waves leave the sun and the rings make an extra quarter turn. Every added term is back to rest at the end. */
 export const MOMENT_S = 6;
 const momentSpin = (e: number) => Math.PI / 2 * smooth(e / MOMENT_S);
@@ -33,6 +33,7 @@ export class Sculpture {
   private material: Uint8Array;
   /** new-engine size factor (refine.ts); 0 = not shown */ private look: Float32Array;
   private particleAt: Int16Array;
+  /** index of the eye glyph, −1 before day 7 */ private eye: number;
   /** phase and speed of each particle's slow rise and fall */ private bob: Float32Array;
   private keys: Map<string, number>;
   private o = pose();
@@ -41,10 +42,10 @@ export class Sculpture {
   /** `prev` keeps unchanged glyphs exactly where they are; `now` is the birth time of new ones (omit to show them at once). */
   constructor(a: Assignment, prev?: Sculpture | null, now?: number) {
     this.glyphs = a.glyphs; this.days = a.days; this.stages = a.stages;
-    const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => slotAt(g.slot));
+    const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => shaped(g.slot));
     this.heavy = Uint8Array.from(this.slots, s => (s.layer === 2 ? 1 : 0)); this.sun = Uint8Array.from(this.slots, s => (s.kind === 'sun' ? 1 : 0)); this.material = Uint8Array.from(this.slots, materialOf);
     this.look = Float32Array.from(this.slots, s => (s.air ? 1 : LOOK.hidden[s.i] ? 0 : LOOK.scale[s.i]!));
-    this.keys = new Map(a.glyphs.map((g, i) => [glyphKey(g), i]));
+    this.keys = new Map(a.glyphs.map((g, i) => [glyphKey(g), i])); this.eye = a.glyphs.findIndex(g => g.slot === EYE_SLOT);
     this.born = Float64Array.from(a.glyphs, g => { const o = prev?.keys.get(glyphKey(g)); return o != null ? prev!.born[o]! : now ?? -Infinity; });
     const drift = this.slots.filter(s => s.particle); let k = 0;
     this.particleAt = Int16Array.from(this.slots, s => (s.particle ? k++ : -1));
@@ -59,7 +60,7 @@ export class Sculpture {
     const e = still ? null : v.moment, live = e != null && e >= 0 && e < MOMENT_S, spin = e == null || still ? 0 : momentSpin(e);
     const beat: Beat = { t: still ? 0 : t, ramp, turn, wave: live ? (e! % 2.6) * 330 - 60 : -1, waveGain: live ? (e! < 2.6 ? 1 : e! < 5.2 ? 0.55 : 0) : 0 };
     const blend = still || !p.particles ? 0 : this.particles.seek(t, p), swim = Math.min(1, p.particles * 2) * ramp;
-    const sunPower = clamp((this.stages - 9) / 5);
+    const sunPower = clamp((this.stages - 9) / 5), tempo = v.tempo ?? 1;
     for (let i = 0; i < this.n; i++) {
       const s = slots[i]!, look = this.look[i]!; let alpha = look ? s.alpha : 0, size = s.size * (look || 1), squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
       if (s.air) { squash = airAt(o, s, beat, ramp); alpha *= o.glow; o.glow = 0.25 * ramp * squash; }
@@ -80,9 +81,10 @@ export class Sculpture {
         alpha = Math.min(1, alpha * (1 + (band.front < 0 ? 0.6 : 0.2) * band.front)) * (1 - band.cross * (0.86 - 0.06 * clamp(band.front * 4, -1, 1))); size *= (1 + (band.front < 0 ? 0.18 : 0.3) * band.front) * (1 - 0.2 * band.cross * Math.max(0, band.front)); o.glow += (s.role === 'contour' ? 0.2 : 0.42) * Math.max(0, band.front);
         nx += s.nx * o.tilt; ny += s.ny * o.tilt;
       } else { fibreAt(o, s, s.x, s.y, beat, p); nx += Math.cos(s.rot) * o.tilt * 0.6; ny += Math.sin(s.rot) * o.tilt * 0.6; }
+      if (i === this.eye) o.glow += 1; // the eye catches the light: the brightest point of the face
       let X = o.x, Y = o.y, Z = o.z;
-      if (!still && t - this.born[i]! < BIRTH_S + 1.4) { // a curve is written from its first glyph to its last
-        const q = clamp((t - this.born[i]! - s.t * 0.85 - hash(s.particle ? s.id : s.group, 90) * 0.5) / BIRTH_S), ease = 1 - (1 - q) ** 3, back = (1 - ease) * (s.particle ? 0 : 13);
+      if (!still && (t - this.born[i]!) * tempo < BIRTH_S + 1.4) { // a curve is written from its first glyph to its last
+        const q = clamp(((t - this.born[i]!) * tempo - s.t * 0.85 - hash(s.particle ? s.id : s.group, 90) * 0.5) / BIRTH_S), ease = 1 - (1 - q) ** 3, back = (1 - ease) * (s.particle ? 0 : 13);
         X -= Math.cos(o.rot) * back; Y -= Math.sin(o.rot) * back; Z -= (1 - ease) * 14; alpha *= ease; o.glow += 0.7 * ease * (1 - q);
       }
       f.x[i] = X; f.y[i] = Y; f.z[i] = Z; f.rot[i] = o.rot; f.squash[i] = squash; f.size[i] = size * (still ? 1 : 520 / (520 - Z) / (520 / (520 - s.z))); f.alpha[i] = clamp(alpha);

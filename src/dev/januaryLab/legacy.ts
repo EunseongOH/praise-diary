@@ -3,10 +3,14 @@
  * frame, so old and new motion can be compared on the same renderer at the same time. tests/january-lab checks every glyph against
  * the original files. Not imported by src/graphics/sheep. C1–C4 keep the v0.9 material; C5+ are lit by the new lighting.
  */
-import { OUTLINES, SLOTS, SUN_X, SUN_Y, TAU, clamp, hash, mix, smooth, type Kind, type Slot } from '../../graphics/sheep/geometry';
+import { OUTLINES, SLOTS, SUN_X, SUN_Y, TAU, clamp, hash, mix, slotAt, smooth, type Kind, type Slot } from '../../graphics/sheep/geometry';
 import { V9, hexLab, labRgb, lightFrame, materialOf, paletteTable } from '../../graphics/sheep/lighting';
 import { sortFrame, type Frame } from '../../graphics/sheep/motion/frame';
 import type { Sculpture, View } from '../../graphics/sheep/sculpture';
+
+/** the studies' own slots: the new engine's reshaped legs (refine.ts) are not part of them */
+const raws = new WeakMap<Sculpture, Slot[]>();
+const rawOf = (sc: Sculpture) => { let r = raws.get(sc); if (!r) raws.set(sc, (r = sc.glyphs.map(g => slotAt(g.slot)))); return r; };
 
 export type LegacyId = 'M4' | 'M5' | 'M6';
 const CELL = 15, ORDER = OUTLINES.map(([k]) => k);
@@ -49,8 +53,8 @@ const plans = new WeakMap<Sculpture, Plan>();
 function planOf(sc: Sculpture): Plan {
   const hit = plans.get(sc); if (hit) return hit;
   setup();
-  const plan: Plan = { cells: new Map(), orbits: new Map(), flows: new Map(), weaves: new Map() }, drift = sc.slots.filter(s => s.particle);
-  for (const s of sc.slots) if (!s.particle && !s.ghost) { const k = Math.floor(s.x / CELL) + ',' + Math.floor(s.y / CELL); plan.cells.set(k, [...(plan.cells.get(k) ?? []), s]); }
+  const plan: Plan = { cells: new Map(), orbits: new Map(), flows: new Map(), weaves: new Map() }, drift = rawOf(sc).filter(s => s.particle);
+  for (const s of rawOf(sc)) if (!s.particle && !s.ghost) { const k = Math.floor(s.x / CELL) + ',' + Math.floor(s.y / CELL); plan.cells.set(k, [...(plan.cells.get(k) ?? []), s]); }
   for (const s of drift) {
     const rx = 6 + hash(s.id, 34) * 13, ry = 5 + hash(s.id, 35) * 10, radii = Array.from({ length: 24 }, (_, i) => { const a = (i * TAU) / 24, dx = Math.cos(a) * rx * 1.5, dy = Math.sin(a) * ry * 1.5; let ok = 0; for (let k = 1; k <= 12; k++) { const f = k / 12; if (!clear(plan, s, s.x + dx * f, s.y + dy * f)) break; ok = f; } return ok; });
     plan.orbits.set(s.id, { phase: hash(s.id, 31) * TAU, speed: 0.00022 + hash(s.id, 32) * 0.00022, dir: hash(s.id, 33) > 0.5 ? 1 : -1, rx, ry, radii: radii.map((v, i) => Math.min(v, radii[(i + 23) % 24]! * 0.65 + v * 0.35, radii[(i + 1) % 24]! * 0.65 + v * 0.35)) });
@@ -110,8 +114,8 @@ function material(s: Slot, id: keyof typeof V9, z: number, normal: number, light
 const PERIODS = [58, 82, 108, 144, 190];
 export function legacyCompose(id: LegacyId) {
   return (sc: Sculpture, seconds: number, v: View): Frame => {
-    const plan = planOf(sc), f = sc.frame, t = seconds * 1000, amp = v.still ? 0 : id === 'M5' ? 1.35 : id === 'M6' ? 1.18 : 1, weave = id === 'M6', hasSun = sc.slots.some(s => s.kind === 'sun'), old = v.palette in V9 ? (v.palette as keyof typeof V9) : null;
-    sc.slots.forEach((s, i) => {
+    const plan = planOf(sc), f = sc.frame, t = seconds * 1000, amp = v.still ? 0 : id === 'M5' ? 1.35 : id === 'M6' ? 1.18 : 1, weave = id === 'M6', hasSun = rawOf(sc).some(s => s.kind === 'sun'), old = v.palette in V9 ? (v.palette as keyof typeof V9) : null;
+    rawOf(sc).forEach((s, i) => {
       const sun = s.kind === 'sun', phase = t * 0.00038 + s.group * 0.81 + s.t * 1.6; let x = s.x, y = s.y, z = s.z, rot = s.rot, alpha = s.ghost ? 0 : s.alpha, normal = 0;
       if (amp && s.particle) { const q = (weave ? weavePose : flowPose)(plan, s, t, amp * v.params.particles); x = q.x; y = q.y; z += q.z; rot += q.rot; if (weave) { const near = smooth((railGap(plan, x, y) + 1) / 11); alpha *= 0.3 + 0.7 * near; z -= 10 * (1 - near); } }
       if (amp && !s.particle && !sun) {
@@ -137,7 +141,7 @@ export function legacyCompose(id: LegacyId) {
       f.nx[i] = s.snx; f.ny[i] = s.sny; f.nz[i] = s.snz; f.glow[i] = 0;
       if (old) { const c = material(s, old, z, n, light, glint, v.light); f.rgb[i * 3] = c[0]!; f.rgb[i * 3 + 1] = c[1]!; f.rgb[i * 3 + 2] = c[2]!; }
     });
-    if (!old) lightFrame(f, Uint8Array.from(sc.slots, materialOf), paletteTable(v.palette), clamp((sc.stages - 9) / 5), v.light);
+    if (!old) lightFrame(f, Uint8Array.from(rawOf(sc), materialOf), paletteTable(v.palette), clamp((sc.stages - 9) / 5), v.light);
     sortFrame(f, sc.sun); return f;
   };
 }

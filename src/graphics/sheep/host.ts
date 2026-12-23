@@ -16,6 +16,7 @@ import { CanvasRenderer } from './render/canvas';
 import { CENTRE, type Camera, type Type } from './render/glyph';
 import { WebGLRenderer } from './render/webgl';
 import { Sculpture, type View } from './sculpture';
+import { slotAt } from './geometry';
 
 export type Status = { renderer: 'canvas' | 'webgl'; reason: string; glyphs: number; days: number; px: number; fps: number };
 export type HostOptions = { type: Type; view: View; live: boolean; gpu: boolean; fps: 30 | 60; atmosphere: boolean; onStatus?: (s: Status) => void; /** lab: replaces the motion (ports of v0.9) */ compose?: (s: Sculpture, t: number, v: View) => Frame };
@@ -45,7 +46,7 @@ export class ArtworkHost {
   }
   private newQuality() { return new Quality(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, this.options.fps); }
   private measure() {
-    const css = this.root.clientWidth; if (!css) return false;
+    const css = this.root.clientWidth; if (!css) { this.css = 0; return false; } // hidden (display:none): draw nothing until it has a size again
     const px = this.quality.pixels(css), changed = px !== this.flat.width || px !== this.flat.height || css !== this.css; this.css = css;
     if (changed) { this.canvas.resize(px); if (this.gl) this.gl.resize(px); }
     return changed;
@@ -67,11 +68,22 @@ export class ArtworkHost {
   }
   /** One atlas for both renderers; rebuilt only for a glyph it does not hold, or when the web font has arrived. */
   private atlas: Atlas | null = null;
-  private ink(fresh = false) {
-    const s = this.sculpture!, keys = s.glyphs.map((g, i) => ({ glyph: g.glyph, heavy: !!s.heavy[i] }));
-    if (fresh || !this.atlas?.covers(keys, this.options.type)) this.atlas = new Atlas(keys, this.options.type);
+  /** true when every face the atlas needed was already loaded when it was drawn (else the font's arrival redraws it) */
+  private atlasFonts = false;
+  private ink(fresh = false, extra: readonly { glyph: string; heavy: boolean }[] = []) {
+    const s = this.sculpture!, keys = [...s.glyphs.map((g, i) => ({ glyph: g.glyph, heavy: !!s.heavy[i] })), ...extra], type = this.options.type;
+    if (fresh || !this.atlas?.covers(keys, type)) {
+      this.atlas = new Atlas(keys, type);
+      const text = [...new Set(keys.map(k => k.glyph))].join('');
+      this.atlasFonts = !!document.fonts && [type.regular, type.bold].every(w => document.fonts.check(`${w} 46px ${type.family}`, text));
+    }
     this.canvas.setContent(s, this.atlas!); if (this.gl) this.attempt(() => this.gl!.setContent(s, this.atlas!));
   }
+  /**
+   * Draw the atlas for a coming state now — the finished month before a 0 → 15 replay — so stepping through the days never
+   * rebuilds or re-uploads it (each rebuild is 20–60 ms, a visible stall at five days a second).
+   */
+  warm(a: Assignment) { if (this.sculpture) this.ink(false, a.glyphs.map(g => ({ glyph: g.glyph, heavy: slotAt(g.slot).layer === 2 }))); }
   private paintAir() { paintAtmosphere(this.air, this.sculpture?.stages ?? 0, this.options.atmosphere, this.options.view.palette); }
   setCamera(c: Camera) { const half = 360 / c.zoom; this.camera = { zoom: c.zoom, x: Math.min(720 - half, Math.max(half, c.x)), y: Math.min(720 - half, Math.max(half, c.y)) }; this.redraw(); }
   setRelief(v: number) { this.relief = v; if (this.gl) this.gl.relief = v; this.redraw(); }
@@ -98,9 +110,16 @@ export class ArtworkHost {
   };
   private redraw() { if (this.alive && this.sculpture && this.css) this.draw(this.clock.t); }
   private compose(t: number) {
-    const v = this.momentAt == null ? this.options.view : { ...this.options.view, moment: t - this.momentAt };
-    return this.options.compose ? this.options.compose(this.sculpture!, t, v) : this.sculpture!.compose(t, v);
+    const v = this.momentAt == null && this.tempo === 1 ? this.options.view : { ...this.options.view, moment: this.momentAt == null ? null : t - this.momentAt, tempo: this.tempo };
+    const f = this.options.compose ? this.options.compose(this.sculpture!, t, v) : this.sculpture!.compose(t, v);
+    const fade = this.fade; if (fade) { const k = fade.from + (fade.to - fade.from) * Math.min(1, Math.max(0, (performance.now() - fade.at) / fade.ms)); if (k < 1) for (let i = 0; i < f.n; i++) f.alpha[i]! *= k; }
+    return f;
   }
+  /** writing speed of new glyphs (1 = a day's own pace) */
+  tempo = 1;
+  private fade: { from: number; to: number; at: number; ms: number } | null = null;
+  /** Fade the whole picture to `to` (0…1) over ms; fadeTo(1, 0) clears it. Used by the replay's rewind. */
+  fadeTo(to: number, ms: number) { const now = this.fade ? this.fade.from + (this.fade.to - this.fade.from) * Math.min(1, (performance.now() - this.fade.at) / this.fade.ms) : 1; this.fade = to === 1 && !ms ? null : { from: now, to, at: performance.now(), ms: Math.max(1, ms) }; this.run(); }
   private draw(t: number) {
     const f = this.compose(t);
     if (this.gpuReady && this.gl) {
@@ -142,11 +161,10 @@ export class ArtworkHost {
     const { type } = this.options, text = [...new Set(this.sculpture?.glyphs.map(g => g.glyph))].join(''), run = ++this.fontRun; if (!text || !document.fonts) return;
     void Promise.all([type.regular, type.bold].map(w => document.fonts.load(`${w} 46px ${type.family}`, text))).then(faces => {
       if (!this.alive || run !== this.fontRun || !faces.flat().length) return;
-      const key = faces.flat().length + text; if (key === this.fontKey) return; this.fontKey = key;
+      if (this.atlasFonts) return; // the atlas already has the real faces: a new day must not redraw it
       this.ink(true); this.redraw();
     }).catch(() => { /* system font is already on screen */ });
   }
-  private fontKey = '';
   private report() { this.options.onStatus?.(this.status()); }
   status(): Status { return { renderer: this.gpuReady ? 'webgl' : 'canvas', reason: this.reason, glyphs: this.sculpture?.n ?? 0, days: this.sculpture?.days ?? 0, px: this.flat.width, fps: this.quality.level.fps }; }
   gpuInfo() { return this.gl?.info() ?? null; }

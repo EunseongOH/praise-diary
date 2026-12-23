@@ -22,6 +22,16 @@ test('every glyph is a whole grapheme of a real diary body, at its original offs
   expect(r.sets[4]).toEqual([...'...?!']); // punctuation only when there is nothing else
 });
 
+test('the eye is the roundest glyph of its own diary, at its own offset', async ({ page }) => {
+  await open(page);
+  const r = await page.evaluate(() => {
+    const L = (window as any).__january, eye = L.EYE_SLOT, mk = (i: number, body: string) => ({ id: `e${i}`, entryDate: `2027-01-${String(i).padStart(2, '0')}`, createdAt: `2027-01-${String(i).padStart(2, '0')}T21:00:00+09:00`, body });
+    const pick = (b7: string) => { const es = Array.from({ length: 7 }, (_, i) => mk(i + 1, i === 6 ? b7 : '오늘 하루도 고생했다')), g = L.assign(es).glyphs.find((x: any) => x.slot === eye); return g && { glyph: g.glyph, ok: b7.substr(g.offset, g.glyph.length) === g.glyph && g.entryId === 'e7' }; };
+    return { eye, a: pick('퇴근길에 붕어빵을 샀다'), b: pick('가나다라마바사') };
+  });
+  expect(r.eye).toBeGreaterThan(0); expect(r.a).toEqual({ glyph: '붕', ok: true }); expect(r.b?.ok).toBe(true);
+});
+
 test('growth 0–31: dates open regions, same-day text only adds density, nothing already placed moves', async ({ page }) => {
   await open(page);
   const r = await page.evaluate(() => {
@@ -62,7 +72,7 @@ for (const ids of [['M7'], ['M8'], ['M9'], ['M4', '@review'], ['M5', '@review'],
   const rows = await page.evaluate((id) => {
     const L = (window as any).__january, F = L.fields(), a = L.assign(L.entries().slice(0, 15)), out: any[] = [];
     {
-      const old = id < 'M7', sc = new L.Sculpture(old ? L.assign(L.entries().slice(0, 15), { punctuation: true }) : a), v = { params: old ? { ...L.PRESETS.M7, structure: 1, ribbon: 1, particles: 1, solar: 1 } : L.PRESETS[id], palette: 'C5', light: 1, still: false, moment: null }, f = old ? L.legacyCompose(id) : null;
+      const old = id < 'M7', sc = new L.Sculpture(old ? L.assign(L.entries().slice(0, 15), { study: true }) : a), v = { params: old ? { ...L.PRESETS.M7, structure: 1, ribbon: 1, particles: 1, solar: 1 } : L.PRESETS[id], palette: 'C5', light: 1, still: false, moment: null }, f = old ? L.legacyCompose(id) : null;
       const n = sc.n, fps = 30, S = sc.slots, px = new Float32Array(n), py = new Float32Array(n), pa = new Float32Array(n), ps = new Float32Array(n), pc = new Uint8Array(n * 3), path = new Float32Array(n), minX = new Float32Array(n).fill(1e9), maxX = new Float32Array(n).fill(-1e9), minY = new Float32Array(n).fill(1e9), maxY = new Float32Array(n).fill(-1e9), minZ = new Float32Array(n).fill(1e9), maxZ = new Float32Array(n).fill(-1e9);
       let jump = 0, jumpWho = '', alphaJump = 0, sizeJump = 0, colourJump = 0, outside = 0, worst = 0, gap = 0, touch = 0, pairs = 0, nan = 0;
       const parts = S.map((s: any, i: number) => (s.particle ? i : -1)).filter((i: number) => i >= 0);
@@ -132,7 +142,7 @@ for (const [file, style, id] of [['living-v9', 'all', 'M4'], ['living-v9', 'expr
   for (const day of [1, 8, 15]) {
     const src = await study.evaluate(([day, style]) => { /* page globals */ const run = (0, eval) as (s: string) => any; return run(`(()=>{ frame=performance.now()+1e9; $('day').value=${day}; $('day').oninput({target:$('day')}); $('motionStyle').value='${style}'; $('pAmount').value=100; $('wAmount').value=100; $('sAmount').value=100; $('motionAmount').value=100; const t=Math.round(performance.now()+25000); draw(t); return { t, f: v9Frames.map(f=>[f.s.id,f.worldX,f.worldY,f.z,f.rot,f.sz,f.opacity,f.s.glyph,f.s.entryId,f.s.index,...f.color.match(/[\\d.]+/g).slice(0,3).map(Number)]) }; })()`); }, [day, style] as const);
     const diff = await page.evaluate(([src, day, id]) => {
-      const L = (window as any).__january, sc = new L.Sculpture(L.assign(L.entries().slice(0, day as number), { punctuation: true })), f = L.legacyCompose(id)(sc, (src as any).t / 1000, { params: { ...L.PRESETS.M7, structure: 1, ribbon: 1, particles: 1, solar: 1 }, palette: 'C1', light: 1, still: false, moment: null });
+      const L = (window as any).__january, sc = new L.Sculpture(L.assign(L.studyEntries.slice(0, day as number), { study: true })), f = L.legacyCompose(id)(sc, (src as any).t / 1000, { params: { ...L.PRESETS.M7, structure: 1, ribbon: 1, particles: 1, solar: 1 }, palette: 'C1', light: 1, still: false, moment: null });
       const at = new Map(sc.slots.map((s: any, i: number) => [s.id, i])), worst = { missing: 0, off: 0, xy: 0, z: 0, rot: 0, size: 0, alpha: 0, glyph: 0 };
       for (const r of (src as any).f) { const i = at.get(r[0]) as number | undefined; if (i == null) { worst.missing++; continue; } const d = Math.hypot(f.x[i] - r[1], f.y[i] - r[2]); worst.xy = Math.max(worst.xy, d); if (d > 0.1 || Math.abs(f.alpha[i] - r[6]) > 0.03) worst.off++; worst.z = Math.max(worst.z, Math.abs(f.z[i] - r[3])); worst.rot = Math.max(worst.rot, Math.abs(f.rot[i] - r[4])); worst.size = Math.max(worst.size, Math.abs(f.size[i] - r[5])); worst.alpha = Math.max(worst.alpha, Math.abs(f.alpha[i] - r[6])); if (sc.glyphs[i].glyph !== r[7]) worst.glyph++; }
       return { ...worst, n: (src as any).f.length };

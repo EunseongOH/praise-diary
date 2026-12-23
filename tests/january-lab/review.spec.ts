@@ -33,7 +33,7 @@ for (const [file, style] of [['living-v9', 'all'], ['living-v9.1', 'weave']] as 
 });
 test('@review cost of one frame by motion', async ({ page }) => {
   await page.goto('/january-lab.html?t=0'); await page.waitForFunction(() => (window as any).__january?.hosts.a.sculpture);
-  const r = await page.evaluate(() => { const L = (window as any).__january, out: any = {}; for (const id of ['M4', 'M6', 'M7', 'M8', 'M9']) { const old = id < 'M7', sc = new L.Sculpture(L.assign(L.entries().slice(0, 15), { punctuation: old })), v = { params: old ? { ...L.PRESETS.M7 } : L.PRESETS[id], palette: 'C5', light: 1, still: false, moment: null }, f = old ? L.legacyCompose(id) : (s: any, t: number) => s.compose(t, v); f(sc, 3, v); const N = id === 'M4' ? 40 : 600, a = performance.now(); for (let k = 0; k < N; k++) f(sc, 3 + k / 30, v); out[id] = +((performance.now() - a) / N).toFixed(2); } return out; });
+  const r = await page.evaluate(() => { const L = (window as any).__january, out: any = {}; for (const id of ['M4', 'M6', 'M7', 'M8', 'M9']) { const old = id < 'M7', sc = new L.Sculpture(L.assign(L.entries().slice(0, 15), { study: old })), v = { params: old ? { ...L.PRESETS.M7 } : L.PRESETS[id], palette: 'C5', light: 1, still: false, moment: null }, f = old ? L.legacyCompose(id) : (s: any, t: number) => s.compose(t, v); f(sc, 3, v); const N = id === 'M4' ? 40 : 600, a = performance.now(); for (let k = 0; k < N; k++) f(sc, 3 + k / 30, v); out[id] = +((performance.now() - a) / N).toFixed(2); } return out; });
   rows.push({ name: 'motion + light + sort, ms per frame (main thread)', ...r }); console.log(JSON.stringify(r));
 });
 test('@review captures', async ({ browser }) => {

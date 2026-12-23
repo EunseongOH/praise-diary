@@ -10,11 +10,12 @@ import type { DiaryEntry } from '../../data/types';
 import { assign, glyphKey, graphemesOf, type LatePolicy } from '../../graphics/sheep/assign';
 import { SLOTS, fields, sample } from '../../graphics/sheep/geometry';
 import { Sculpture } from '../../graphics/sheep/sculpture';
+import { EYE_SLOT } from '../../graphics/sheep/refine';
 import { ArtworkHost, type HostOptions } from '../../graphics/sheep/host';
 import type { PaletteId } from '../../graphics/sheep/lighting';
 import { PRESETS, type PresetId } from '../../graphics/sheep/motion/frame';
-import { SheepArtwork, sheepOptions } from '../../graphics/sheep/SheepArtwork';
-import { JANUARY_LAB_ENTRIES, day as dateOf } from './fixtures';
+import { REPLAY, SheepArtwork, replayMomentAt, sheepOptions } from '../../graphics/sheep/SheepArtwork';
+import { JANUARY_LAB_ENTRIES, STUDY_ENTRIES, day as dateOf } from './fixtures';
 import { legacyCompose, type LegacyId } from './legacy';
 
 const MOTIONS = { M4: 'M4 · v0.9 Living Sculpture', M5: 'M5 · v0.9 Expressive', M6: 'M6 · v0.9.1 Luminous Weave', M7: 'M7 · 숨 쉬는 양털', M8: 'M8 · 깊은 직조', M9: 'M9 · 넓은 유영' } as const;
@@ -32,12 +33,12 @@ document.getElementById('root')!.innerHTML = `<main><h1>붉은 양과 해 · 엔
 <fieldset><legend>세기</legend>${slider('structure', '구조선')}${slider('ribbon', '문자 띠')}${slider('particles', '파티클')}${slider('solar', '해')}${slider('light', '조명')}</fieldset>
 <fieldset><legend>화면</legend><label class="check"><input id="gpu" type="checkbox" checked> WebGL 사용</label><label class="check"><input id="relief" type="checkbox"> 글자 가장자리 빛 (WebGL 전용)</label><label class="check"><input id="air" type="checkbox" checked> 주변 분위기광</label><label class="check"><input id="phone" type="checkbox"> 340px로 보기</label><label class="check"><input id="still" type="checkbox"> 움직임 줄이기</label><label class="check"><input id="fps60" type="checkbox"> 60fps</label>${slider('zoom', '확대', 400, 100).replace('min="0"', 'min="100"')}<div class="row"><button id="lose">WebGL 연결 끊기</button><button id="restore">다시 연결</button></div></fieldset>
 <fieldset><legend>시간</legend><label><span id="clock">0.0초</span><input id="time" type="range" min="0" max="60" step="0.1" value="0"></label><div class="row"><button id="toggle">멈추기</button><button id="moment">15일 완성 연출</button></div></fieldset>
-<fieldset><legend>기록</legend><label><span id="day-label"></span><input id="days" type="range" min="0" max="31" value="15"></label><label>15일 이후<select id="late">${options({ hold: '형태 유지만', density: '빈자리 채우기', weave: '반복 글자 바꾸기', flurry: '주위로 휘날리기' }, q.get('late') ?? 'flurry')}</select></label><div class="row"><button id="grow">0일부터 15일까지 재생</button></div><textarea id="body" aria-label="시험할 문장" placeholder="시험할 문장"></textarea><div class="row"><button id="add">이날 추가</button><button id="edit">이날 수정</button><button id="del">이날 삭제</button><button id="reset">처음으로</button></div></fieldset>
+<fieldset><legend>기록</legend><label><span id="day-label"></span><input id="days" type="range" min="0" max="31" value="15"></label><label>15일 이후<select id="late">${options({ hold: '형태 유지만', density: '빈자리 채우기', weave: '반복 글자 바꾸기', flurry: '주위로 휘날리기' }, q.get('late') ?? 'flurry')}</select></label><div class="row"><button id="grow">15일 완성 재생 (앱과 같은 흐름)</button></div><textarea id="body" aria-label="시험할 문장" placeholder="시험할 문장"></textarea><div class="row"><button id="add">이날 추가</button><button id="edit">이날 수정</button><button id="del">이날 삭제</button><button id="reset">처음으로</button></div></fieldset>
 </aside></div><section class="surfaces" id="surfaces"><h2>서비스 화면별 확인</h2></section></main>`;
 
 const el = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
 const on = (id: string) => el(id).checked, value = (id: string) => Number(el(id).value) / 100;
-let entries: DiaryEntry[] = JANUARY_LAB_ENTRIES, growTimer = 0, serial = 0;
+let entries: DiaryEntry[] = JANUARY_LAB_ENTRIES, serial = 0;
 el('days').value = q.get('days') ?? '15'; el('cmp').checked = q.get('cmp') === '1'; el('gpu').checked = q.get('gpu') !== '0'; el('phone').checked = q.get('phone') === '1'; el('still').checked = q.get('still') === '1';
 
 const base = sheepOptions('home', false);
@@ -54,7 +55,7 @@ const each = (f: (h: ArtworkHost, k: 'a' | 'b') => void) => { f(hosts.a, 'a'); f
 const shown = () => entries.filter(e => e.entryDate <= dateOf(Number(el('days').value)) && Number(el('days').value) > 0);
 function content(animate = false) {
   const late = el<HTMLSelectElement>('late').value as LatePolicy, list = shown();
-  each((h, k) => { const m = el<HTMLSelectElement>(`motion-${k}`).value; h.setContent(assign(list, { late, punctuation: m === 'M4' || m === 'M5' || m === 'M6' }), animate); });
+  each((h, k) => { if (k === 'b' && !on('cmp')) return; const m = el<HTMLSelectElement>(`motion-${k}`).value; h.setContent(assign(list, { late, study: m === 'M4' || m === 'M5' || m === 'M6' }), animate); });
   el('day-label').textContent = `${el('days').value}일`;
 }
 function sync() { const b = on('cmp'); el('pane-b').hidden = !b; document.body.classList.toggle('phone', on('phone')); each((h, k) => { h.paused = paused || (k === 'b' && !b); h.setOptions(optionsFor(k)); h.setRelief(on('relief') ? 1 : 0); h.setCamera({ zoom: value('zoom'), x: focus.x, y: focus.y }); }); hosts.b.clock.t = hosts.a.clock.t; hosts.b.run(); }
@@ -62,12 +63,25 @@ let paused = false; const focus = { x: 360, y: 360 };
 function pause(v: boolean) { paused = v; el('toggle').textContent = v ? '이어서 보기' : '멈추기'; each((h, k) => { h.paused = v || (k === 'b' && !on('cmp')); h.run(); }); }
 function seek(t: number) { pause(true); each(h => h.seek(t)); el('time').value = String(t); el('clock').textContent = `${t.toFixed(1)}초`; }
 
+el('cmp').addEventListener('input', () => content());
 for (const id of ['cmp', 'canvas-b', 'structure', 'ribbon', 'particles', 'solar', 'light', 'gpu', 'relief', 'air', 'phone', 'still', 'fps60', 'zoom', 'palette-a', 'palette-b']) el(id).addEventListener('input', sync);
 for (const id of ['motion-a', 'motion-b']) el(id).addEventListener('input', () => { sync(); content(); });
-el('late').addEventListener('input', () => content()); el('days').addEventListener('input', () => { window.clearInterval(growTimer); content(); });
+el('late').addEventListener('input', () => content()); el('days').addEventListener('input', () => { growTimers.forEach(t => window.clearTimeout(t)); growTimers = []; each(h => { h.tempo = 1; h.fadeTo(1, 0); }); content(); });
 el('time').addEventListener('input', () => seek(Number(el('time').value))); el('toggle').onclick = () => pause(!paused);
 el('moment').onclick = () => { pause(false); each(h => h.playMoment()); };
-el('grow').onclick = () => { window.clearInterval(growTimer); pause(false); el('days').value = '0'; content(); growTimer = window.setInterval(() => { el('days').value = String(Number(el('days').value) + 1); content(true); if (Number(el('days').value) >= 15) window.clearInterval(growTimer); }, 700); };
+/** the app's 15일 완성 flow (SheepArtwork saved/complete): the day-14 picture, rewind, day 1 → 15, then the moment */
+let growTimers: number[] = [];
+el('grow').onclick = () => {
+  growTimers.forEach(t => window.clearTimeout(t)); growTimers = []; pause(false);
+  el('days').value = '15'; const full = shown(), later = (x: number, f: () => void) => growTimers.push(window.setTimeout(f, x * 1000));
+  const old = (k: 'a' | 'b') => ['M4', 'M5', 'M6'].includes(el<HTMLSelectElement>(`motion-${k}`).value), late = el<HTMLSelectElement>('late').value as LatePolicy;
+  const dates = assign(full).dates, upTo = (n: number, k: 'a' | 'b') => assign(full.filter(e => dates.indexOf(e.entryDate) < n), { late, study: old(k) });
+  el('days').value = '14'; content(); each((h, k) => h.warm(upTo(15, k)));
+  later(REPLAY.rewind[0], () => each(h => h.fadeTo(0, (REPLAY.rewind[1] - REPLAY.rewind[0]) * 1000)));
+  later(REPLAY.rewind[1], () => { el('days').value = '0'; el('day-label').textContent = '0일'; each((h, k) => { if (k === 'b' && !on('cmp')) return; h.setContent(upTo(0, k)); h.fadeTo(1, 0); h.tempo = REPLAY.tempo; }); });
+  dates.forEach((_, d) => later(REPLAY.first + d * REPLAY.step, () => { el('days').value = String(d + 1); el('day-label').textContent = `${d + 1}일`; each((h, k) => { if (k === 'b' && !on('cmp')) return; h.setContent(upTo(d + 1, k), true); }); }));
+  later(replayMomentAt(dates.length), () => each(h => { h.tempo = 1; h.playMoment(); }));
+};
 const lost = { a: null as WEBGL_lose_context | null, b: null as WEBGL_lose_context | null };
 el('lose').onclick = () => each((h, k) => { const c = h.layers().webgl, gl = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGL2RenderingContext | null; lost[k] = gl?.getExtension('WEBGL_lose_context') ?? lost[k]; lost[k]?.loseContext(); });
 el('restore').onclick = () => each((_, k) => lost[k]?.restoreContext());
@@ -94,4 +108,4 @@ if (q.get('surfaces') === '1') for (const [variant, width] of surfaces) {
 content(); sync(); if (q.has('t')) seek(Number(q.get('t')));
 declare global { interface Window { __january: unknown } }
 // for tests/january-lab
-window.__january = { hosts, seek, pause, assign, entries: () => entries, ArtworkHost, SheepArtwork, sheepOptions, Sculpture, PRESETS, legacyCompose, fields, sample, SLOTS, graphemesOf, glyphKey, createElement, createRoot, set: (id: string, v: string | boolean) => { const x = el(id); if (typeof v === 'boolean') x.checked = v; else x.value = v; x.dispatchEvent(new Event('input')); } };
+window.__january = { hosts, seek, pause, assign, entries: () => entries, studyEntries: STUDY_ENTRIES, EYE_SLOT, ArtworkHost, SheepArtwork, sheepOptions, Sculpture, PRESETS, legacyCompose, fields, sample, SLOTS, graphemesOf, glyphKey, createElement, createRoot, set: (id: string, v: string | boolean) => { const x = el(id); if (typeof v === 'boolean') x.checked = v; else x.value = v; x.dispatchEvent(new Event('input')); } };
