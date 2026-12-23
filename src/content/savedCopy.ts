@@ -3,7 +3,7 @@ import { savedMessage } from './copy';
 
 export type SavedKind = 'growth' | 'addition' | 'complete';
 
-/** The narrative follows the snowflake's actual distinct entry dates, not a streak or entry count. */
+/** The narrative follows the artwork's actual distinct entry dates, not a streak or entry count. */
 export const SNOWFLAKE_DAY_COPY: Readonly<Record<number, string>> = {
   1: '작은 눈꽃이 피어나기 시작했어요.',
   2: '눈꽃에 새로운 글자가 더해졌어요.',
@@ -22,6 +22,33 @@ export const SNOWFLAKE_DAY_COPY: Readonly<Record<number, string>> = {
 };
 
 export const SNOWFLAKE_COMPLETION_COPY = '차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.';
+
+/** January follows what each distinct day actually draws: body and legs (1–6), eye (7), ears (8), horns (9), the sun (10–15). */
+export const SHEEP_DAY_COPY: Readonly<Record<number, string>> = {
+  1: '붉은 양의 몸이 그려지기 시작했어요.',
+  2: '양털에 새로운 글자가 더해졌어요.',
+  3: '양이 땅을 딛고 설 다리가 생겼어요.',
+  4: '남긴 칭찬이 양털의 새 결이 되었어요.',
+  5: '작은 칭찬들이 모여 포근한 양털이 돼요.',
+  6: '양털이 조금 더 풍성해졌어요.',
+  7: '붉은 양이 눈을 떴어요.',
+  8: '양이 귀를 쫑긋 세웠어요.',
+  9: '양의 뿔이 둥글게 말렸어요.',
+  10: '양 곁으로 해가 떠오르기 시작했어요.',
+  11: '해에 따뜻한 빛이 더해졌어요.',
+  12: '해가 한층 밝아졌어요.',
+  13: '어느새 해가 다정한 마음으로 가득해졌어요.',
+  14: '해가 거의 다 떠올랐어요.',
+};
+export const SHEEP_COMPLETION_COPY = '차곡차곡 모은 다정함이 붉은 양과 해가 되었어요.';
+
+/** Per artwork kind: the day-by-day lines and the sentences around them. */
+const ARTWORK_COPY: Readonly<Record<string, { days: Readonly<Record<number, string>>; completion: string; addition: string; afterGoal: string; noTarget: string; fallback: string }>> = {
+  snowflake: { days: SNOWFLAKE_DAY_COPY, completion: SNOWFLAKE_COMPLETION_COPY, addition: '눈꽃에 칭찬이 하나 더 쌓였어요.',
+    afterGoal: '눈꽃에 새로운 칭찬이 더해졌어요.', noTarget: '남긴 칭찬이 눈꽃에 더해졌어요.', fallback: '눈꽃에 칭찬이 더해졌어요.' },
+  sheep: { days: SHEEP_DAY_COPY, completion: SHEEP_COMPLETION_COPY, addition: '붉은 양에게 칭찬이 하나 더 쌓였어요.',
+    afterGoal: '양과 해 곁으로 새로운 칭찬이 날아올랐어요.', noTarget: '남긴 칭찬이 붉은 양에게 더해졌어요.', fallback: '붉은 양에게 칭찬이 더해졌어요.' },
+};
 
 /** Post-goal captions intentionally avoid "complete", streaks, "today", and claims about a user's emotions. */
 export const POST_GOAL_COPY = [
@@ -60,17 +87,18 @@ export function selectSavedCopy(args: {
 }): { text: string; nextCounter: number } {
   const { theme, mode, beforeDays, afterDays, postGoalCounter } = args;
   const counter = Number.isSafeInteger(postGoalCounter) && postGoalCounter >= 0 ? postGoalCounter : 0;
-  if (!theme || theme.kind !== 'snowflake') return { text: savedMessage(theme, mode), nextCounter: counter };
+  const copy = theme && ARTWORK_COPY[theme.kind];
+  if (!theme || !copy) return { text: savedMessage(theme, mode), nextCounter: counter };
   const target = theme.targetDays;
   const validTarget = target != null && Number.isInteger(target) && target > 0;
   if (validTarget && beforeDays >= target!) {
     return { text: postGoalCaption(counter), nextCounter: counter + 1 };
   }
   if (validTarget && beforeDays < target! && afterDays >= target!) {
-    return { text: SNOWFLAKE_COMPLETION_COPY, nextCounter: counter };
+    return { text: copy.completion, nextCounter: counter };
   }
-  if (mode === 'addition') return { text: '눈꽃에 칭찬이 하나 더 쌓였어요.', nextCounter: counter };
-  if (afterDays >= 16) return { text: '눈꽃에 새로운 칭찬이 더해졌어요.', nextCounter: counter };
-  if (afterDays === 15 && !validTarget) return { text: '남긴 칭찬이 눈꽃에 더해졌어요.', nextCounter: counter };
-  return { text: SNOWFLAKE_DAY_COPY[afterDays] ?? '눈꽃에 칭찬이 더해졌어요.', nextCounter: counter };
+  if (mode === 'addition') return { text: copy.addition, nextCounter: counter };
+  if (afterDays >= 16) return { text: copy.afterGoal, nextCounter: counter };
+  if (afterDays === 15 && !validTarget) return { text: copy.noTarget, nextCounter: counter };
+  return { text: copy.days[afterDays] ?? copy.fallback, nextCounter: counter };
 }

@@ -3,7 +3,8 @@
  * dead code and not in the bundle). Every .ait build (scripts/build-ait-review.mjs: sandbox, live-test and release) sets
  * VITE_SNOWFLAKE_ARTWORK=1 and clears VITE_SNOWFLAKE_COMPLETION_REPLAY; a plain `vite build` leaves both off. For local
  * reviews set them in `.env.local` (never committed) or via `node scripts/snowflake-review.mjs`.
- *   VITE_SNOWFLAKE_ARTWORK=1              December snowflake renders in ArtworkSlot (home / saved / collection / detail)
+ *   VITE_SNOWFLAKE_ARTWORK=1              the monthly artwork engines render in ArtworkSlot (home / saved / collection / detail):
+ *                                         December snowflake and January sheep (src/graphics/sheep). Off = both left out
  *   VITE_SNOWFLAKE_COMPLETION_REPLAY=1    review only: the 15-stage completion replay + snowglobe reward also plays when a
  *                                         save crosses the visual stage (14 → 15 distinct days) in a month without a
  *                                         product target; also enables the `?snowflakeDays=N` fake-data scenario and test hooks

@@ -6,6 +6,9 @@ import type { MonthTheme } from '../data/types';
 /** Ready to introduce only when the actual renderer and preview fixture both exist. */
 export const hasMonthlyArtworkPreview = (theme?: MonthTheme): boolean => Boolean(previewFor(theme));
 
+/** Phrases from the month's public, fictional preview diaries ONLY. Never sample text from the signed-in user's diary. */
+export const previewWords = (theme?: MonthTheme): readonly string[] => previewFor(theme)?.preview.words ?? [];
+
 /** Precompute during the splash; never block navigation or write fictional records into the diary store. */
 export function prefetchMonthlyArtwork(theme: MonthTheme | undefined, reducedMotion: boolean): void {
   const preview = previewFor(theme)?.preview;

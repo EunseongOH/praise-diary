@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { MonthTheme } from '../data/types';
 import { SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { bootBrandShownMs } from '../lib/bootSplash';
-import { hasMonthlyArtworkPreview, MonthlyArtworkPreview, prefetchMonthlyArtwork, prefetchOnboardingGrowth } from './MonthlyArtworkPreview';
+import { hasMonthlyArtworkPreview, MonthlyArtworkPreview, prefetchMonthlyArtwork, prefetchOnboardingGrowth, previewWords } from './MonthlyArtworkPreview';
 
 export type EntryScenario = 'first' | 'return' | 'empty-return' | 'new-month';
 type Phase = 'brand' | 'intro' | 'reveal' | 'gather' | 'hold' | 'fade';
@@ -14,12 +14,8 @@ const phases: Phase[] = ['brand', 'intro', 'reveal', 'gather', 'hold', 'fade'];
 const durations = [1700, 1800, 500, 2500, 1500, 500];
 const returnBrandDuration = 800;
 
-/** Short fragments from the public, fictional December preview entries ONLY.
- * Never sample or animate text from the signed-in user's private diary. */
-const DECEMBER_PREVIEW_WORDS = [
-  '차근차근 시작했다', '끝까지 마쳤다', '충분히 쉬었다',
-  '다시 시작했다', '나에게 맞는 속도', '나를 칭찬한다',
-] as const;
+/** 을 after a final consonant (눈꽃을), 를 after a vowel (해를). */
+export const objectParticle = (word: string) => { const c = word.trim().codePointAt(word.trim().length - 1)! - 0xac00; return c >= 0 && c <= 11171 && c % 28 === 0 ? '를' : '을'; };
 
 /** Review URLs only. In ordinary builds do not read query strings or make onboarding history. */
 export function reviewEntryScenario(search: string, hasEntries: boolean, month: string): EntryScenario | null {
@@ -64,7 +60,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   const supportedArtwork = hasMonthlyArtworkPreview(theme);
   // The user's setting affects only monthly artwork, not the introductory copy or the 3D jar.
   const artworkStill = reducedMotion || artworkReducedMotion;
-  // 2027-01 has no live artwork yet. Do not misrepresent an unavailable preview as finished.
+  // A month without a live artwork gets the short greeting: never misrepresent an unavailable preview as finished.
   const short = scenario === 'return' || scenario === 'empty-return' || !supportedArtwork;
   const [phase, setPhase] = useState<Phase>('brand');
   const [growthReady, setGrowthReady] = useState(false);
@@ -137,8 +133,8 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
     const index = phases.indexOf(phase);
     // The gathering words must move in sync with the real, precomputed 1..15 growth;
     // allow a short preparation grace period, but fail open to the finished artwork.
-    const isSnowflakeGrowth = !artworkStill && theme?.artworkKey === '2026-12/snowflake-v1';
-    if (phase === 'gather' && isSnowflakeGrowth) {
+    const isArtworkGrowth = !artworkStill && supportedArtwork;
+    if (phase === 'gather' && isArtworkGrowth) {
       const safety = window.setTimeout(() => {
         if (!growthReady && !growthFailed) reportArtwork('timeout');
         advanceTo('hold');
@@ -149,7 +145,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
     const next = phases[index + 1];
     const t = window.setTimeout(() => next ? advanceTo(next) : finishRef.current(), wait);
     return () => window.clearTimeout(t);
-  }, [scenario, reducedMotion, artworkStill, theme?.artworkKey, short, phase, growthReady, growthFailed]);
+  }, [scenario, reducedMotion, artworkStill, theme?.artworkKey, supportedArtwork, short, phase, growthReady, growthFailed]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); finishRef.current('escape'); } };
     document.addEventListener('keydown', escape);
@@ -163,13 +159,14 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   const showBrand = short || phase === 'brand';
   const showMonthly = !short && phase !== 'brand' && phase !== 'intro';
   const isArtworkVisible = phase === 'gather' || phase === 'hold' || phase === 'fade';
-  const snowflakeGrowth = !artworkStill && theme?.artworkKey === '2026-12/snowflake-v1';
-  const gatherWords = phase === 'gather' && snowflakeGrowth && growthReady && !growthFailed;
+  // Every live artwork replays its fictional preview days 1 → 15 here (December snowflake, January sheep).
+  const artworkGrowth = !artworkStill && supportedArtwork;
+  const gatherWords = phase === 'gather' && artworkGrowth && growthReady && !growthFailed;
   const title = theme?.title ?? '이번 달의 작품';
   return createPortal(<section ref={dialogRef} tabIndex={-1} className="entry-experience" role="dialog" aria-modal="true"
     aria-label="다정록 첫 만남" data-entry-scenario={scenario} data-entry-phase={phase}
     data-motion={reducedMotion ? 'off' : 'on'} data-artwork-motion={artworkStill ? 'off' : 'on'}
-    data-entry-growth={snowflakeGrowth ? growthFailed ? 'fallback' : growthReady ? 'ready' : 'preparing' : 'disabled'}
+    data-entry-growth={artworkGrowth ? growthFailed ? 'fallback' : growthReady ? 'ready' : 'preparing' : 'disabled'}
     data-brand-art={showBrand ? 'window' : 'none'}
     data-artwork-supported={supportedArtwork ? 'true' : 'false'}>
     {showBrand && <img className="entry-experience__brand-art"
@@ -181,7 +178,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
       </div>}
       {!short && phase === 'intro' && <div className="entry-experience__copy" aria-live="off">
         {newMonth
-          ? <p>이번 달에도 다정함을 모아서<br /><strong>‘{title}’</strong>을 만들어 봐요.</p>
+          ? <p>이번 달에도 다정함을 모아서<br /><strong>‘{title}’</strong>{objectParticle(title)} 만들어 봐요.</p>
           : <><p>하루하루 나에게 건넨 칭찬이 모여</p><p>매달 하나의 작품이 돼요.</p></>}
       </div>}
       {showMonthly && <div className="entry-experience__monthly">
@@ -190,14 +187,14 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
         <div className="entry-experience__artwork-stage">
           <div className="entry-experience__artwork-wrap" aria-hidden={!isArtworkVisible}>
             <MonthlyArtworkPreview theme={theme} reducedMotion={artworkStill}
-              growth={snowflakeGrowth ? {
+              growth={artworkGrowth ? {
                 active: phase === 'gather',
                 onPrepared: ready => { reportArtwork(ready ? 'ready' : 'fallback'); if (ready) setGrowthReady(true); else setGrowthFailed(true); },
                 onComplete: () => { if (phase === 'gather') advanceTo('hold'); },
               } : undefined} />
           </div>
           {gatherWords && <div className="entry-experience__words" data-entry-words="gather" aria-hidden="true">
-            {DECEMBER_PREVIEW_WORDS.map((word, index) =>
+            {previewWords(theme).map((word, index) =>
               <span className="entry-experience__word" key={index}>{word}</span>)}
           </div>}
         </div>

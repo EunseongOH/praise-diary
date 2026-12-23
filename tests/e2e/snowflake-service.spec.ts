@@ -248,15 +248,28 @@ test('entry preview: real 15-day snowflake renders from isolated fictional diari
   await ctx.close();
 });
 
-test('entry preview: January artwork is withheld until the real sheep renderer exists',async ({browser})=>{
-  const ctx=await browser.newContext({viewport:{width:320,height:700},reducedMotion:'reduce'});
+test('entry preview: in January the introduction shows the real sheep from its own fictional diaries',async ({browser})=>{
+  test.setTimeout(120_000);
+  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
   const page=await ctx.newPage();
   await page.goto('/?snowflakeDays=0&entryScenario=new-month&entryMonth=2027-01');
   const intro=page.getByRole('dialog',{name:'다정록 첫 만남'});
-  await expect(intro).toHaveAttribute('data-artwork-supported','false');
-  await expect(intro.locator('[data-entry-artwork-preview]')).toHaveCount(0);
+  await expect(intro).toHaveAttribute('data-artwork-supported','true');
+  await intro.getByRole('button',{name:'다음'}).click();
+  await expect(intro.getByRole('heading',{name:'붉은 양과 해'})).toBeVisible();
+  const preview=intro.locator('[data-entry-artwork-preview="sheep"]');
+  await expect(preview).toHaveAttribute('data-preview-days','15');
+  await expect(preview).toHaveAttribute('data-artwork-id','2027-01/sheep-v1');
+  await expect(preview.locator('[data-sheep="still"] canvas').first()).toBeAttached({timeout:25000});
+  // painted: the still sheep has ink (the January preview, not the December snowflake)
+  const inked=async()=>{const png=(await preview.screenshot()).toString('base64');return page.evaluate(async b64=>{const img=new Image();img.src='data:image/png;base64,'+b64;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const g=c.getContext('2d')!;g.drawImage(img,0,0);const d=g.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(Math.max(d[i]!,d[i+1]!,d[i+2]!)>110)n++;return n/(c.width*c.height);},png);};
+  await expect.poll(inked,{timeout:20000}).toBeGreaterThan(0.02); // share of bright (red / gold ink) pixels
+  await expect(intro.locator('[data-snowflake]')).toHaveCount(0);
+  await page.screenshot({path:'test-results/entry-new-month-january-390.png'});
   await intro.getByRole('button',{name:'홈으로'}).click();
   await expect(intro).toHaveCount(0);
+  const storage=await page.evaluate(()=>sessionStorage.getItem('praise-diary:prototype:v1'));
+  if(storage) expect(JSON.parse(storage).entries).toHaveLength(0);
   await ctx.close();
 });
 

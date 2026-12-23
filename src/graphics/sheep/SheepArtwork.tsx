@@ -1,6 +1,5 @@
 /**
- * January 2027 "붉은 양과 해" for ArtworkSlot — DEVELOPMENT ONLY. Fulfils ArtworkRendererProps for every surface, but the registry
- * entry 2027-01/sheep-v1 stays `planned` with renderer null until the artwork is approved, so no app screen mounts this yet.
+ * January 2027 "붉은 양과 해" for ArtworkSlot (registry 2027-01/sheep-v1, built in when VITE_SNOWFLAKE_ARTWORK=1).
  *   home / detail   live month state          tile     the same state, still, Canvas only, no GPU context
  *   saved           the day's change once per save id; `complete` replays day 0 → 15 and then the 15일 완성 study, once
  *   preview         fictional entries; previewGrowth replays stage 1 → n, then hands over to the live state
@@ -14,7 +13,7 @@ import { ArtworkHost, type HostOptions } from './host';
 import { PRESETS } from './motion/frame';
 import { BIRTH_S, MOMENT_S } from './sculpture';
 
-/** Study defaults for this component. The motion, palette and late-date policy are still open choices. */
+/** Motion, palette and days 16+ — the January lab's draft (M7 · C7 · flurry). Change here; every surface follows. */
 export const DRAFT = { preset: 'M7', palette: 'C7', late: 'flurry' } as const;
 export const sheepOptions = (variant: ArtworkRendererProps['variant'], still: boolean): HostOptions => ({
   type: { family: "'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif", regular: 500, bold: 700 },
@@ -29,6 +28,8 @@ const GROW_MS = 2600, STAGE_MS = 165;
  */
 export const REPLAY = { rewind: [0.35, 0.8], first: 0.95, step: 0.19, tempo: 2.5 } as const;
 export const replayMomentAt = (days: number) => REPLAY.first + (days - 1) * REPLAY.step + (BIRTH_S + 0.85 + 0.5) / REPLAY.tempo;
+/** ms until the glyphs of the last day are fully written at the replay tempo (the longest curve starts 0.85 + 0.5 s late) */
+const WRITTEN_MS = (BIRTH_S + 0.85 + 0.5) / REPLAY.tempo * 1000;
 const played = new Map<string, number>();
 /** a remount within 0.5 s (React StrictMode) is the same play */
 const alreadyPlayed = (id: string) => { const t = played.get(id); return t != null && performance.now() - t > 500; };
@@ -45,6 +46,7 @@ export function SheepArtwork({ entries, reducedMotion, variant, playback, previe
   const signature = entries.map(e => `${e.id}\u0000${e.entryDate}\u0000${e.createdAt}\u0000${e.artworkExcluded ?? ''}\u0000${e.body}`).join('\u0001');
   const latest = useRef<readonly SheepEntry[]>(entries); latest.current = entries;
   const growing = variant === 'preview' && !!previewGrowth && !still, active = !!previewGrowth?.active, eventId = playback?.eventId;
+  const grown = useRef(false);
 
   useEffect(() => {
     const h = (host.current = new ArtworkHost(root.current!, sheepOptions(variant, still)));
@@ -59,10 +61,9 @@ export function SheepArtwork({ entries, reducedMotion, variant, playback, previe
       if (!playback || still || before.length === all.length || alreadyPlayed(playback.eventId)) { h.setContent(full); callbacks.current.onPlaybackState?.('settled'); return; }
       if (!played.has(playback.eventId)) played.set(playback.eventId, performance.now());
       callbacks.current.onPlaybackState?.('preparing');
-      h.setContent(assign(before, { late: DRAFT.late }));
+      h.setContent(assign(before, { late: DRAFT.late }), false, full); // one atlas for before, after and the whole replay: no stall mid-play
       if (playback.kind === 'complete') {
         const dates = full.dates, upTo = (n: number) => assign(all.filter(e => dates.indexOf(e.entryDate) < n), { late: DRAFT.late }), s = (x: number) => x * 1000;
-        h.warm(full); // one atlas for the whole replay: no stall between days
         later(s(REPLAY.rewind[0]), () => { h.fadeTo(0, s(REPLAY.rewind[1] - REPLAY.rewind[0])); callbacks.current.onPlaybackState?.('replaying'); });
         later(s(REPLAY.rewind[1]), () => { h.setContent(upTo(0)); h.fadeTo(1, 0); h.tempo = REPLAY.tempo; });
         dates.forEach((_, k) => later(s(REPLAY.first + k * REPLAY.step), () => h.setContent(upTo(k + 1), true)));
@@ -74,8 +75,10 @@ export function SheepArtwork({ entries, reducedMotion, variant, playback, previe
       later(350 + GROW_MS, () => callbacks.current.onPlaybackState?.('settled'));
     } else if (growing) {
       const dates = full.dates, upTo = (n: number) => assign(all.filter(e => dates.indexOf(e.entryDate) < n && dates.includes(e.entryDate)), { late: DRAFT.late });
-      if (!active) { h.setContent(upTo(0)); callbacks.current.previewGrowth?.onPrepared(true); }
-      else { h.warm(full); dates.forEach((_, i) => later(i * STAGE_MS, () => h.setContent(upTo(i + 1), true))); later(dates.length * STAGE_MS + 200, () => callbacks.current.previewGrowth?.onComplete()); }
+      // after the growth (or if it was cut short) the finished picture stays: the introduction holds it on screen.
+      // The growth writes glyphs as fast as the 15일 replay (tempo), so the sun is whole before the hold.
+      if (!active) { if (grown.current) h.setContent(full); else { h.setContent(upTo(0)); callbacks.current.previewGrowth?.onPrepared(true); } }
+      else { grown.current = true; h.tempo = REPLAY.tempo; h.warm(full); dates.forEach((_, i) => later(i * STAGE_MS, () => h.setContent(upTo(i + 1), true))); later(dates.length * STAGE_MS + WRITTEN_MS, () => callbacks.current.previewGrowth?.onComplete()); }
     } else h.setContent(full);
     return () => { for (const t of timers) window.clearTimeout(t); };
   }, [variant, still, signature, eventId, growing, active]); // eslint-disable-line react-hooks/exhaustive-deps
