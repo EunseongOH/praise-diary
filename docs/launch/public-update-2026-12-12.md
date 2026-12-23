@@ -7,6 +7,8 @@
 포함: PR #74/#75/#76/#79 전환 및 리텐션 이벤트·알림 코드·작성 딥링크, #80 2개 기록 → 2장 병 표시, #81 UTM 수신과 비공개 공유 QA. 구버전 운영 일기/계정/데이터는 그대로 유지한다.
 
 ## 실제 홍보 URL (운영자 제공)
+> 2026-12-15부터는 확정 미리보기 이미지로 다시 발급한 5개 링크(Threads 포함)를 쓴다: `docs/launch/share-og-rollout-2026-12-15.md` §5, `update-rollout-2026-12-12.json`. 아래 표는 2026-12-12 기록이다.
+
 | 채널 | HTTPS | 예상 utm_source |
 |---|---|---|
 | instagram | https://tossminiapp.com/s/BCp6xbws | instagram |

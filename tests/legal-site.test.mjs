@@ -65,3 +65,21 @@ test('in-app policy text is complete and never leaves Toss through an external l
   assert.match(app, /if \(page\.screen === 'legal' && page\.fromNotice\) setNoticeOpen\(true\)/);
   assert.doesNotMatch(app, /link\.url\?\.startsWith\('https:\/\/'\)|href=\{link\.url\}/);
 });
+
+
+test('approved OG image is published unchanged and matches the campaign SDK URL', () => {
+  execFileSync(process.execPath, [path.join(root, 'scripts/build-legal-site.mjs')], { cwd: root, stdio:'pipe' });
+  const source = fs.readFileSync(path.join(root, 'docs/marketing/share-og/share-2026-12-15.webp'));
+  const published = fs.readFileSync(path.join(root, 'dist-legal/og/share-2026-12-15.webp'));
+  assert.deepEqual(published, source);
+  // Every approved image stays public (old links keep working); nothing else is copied.
+  const approved = fs.readdirSync(path.join(root, 'docs/marketing/share-og')).filter(name => /^share-\d{4}-\d{2}-\d{2}\.(?:webp|png)$/.test(name));
+  assert.deepEqual(fs.readdirSync(path.join(root, 'dist-legal/og')).sort(), approved.sort());
+  assert.equal(source.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(source.toString('ascii', 8, 16), 'WEBPVP8X');
+  assert.equal(source.readUIntLE(24, 3) + 1, 1200);
+  assert.equal(source.readUIntLE(27, 3) + 1, 600);
+  const screen = fs.readFileSync(path.join(root, 'src/screens/CampaignShareQA.tsx'), 'utf8');
+  assert.ok(screen.includes("const SHARE_OG_IMAGE_URL = 'https://dajeongrok-legal.vercel.app/og/share-2026-12-15.webp';"));
+  assert.match(screen, /await getTossShareLink\(deepLink, SHARE_OG_IMAGE_URL\)/);
+});
