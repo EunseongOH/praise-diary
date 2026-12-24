@@ -1,5 +1,6 @@
 /* January review panel (review builds only, lazy-loaded with JanuaryReviewPanel) */
-.january-review{position:fixed;z-index:61;left:50%;top:env(safe-area-inset-top);transform:translateX(-50%);width:min(92vw,420px);
+/* z-index: under .ui-select-popup (60), which the panel itself opens */
+.january-review{position:fixed;z-index:59;left:50%;top:env(safe-area-inset-top);transform:translateX(-50%);width:min(92vw,420px);
   display:flex;flex-direction:column;align-items:center;font:400 13px/1.5 var(--font-body)}
 .january-review__toggle{min-height:32px;padding:4px var(--space-3);border-radius:var(--radius-sm);border:1px solid var(--line);
   background:color-mix(in srgb,var(--surface) 90%,transparent);color:var(--muted);font:inherit;font-size:12px}
@@ -9,3 +10,5 @@
 .january-review__note{margin:0;color:var(--quiet);font-size:12px}
 .january-review__actions{display:grid;grid-template-columns:2fr 1fr;gap:8px}
 .january-review__actions .ui-button{min-height:44px;padding:8px 12px}
+/* In the .ait review bundle the "do not enter real diaries" strip is on top and would take the taps */
+.ait-review-disclaimer ~ .january-review{top:calc(env(safe-area-inset-top) + 38px);align-items:flex-start;width:calc(100vw - 16px)}
