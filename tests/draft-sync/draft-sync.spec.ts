@@ -102,9 +102,11 @@ async function enterLikeAUser(page: Page) {
   const entry = page.getByRole('dialog', { name: '다정록 첫 만남' });
   await page.addLocatorHandler(entry, async () => {
     for (let i = 0; i < 10 && await entry.count(); i++) {
-      await entry.getByRole('button', { name: /^(건너뛰기|다음|홈으로)$/ }).first().click({ timeout: 2_000 }).catch(() => {});
+      await entry.getByRole('button', { name: /^(건너뛰기|다음|홈으로|작품 고르기)$/ }).first().click({ timeout: 2_000 }).catch(() => {});
     }
   }, { noWaitAfter: true });
+  // A month with several artworks (February 2027) then asks which one: left for later here. CHOICE-01 chooses.
+  await page.addLocatorHandler(page.getByRole('button', { name: '나중에 고르기' }), later => later.click(), { noWaitAfter: true });
   await page.addLocatorHandler(page.getByRole('button', { name: '첫 칭찬 안내 닫기' }), hint => hint.click(), { noWaitAfter: true });
 }
 /** Moves this device and the server forward together. */
@@ -167,7 +169,7 @@ test('SUP-UI: real app submits a private inquiry and future artwork idea to the 
   await page.getByRole('button', { name: '뒤로가기' }).click();
   await page.getByRole('button', { name: '뒤로가기' }).click();
   await page.getByRole('button', { name: '도감', exact: true }).click();
-  await page.locator('.month-tile[data-month="2027-02"]').click();
+  await page.locator('.month-tile[data-month="2027-03"]').click();
   await expect(page.getByRole('heading', { name: '아직 정해지지 않은 작품이에요' })).toBeVisible();
   await page.getByRole('button', { name: '이런 그래픽은 어때요? 의견 남기기' }).click();
   await page.getByRole('textbox', { name: '그래픽 아이디어' }).fill('봄날의 바람에 꽃잎이 흩날리는 작품');
@@ -175,7 +177,7 @@ test('SUP-UI: real app submits a private inquiry and future artwork idea to the 
   await expect(page.getByText('그래픽 의견을 남겼어요.')).toBeVisible();
   const tickets = (await collection('supportTickets').get()).docs.map(d => d.data());
   expect(tickets).toHaveLength(2);
-  expect(tickets.find(ticket => ticket.kind === 'artwork')).toMatchObject({ month: '2027-02' });
+  expect(tickets.find(ticket => ticket.kind === 'artwork')).toMatchObject({ month: '2027-03' });
 });
 
 test('DD-02/04/06/22: another device restores up to the last server save, only from the write button, and idling sends nothing', async ({ browser }) => {
@@ -1173,20 +1175,21 @@ test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a d
     rediscoverUnlockedAt: '2026-12-20T00:00:00.000Z', postGoalCopyCounter: 0, revision: 2 });
   const phone = await openDevice(browser, { time: '2027-02-10T12:00:00+09:00' });
   const reads = () => phone.evaluate(() => (window as unknown as { backendReads: () => number }).backendReads());
-  // February: its diary and index (2), the count (1), preferences (1), three "seen" marks (3). Before, every diary and
+  // February: its diary and index (2), the count (1), preferences (1), three "seen" marks (3),
+  // and the artwork chosen for months that offer several (1, from February 2027 on). Before, every diary and
   // every reflection was read at start: 42 + 1 (no reflections) + 4 = 47.
-  expect(await reads()).toBe(7);
+  expect(await reads()).toBe(8);
   await expect(phone.getByText('1일의 칭찬')).toBeVisible();
   // The calendar of January: dates only, never the text.
   await calendar(phone);
   await phone.getByRole('button', { name: '이전 달' }).click();
   await expect(day(phone, '2027-01-05')).toHaveClass(/has-entry/);
-  expect(await reads()).toBe(8);
+  expect(await reads()).toBe(9);
   await expect(phone.getByText('1월 가상 칭찬')).toHaveCount(0);
   await day(phone, '2027-01-05').click();
   await phone.getByRole('button', { name: '이날의 칭찬 보기' }).click();
   await expect(phone.getByText('1월 가상 칭찬')).toBeVisible();
-  expect(await reads()).toBe(10);
+  expect(await reads()).toBe(11);
   // All diaries: one page of 30 (with the index of its dates), more on request.
   await phone.goto('/?emulatorUser=A');
   await expect(phone.getByRole('button', { name: '설정' })).toBeVisible({ timeout: 30_000 });
@@ -1235,6 +1238,28 @@ test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a d
 });
 
 /** A fake reflection stored the way the app stores it, with its diary's count. */
+test('CHOICE-01: the artwork chosen on one device is the account\'s, before and after a restart, and a second device cannot choose another', async ({ browser }) => {
+  await lifecycle().set({ ownerEpoch: 1, contentEpoch: 1, status: 'active', joinedAt: new Date('2027-02-01T00:00:00+09:00') });
+  const choices = async () => (await collection('artworkChoices').get()).docs.map(d => [d.id, d.data().artworkKey]);
+  const time = '2027-02-10T12:00:00+09:00', art = (page: Page) => page.locator('.home-artwork-stage .artwork-slot');
+  const phone = await openDevice(browser, { time }), tablet = await openDevice(browser, { time }); // neither has chosen yet
+  const writeAndChoose = async (page: Page, text: string, name: string) => {
+    await page.getByRole('button', { name: /남기기$/ }).last().click();
+    await body(page).fill(text); await save(page).click();
+    await popup(page).getByRole('button', { name, exact: true }).click();
+    await choose(page, `${name}에 담아 저장하기`);
+    await expect(savedScreen(page)).toBeVisible();
+  };
+  await writeAndChoose(phone, '전화기에서 쓴 가상 칭찬', '달토끼');
+  expect(await choices()).toEqual([['2027-02', '2027-02/moon-rabbit-v1']]);
+  await expect(art(phone)).toHaveAttribute('data-artwork-id', '2027-02/moon-rabbit-v1');
+  await writeAndChoose(tablet, '태블릿에서 쓴 가상 칭찬', '물망초');
+  expect(await choices()).toEqual([['2027-02', '2027-02/moon-rabbit-v1']]);
+  await expect(art(tablet)).toHaveAttribute('data-artwork-id', '2027-02/moon-rabbit-v1');
+  expect((await entries()).length).toBe(2);
+  await phone.goto('/?emulatorUser=A');
+  await expect(art(phone)).toHaveAttribute('data-artwork-id', '2027-02/moon-rabbit-v1', { timeout: 30_000 });
+});
 async function seedNote(id: string, entryId: string, text: string) {
   await collection('reflections').doc(id).set({ ownerId: 'A', entryId, body: text, reflectionDate: '2026-12-20',
     createdAt: '2026-12-20T03:00:00.000Z', updatedAt: '2026-12-20T03:00:00.000Z', revision: 1 });
