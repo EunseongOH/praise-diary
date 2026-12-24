@@ -4,8 +4,9 @@ import { existsSync, readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync
 import path from 'node:path';
 import { resolveBehaviorAnalytics, resolveReminderFeature } from './resolve-behavior-analytics.mjs';
 
-/** Four build modes, each with an explicit purpose:
+/** Five build modes, each with an explicit purpose:
  * sandbox (default): local-only QA fixtures, sessionStorage, never submit.
+ * february-qa: the sandbox with the app clock in February 2027 and fictional diaries, for a phone in the Toss app. Never submit.
  * live-test: real Firebase with testing label, fake diaries only, never submit.
  * reminder-qa: PRIVATE real-account device QA with approved reminder consent and UI ON; sending still OFF.
  * candidate: PRODUCTION-EQUIVALENT code/URLs/Firebase without test UI, but marked
@@ -19,7 +20,8 @@ import { resolveBehaviorAnalytics, resolveReminderFeature } from './resolve-beha
  * launch attestations. It cannot mark any strict launch blocker as resolved.
  */
 const mode = process.argv[2] ?? 'sandbox';
-if (!['sandbox', 'live-test', 'reminder-qa', 'candidate', 'release'].includes(mode)) throw Error(`Unknown mode: ${mode}`);
+if (!['sandbox', 'february-qa', 'live-test', 'reminder-qa', 'candidate', 'release'].includes(mode)) throw Error(`Unknown mode: ${mode}`);
+const februaryQA = mode === 'february-qa';
 const live = mode === 'live-test', reminderQA = mode === 'reminder-qa';
 const candidate = mode === 'candidate' || reminderQA, release = mode === 'release';
 const productionSettings = candidate || release;
@@ -46,7 +48,9 @@ const env = {
   VITE_DEMO_DATE: '',
   VITE_SNOWFLAKE_COMPLETION_REPLAY: '',
   VITE_DRAFT_SYNC_EMULATOR: '',
-  VITE_JOURNEY_REVIEW: '',
+  VITE_JOURNEY_REVIEW: februaryQA ? '1' : '',
+  VITE_JOURNEY_DEFAULT: februaryQA ? 'february' : '',
+  ...(februaryQA ? { VITE_BACKEND: '' } : {}),
   VITE_FULL_FLOW_DEMO: '',
   // Only the explicitly approved release may collect; never inherit the caller's shell or .env.
   // Private QA builds remain OFF even when the public rollout is approved.
@@ -100,7 +104,7 @@ run(process.platform==='win32'?'npm.cmd':'npm',['run','build',...(real?['--','--
 // Inside the bundle, so a bundle on a phone can be traced to the exact commit. Public data only.
 const info = {
   app: 'dajeongrok', reminderQA, reminderFeature, behaviorAnalytics: behaviorAnalytics === '1', version: JSON.parse(readFileSync('package.json', 'utf8')).version,
-  sandboxOnly: !real, liveTest: live, releaseCandidate: candidate, release, doNotSubmit: !release,
+  sandboxOnly: !real, februaryQA, liveTest: live, releaseCandidate: candidate, release, doNotSubmit: !release,
   commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '',
   node: process.version, webFramework: version('@apps-in-toss/web-framework'),
 };
@@ -168,7 +172,7 @@ const inside = JSON.parse(readFileSync(path.join(unpacked, 'ait-build.json'), 'u
 if (inside.commit !== info.commit) throw Error('The bundle does not contain this commit.');
 if (reader.appName !== 'dajeongrok') throw Error(`Unexpected app name: ${reader.appName}`);
 
-console.log({ sandbox: 'AIT sandbox-only bundle created:', 'live-test': 'AIT private live-test bundle (real server, fake diaries only) created:',
+console.log({ sandbox: 'AIT sandbox-only bundle created:', 'february-qa': 'AIT sandbox-only FEBRUARY 2027 review bundle (fictional diaries) created:', 'live-test': 'AIT private live-test bundle (real server, fake diaries only) created:',
   candidate: 'AIT PRODUCTION-EQUIVALENT RELEASE CANDIDATE (NOT APPROVED FOR SUBMISSION):',
   'reminder-qa': 'AIT PRIVATE REMINDER QA — TESTER DEVICE ONLY (NOT FOR PRODUCTION):',
   release: 'AIT production bundle created:' }[mode], bundles[0]);

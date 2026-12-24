@@ -55,7 +55,8 @@ const mainScreens: Screen[] = ['home','rediscover','collection'];
 const REMINDER_UI_PREVIEW = import.meta.env.VITE_REMINDER_UI_PREVIEW === '1' && import.meta.env.VITE_LIVE_TEST !== '1';
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
 /** review builds only: the January options panel (src/dev), never part of a release bundle */
-const JanuaryReviewPanel = JOURNEY === 'january' ? lazy(() => import('../dev/JanuaryReviewPanel')) : null;
+const ReviewPanel = JOURNEY === 'january' ? lazy(() => import('../dev/JanuaryReviewPanel'))
+  : JOURNEY === 'february' ? lazy(() => import('../dev/FebruaryReviewPanel')) : null;
 const visitStore = JOURNEY ? journeyVisitStore : {
   getItem: (key: string) => window.localStorage.getItem(key),
   setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
@@ -1197,7 +1198,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
         if (choose) { setStack([{ screen: 'home' }]); setPage({ screen: 'choose', month: todayMonth }); }
       }} />}
     {page.screen !== 'home' && page.screen !== 'choose' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
-    {JanuaryReviewPanel ? <Suspense fallback={null}><JanuaryReviewPanel /></Suspense> : JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
+    {ReviewPanel ? <Suspense fallback={null}><ReviewPanel /></Suspense> : JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
     {FULL_FLOW_DEMO && !JOURNEY && <aside className="full-flow-demo-banner">
       검수용 가상 기록 10건을 사용 중이에요. 기존 일기와 초안은 분리되어 있어요.
     </aside>}

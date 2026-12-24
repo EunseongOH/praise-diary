@@ -32,6 +32,10 @@ test('review bundle is clearly marked, does not ship personal sample diaries or 
  assert.match(builder,/missing or wrong public config/); // a real build without its Firebase config fails instead of becoming a demo
  assert.match(builder,/the built app is not the real build/);
  assert.match(builder,/VITE_DEMO_DATE: ''/);
+ // fake February scenarios exist in their own sandbox mode only, never in a real build
+ assert.match(builder,/VITE_JOURNEY_REVIEW: februaryQA \? '1' : ''/);
+ assert.match(builder,/const februaryQA = mode === 'february-qa'/);
+ assert.match(builder,/const real = live \|\| productionSettings/);
  assert.match(builder,/VITE_SNOWFLAKE_COMPLETION_REPLAY: ''/);
  assert.match(app,/실제 일기나 개인정보를 입력하지 마세요/);
  assert.match(app,/graniteEvent.addEventListener\('backEvent'/);
