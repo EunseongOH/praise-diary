@@ -1229,12 +1229,13 @@ test('FETCH-01/02/03/06/08/12/13: start reads only this month; the calendar, a d
   await phone.getByRole('button', { name: '칭찬 하나 꺼내보기', exact: true }).click();
   await expect(phone.getByText(/^12월 가상 칭찬 [1-9]\d*$/)).toBeVisible({ timeout: 10_000 }); // never the same one twice in a row
   await expect.poll(async () => await reads() - second).toBe(1 + 1);
-  // FETCH-07: the collection draws its tiles from the same index; text only for December, whose artwork exists.
+  // FETCH-07: the collection draws its tiles from the same index; text only for months whose artwork is drawn:
+  // December (40) and January (1). February's is not chosen here, so its text is not read.
   const third = await reads();
   await phone.getByRole('button', { name: '도감', exact: true }).click();
   await expect(phone.locator('.month-tile[data-month="2026-12"]')).toContainText('28일의 칭찬');
   await expect(phone.locator('.month-tile[data-month="2027-01"]')).toBeVisible();
-  expect(await reads() - third).toBe(40);
+  expect(await reads() - third).toBe(40 + 1);
 });
 
 /** A fake reflection stored the way the app stores it, with its diary's count. */
@@ -1765,19 +1766,20 @@ test('ENTRY-02: the next start in the same month is brand then home, never the i
   expect((await states(page)).filter(x => x.startsWith('entry:'))).toEqual(['entry:return:brand']);
 });
 
-test('ENTRY-03: a December member\'s first January start is not the service introduction again; January has no finished artwork, so it is not presented as one and stays due', async ({ browser }) => {
+test('ENTRY-03: a December member\'s first January start introduces January\'s artwork, not the service again, and only once', async ({ browser }) => {
   await joined('2026-12-05T03:00:00.000Z');
   await seen('A', ['2026-12/first-visit', '2026-12/home-hint', '2026-12/entry-intro']);
   await seed('dec1', '2026-12-20', '12월에 남긴 가상 칭찬');
   const page = await openRecorded(browser, 'A', '2027-01-02T12:00:00+09:00');
   await expect(entryDialog(page)).toHaveAttribute('data-entry-scenario', 'new-month', { timeout: 30_000 });
-  await expect(entryDialog(page)).toHaveAttribute('data-artwork-supported', 'false');
+  await expect(entryDialog(page)).toHaveAttribute('data-artwork-supported', 'true');
+  await entryDialog(page).getByRole('button', { name: '다음' }).click();
+  await expect(entryDialog(page).getByRole('heading', { name: '붉은 양과 해' })).toBeVisible();
   await page.screenshot({ path: `${shots}/06-january-new-month.png` });
-  await expect(entryDialog(page).getByText('이번 달의 작품')).toHaveCount(0);
   await expect(entryDialog(page).getByText('매달 하나의 작품이 돼요.')).toHaveCount(0);
   await entryDialog(page).getByRole('button', { name: '홈으로' }).click();
   await expect(page.locator('.bottom-navigation')).toBeVisible();
-  expect(await seenKeys('A')).toEqual(['2026-12__entry-intro', '2026-12__first-visit', '2026-12__home-hint']);
+  await expect.poll(() => seenKeys('A')).toEqual(['2026-12__entry-intro', '2026-12__first-visit', '2026-12__home-hint', '2027-01__entry-intro']);
   expect((await entries()).map(e => [e.id, e.body])).toEqual([['dec1', '12월에 남긴 가상 칭찬']]);
   expect((await states(page))[0]).toBe('brand');
 });

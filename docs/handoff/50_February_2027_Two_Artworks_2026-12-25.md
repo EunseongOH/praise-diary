@@ -41,7 +41,7 @@
 
 ## Claude Code가 이어서 할 일
 1. **[사용자 결정]** 날짜별 저장 문구(`savedCopy.ts`의 `FORGET_ME_NOT_DAY_COPY`, `MOON_RABBIT_DAY_COPY`)는 그날 실제로 그려지는 부분에 맞춘 초안이다. 승인된 것은 3일째 “첫 꽃이 피었어요.”와 완성 문구뿐이다.
-2. **에뮬레이터 테스트**: 작성 환경에서 Firestore 에뮬레이터를 내려받지 못했다. `npm run test:firebase`, `npm run test:draft-sync`(CHOICE-01, FETCH-01, FETCH-11, 의견 보내기)를 돌려 확인한다.
+2. **에뮬레이터 테스트**는 GitHub의 `Prototype quality checks`(직접 실행)로 확인한다. Rules와 CHOICE-01(두 기기 고르기)은 통과했다. 1월 연결 뒤 고치지 않아 실패하던 기대값 2건(ENTRY-03, FETCH-07)도 이 브랜치에서 고쳤다 — 1월만 먼저 출시한다면 그 수정도 1월 브랜치로 옮긴다.
 3. **실기기**: 휴대폰 토스 앱에서 고르기, 저장 재생, 15일 완성, 28일 상태의 끊김과 발열. 데스크톱 결과를 실기기 통과로 적지 않는다.
 4. **배포 순서(사용자 승인 후)**: ① Firestore Rules 배포 → ② 새 번들 검수·출시. 거꾸로 하면 고르기가 저장되지 않는다(일기 저장은 된다). 1월 번들이 먼저다(문서 49).
 5. 개인정보 처리방침에 「고른 월별 작품」을 적을지 확인(`docs/legal/data-inventory-and-review-2026-12-05.md` 9번 항목에 추가해 둠).
