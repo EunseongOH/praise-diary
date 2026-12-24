@@ -3,7 +3,7 @@
  * less throws and the host stays on Canvas. Colours arrive finished from the shared frame, so both renderers show the same picture;
  * `relief` is the only GPU-only effect (a thin lit edge toward the sun) and is off unless asked for.
  */
-import type { Sculpture } from '../sculpture';
+import type { Figure } from '../host';
 import type { Frame } from '../motion/frame';
 import { SUN_X, SUN_Y } from '../geometry';
 import { Atlas, MAX_PAGES, QUAD, CELL_PX } from './atlas';
@@ -85,7 +85,7 @@ export class WebGLRenderer implements Renderer {
     gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
   }
   /** Uploads the atlas only when it is a new one (a glyph it did not hold yet, or the font arrived). */
-  setContent(s: Sculpture, atlas: Atlas) {
+  setContent(s: Figure, atlas: Atlas) {
     const gl = this.gl;
     if (atlas !== this.atlas) {
       const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, 8192); this.dropTextures();

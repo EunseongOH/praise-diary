@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import aitDevtools from '@apps-in-toss/devtools/unplugin';
 
 export default defineConfig(({ mode }) => {
-  // Artwork flag OFF (production default): the lazy snowflake and sheep modules resolve to empty stubs, so no artwork
+  // Artwork flag OFF (production default): the lazy snowflake, sheep and february modules resolve to empty stubs, so no artwork
   // engine (nor the snowflake worker) is emitted into the build. ON (review builds): the real module and its worker are bundled.
   const snowflake = loadEnv(mode, '.', 'VITE_').VITE_SNOWFLAKE_ARTWORK === '1';
   // Review builds only: the scenario menu page. Release builds have index.html alone.
@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
     // re2js (pulled in by Firestore for Pipeline regex only) contains an `eval` method that the Apps in Toss review rejects.
     resolve: { alias: [{ find: /^re2js$/, replacement: '/src/data/re2jsDisabled.ts' },
       ...(snowflake ? [] : [{ find: /^\.\/snowflake\/SnowflakeArtwork$/, replacement: '/src/graphics/snowflake/disabled.ts' },
-        { find: /^\.\/sheep\/SheepArtwork$/, replacement: '/src/graphics/sheep/disabled.ts' }])] },
+        { find: /^\.\/sheep\/SheepArtwork$/, replacement: '/src/graphics/sheep/disabled.ts' },
+        { find: /^\.\/february\/(ForgetMeNot|MoonRabbit)$/, replacement: '/src/graphics/february/disabled.ts' }])] },
   };
 });

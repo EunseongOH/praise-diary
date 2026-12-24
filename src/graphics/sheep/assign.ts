@@ -35,7 +35,7 @@ export function graphemesOf(body: string, punctuation = false) {
   return words.length ? words : all;
 }
 
-const byWriting = (a: SheepEntry, b: SheepEntry) => a.createdAt.localeCompare(b.createdAt) || a.entryDate.localeCompare(b.entryDate) || a.id.localeCompare(b.id);
+export const byWriting = (a: SheepEntry, b: SheepEntry) => a.createdAt.localeCompare(b.createdAt) || a.entryDate.localeCompare(b.entryDate) || a.id.localeCompare(b.id);
 export type Assignment = { days: number; stages: number; dates: string[]; glyphs: Glyph[] };
 /** study: the v0.9 / v0.9.1 comparison — punctuation kept and the study's glyph order (the M4–M6 ports must match those files) */
 export type AssignOptions = { late?: LatePolicy; study?: boolean };
@@ -73,7 +73,7 @@ function roundness(g: string) {
   return (first === 11 ? 2 : 0) + (last === 21 ? 2 : 0) + ([8, 13, 18].includes(vowel) ? 1 : 0);
 }
 /** the eye takes the roundest grapheme of its own diary (the first one, if several); a diary without one keeps its order */
-const eyeOf = <C extends { glyph: string }>(chars: C[]) => { let best = -1, at = -1; chars.forEach((c, i) => { const r = roundness(c.glyph); if (r > best) { best = r; at = i; } }); return best >= 2 ? chars[at] : undefined; };
+export const eyeOf = <C extends { glyph: string }>(chars: C[]) => { let best = -1, at = -1; chars.forEach((c, i) => { const r = roundness(c.glyph); if (r > best) { best = r; at = i; } }); return best >= 2 ? chars[at] : undefined; };
 const byPriority = (a: Slot, b: Slot) => hash(a.id, 11) - hash(b.id, 11);
 /** Reserved slots are shared out by slot id, so same-day text and later dates can never compete for one. */
 const lateShare = (s: Slot) => hash(s.id, 210) < 0.4, shareOf = (s: Slot) => Math.floor(hash(s.id, 211) * (MONTH_DAYS - STAGES));

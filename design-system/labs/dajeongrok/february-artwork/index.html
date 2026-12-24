@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>2월 작품 시안</title>
+<meta name="claude:search" content="다정록 2027년 2월 작품 후보인 물망초와 달토끼(토끼 시안 두 가지)를 일기 글자만으로 그린 움직이는 시안. 두 그래픽을 바꿔 보고, 기록한 날을 0일에서 28일까지 넘기며 꽃이 자라는 모습을 비교한다. 어두운 보랏빛 화면에 하늘색 꽃과 금빛 보름달이 떠 있는 타이포그래피 실험실.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1E1C27;--panel:#282631;--line:#585164;--ink:#E9E4F2;--muted:#B8AEC8;--accent:#A9C8FF;--on:#1E1C27}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR','Noto Sans CJK KR',sans-serif;overflow-x:clip;word-break:keep-all}
+h1,h2,h3{font-family:'Gowun Batang','NanumMyeongjo',serif;line-height:1.3;margin:0;font-weight:700}
+p{margin:0}
+button,textarea,input{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid var(--line);background:none;border-radius:10px;padding:8px 14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:700}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.wrap{max-width:1240px;margin:auto;padding:24px max(16px,4vw)}
+[hidden]{display:none!important}
+</style></head><body>
+<style>
+#lab{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);gap:8px 40px;align-items:center}
+#stage{position:relative;aspect-ratio:1;width:100%;max-width:min(720px,88vh);margin:auto}
+#stage canvas{width:100%;height:100%;display:block;touch-action:manipulation}
+#src{position:absolute;inset:auto 0 0;text-align:center;font-size:14px;color:var(--muted);pointer-events:none;min-height:1.6em}
+#src b{color:var(--ink)}
+#side{display:grid;gap:22px}
+h1{font-size:clamp(30px,4vw,42px)}
+fieldset{border:0;margin:0;padding:0}legend{font-size:14px;color:var(--muted);padding:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+#rabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#comps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#comps button,#rabs button{padding:6px 4px 10px;line-height:1.35}
+#comps canvas,#rabs canvas{width:100%;aspect-ratio:1;display:block}
+#comps button[aria-pressed=true],#rabs button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+#day{width:100%;height:44px;accent-color:var(--accent);margin:0}
+.dayrow{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#dayn{font:700 26px 'Gowun Batang',serif}
+textarea{width:100%;min-height:84px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:16px;line-height:1.6;resize:vertical}
+small{font-size:14px;color:var(--muted);line-height:1.5;display:block}
+@media(max-width:820px){#lab{grid-template-columns:minmax(0,1fr)}.wrap{padding-top:16px}}
+</style>
+<main>
+<section class="wrap" id="lab">
+  <div id="stage"><canvas id="art" role="img" aria-label="일기 글자로 그린 2월 작품"></canvas><p id="src" aria-live="polite"></p></div>
+  <div id="side">
+    <h1>2월 작품 시안</h1>
+    <fieldset><legend>그래픽</legend><div id="comps"></div></fieldset>
+    <fieldset id="rabbox"><legend>토끼 시안</legend><div id="rabs"></div></fieldset>
+    <p id="about"></p>
+    <div><div class="dayrow"><span id="dayn">15일</span><button id="play">0일부터 15일까지 재생</button></div>
+      <input id="day" type="range" min="0" max="28" value="15" aria-label="기록한 날 수"></div>
+    <fieldset><legend>움직임</legend><div class="row" id="winds"></div></fieldset>
+    <div><label for="mine"><small>마지막 날 일기를 직접 써 보기</small></label><textarea id="mine" placeholder="여기에 쓴 글자가 마지막 날 핀 부분을 채워요."></textarea>
+      <small>나머지 글자는 모두 가상 일기에서 가져왔어요. 그림을 누르면 어느 날 글자인지 보여요.</small></div>
+  </div>
+</section>
+<style>
+#grow{border-top:1px solid var(--line)}
+#strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-top:16px}
+#strip figure{margin:0}#strip canvas{width:100%;aspect-ratio:1;display:block}
+#strip figcaption{text-align:center;font-size:14px;color:var(--muted)}
+h2{font-size:24px}
+@media(max-width:820px){#strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<section id="grow"><div class="wrap"><h2>날마다 자라는 모습</h2><div id="strip"></div></div></section>
+</main>
+<script src="art.js"></script>
+<script>
+{
+const {COMPS,PALS,GOAL,shape,fill,compose,Painter,present,FR,fonts,clamp,W}=DJ;
+const $=i=>document.getElementById(i),reduce=matchMedia('(prefers-reduced-motion:reduce)');
+const ABOUT={F:'1일에 줄기와 첫 봉오리가 올라오고 꽃이 하나씩 피어요. 11일부터 가장 큰 꽃의 꽃잎이 하루 한 장씩 열리고, 15일에 노란 중심이 켜져요.',
+M1:'상체를 세우고 서서 찧어요. 등선이 길어 늘씬해 보여요.',M2:'웅크려 앉은 채 찧어요. 등이 둥글어 더 포근해 보여요.'};
+const RK=Object.keys(COMPS).filter(k=>k[0]==='M'),st={comp:'F',rab:'M2',day:15,pal:'sky',wind:reduce.matches?0:1,mine:''},pal=c=>c[0]==='M'?'moon':st.pal;
+const cv=$('art'),g=cv.getContext('2d'),stage=$('stage'),paint=new Painter(1440);
+let M,births=new Map(),clock=0,last=0,playing=null,seen=true;
+const model=()=>{M=fill(shape(st.comp),st.day,st.mine.trim())},still=()=>!st.wind&&playing==null;
+function show(){const p=Math.min(1440,Math.round(stage.clientWidth*Math.min(devicePixelRatio||1,2.5)));if(p&&cv.width!==p)cv.width=cv.height=p;
+ present(paint,g,compose(M,clock,{pal:pal(st.comp),wind:st.wind||.0001,still:still(),born:d=>births.get(d)??-99}),pal(st.comp),st.day)}
+function thumb(c,comp,day){const m=fill(shape(comp),day,comp===st.comp&&day===st.day?st.mine.trim():'');present(paint,c.getContext('2d'),compose(m,0,{pal:pal(comp),wind:0,still:true}),pal(comp),day)}
+function thumbs(){for(const b of $('comps').children)thumb(b.firstChild,b.dataset.v==='M'?st.rab:b.dataset.v,15);if(st.comp[0]==='M')for(const b of $('rabs').children)thumb(b.firstChild,b.dataset.v,15);for(const c of $('strip').querySelectorAll('canvas'))thumb(c,st.comp,+c.dataset.d);show()}
+function setDay(d,anim){const o=st.day;st.day=d;for(const k of[...births.keys()])if(k>d)births.delete(k);if(anim)for(let k=o+1;k<=d;k++)births.set(k,clock+(k-o-1)*.12);$('day').value=d;$('dayn').textContent=d+'일';model()}
+const press=(id,v)=>{for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.v===String(v))};
+$('comps').innerHTML=[['F','물망초'],['M','달토끼']].map(([k,n])=>`<button data-v="${k}"><canvas width="400" height="400"></canvas>${n}</button>`).join('');
+$('rabs').innerHTML=RK.map(k=>`<button data-v="${k}"><canvas width="320" height="320"></canvas>${COMPS[k].name}</button>`).join('');
+$('winds').innerHTML=[[0,'멈춤'],[1,'잔잔하게'],[1.9,'조금 더 크게']].map(([k,n])=>`<button data-v="${k}">${n}</button>`).join('');
+$('strip').innerHTML=[1,3,6,10,15,28].map(d=>`<figure><canvas width="400" height="400" data-d="${d}"></canvas><figcaption>${d}일</figcaption></figure>`).join('');
+const sync=()=>{press('comps',st.comp[0]);press('rabs',st.comp);$('rabbox').hidden=st.comp==='F';press('winds',st.wind);$('about').textContent=ABOUT[st.comp]};
+const on=(id,f)=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(b){f(b.dataset.v);$('src').textContent='';sync();model();thumbs()}});
+const go=v=>{st.comp=v;births.clear();if(st.wind)for(let d=1;d<=st.day;d++)births.set(d,clock+d*.05)};on('comps',v=>go(v==='M'?st.rab:v));on('rabs',v=>go(st.rab=v));on('winds',v=>st.wind=+v);
+const stop=()=>{playing=null;$('play').textContent='0일부터 15일까지 재생'};
+$('day').addEventListener('input',e=>{stop();setDay(+e.target.value,!!st.wind);show()});
+$('play').addEventListener('click',()=>{if(playing!=null){stop();setDay(15);show();return}births.clear();setDay(0);playing=clock+.5;$('play').textContent='재생 멈추기'});
+let tm;$('mine').addEventListener('input',e=>{st.mine=e.target.value;model();show();clearTimeout(tm);tm=setTimeout(thumbs,400)});
+cv.addEventListener('click',e=>{const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*W;show();let b=-1,d=16;for(let i=0;i<FR.n;i++){if(FR.c[i*4+3]<.15)continue;const q=Math.hypot(FR.x[i]-x,FR.y[i]-y);if(q<d){d=q;b=i}}
+ const el=$('src');if(b<0){el.textContent='';return}const s=FR.g[b],t=M.text(s.d),i=s.o;el.replaceChildren(`${s.d}일째 일기 · ${i>9?'…':''}${t.slice(Math.max(0,i-9),i)}`,Object.assign(document.createElement('b'),{textContent:s.g}),t.slice(i+s.g.length,i+s.g.length+10)+'…')});
+const io=new IntersectionObserver(e=>{seen=e[0].isIntersecting});io.observe(stage);const ro=new ResizeObserver(()=>show());
+function tick(now){requestAnimationFrame(tick);if(window.__hold)return;const dt=(now-last)/1000;if(dt<1/31)return;last=now;if(!seen||document.hidden||(!st.wind&&playing==null))return;clock+=Math.min(dt,.1);
+ if(playing!=null&&clock>=playing){if(st.day<GOAL){setDay(st.day+1,true);playing=clock+.42}else if(clock>playing+2.5)stop()}show()}
+window.lab={st,FR,set(o){Object.assign(st,o);births.clear();sync();setDay(o.day??st.day);show()},at(t){clock=t;show()},thumbs};
+sync();model();ro.observe(stage);thumbs();requestAnimationFrame(tick);
+fonts().then(()=>{paint.reset();thumbs()}).catch(()=>{});
+}
+</script></body></html>

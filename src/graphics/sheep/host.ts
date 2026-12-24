@@ -17,15 +17,21 @@ import { CENTRE, type Camera, type Type } from './render/glyph';
 import { WebGLRenderer } from './render/webgl';
 import { Sculpture, type View } from './sculpture';
 import { slotAt } from './geometry';
-const keysOf = (a: Assignment) => a.glyphs.map(g => ({ glyph: g.glyph, heavy: slotAt(g.slot).layer === 2 }));
+/** What the host and the renderers need from a month's picture. January's is Sculpture; other months bring their own (engine). */
+export interface Figure {
+  readonly n: number; readonly glyphs: readonly Glyph[]; readonly days: number; readonly stages: number; readonly heavy: Uint8Array; readonly frame: Frame;
+  compose(t: number, v: View): Frame; hit(x: number, y: number): Glyph | null; visible(): number;
+}
+/** Another month's picture in the same host. glow: how much light the letters spread behind themselves (instead of January's sky). */
+export type Engine = { figure(a: Assignment, prev: Figure | null, now?: number): Figure; glow: number };
 
 export type Status = { renderer: 'canvas' | 'webgl'; reason: string; glyphs: number; days: number; px: number; fps: number };
-export type HostOptions = { type: Type; view: View; live: boolean; gpu: boolean; fps: 30 | 60; atmosphere: boolean; onStatus?: (s: Status) => void; /** lab: replaces the motion (ports of v0.9) */ compose?: (s: Sculpture, t: number, v: View) => Frame };
-const CHECK_EVERY_S = 8;
+export type HostOptions = { type: Type; view: View; live: boolean; gpu: boolean; fps: 30 | 60; atmosphere: boolean; onStatus?: (s: Status) => void; /** lab: replaces the motion (ports of v0.9) */ compose?: (s: Sculpture, t: number, v: View) => Frame; /** omitted = January */ engine?: Engine };
+const CHECK_EVERY_S = 8, GLOW_PX = 180, GLOW_EVERY_MS = 100;
 
 export class ArtworkHost {
   readonly clock = new PresentationClock(newStats());
-  sculpture: Sculpture | null = null;
+  sculpture: Figure | null = null;
   readonly frameMs: number[] = []; readonly workMs: number[] = [];
   quality: Quality;
   private air: HTMLCanvasElement; private flat: HTMLCanvasElement; private deep: HTMLCanvasElement;
@@ -58,9 +64,14 @@ export class ArtworkHost {
    * ahead: the state this one will soon become (the saved screen's after-picture): its glyphs join the atlas now, built once.
    */
   setContent(a: Assignment, animate = false, ahead?: Assignment) {
-    this.sculpture = new Sculpture(a, this.sculpture, animate ? this.clock.t : undefined);
-    this.ink(false, ahead ? keysOf(ahead) : []); this.paintAir();
+    this.sculpture = this.figure(a, this.sculpture, animate ? this.clock.t : undefined);
+    this.ink(false, ahead ? this.keysOf(ahead) : []); this.paintAir();
     this.nextCheck = 0; this.redraw(); this.loadFont(); this.prepareGpu(); this.run();
+  }
+  private figure(a: Assignment, prev: Figure | null, now?: number): Figure { const e = this.options.engine; return e ? e.figure(a, prev, now) : new Sculpture(a, prev as Sculpture | null, now); }
+  private keysOf(a: Assignment) {
+    if (!this.options.engine) return a.glyphs.map(g => ({ glyph: g.glyph, heavy: slotAt(g.slot).layer === 2 }));
+    const f = this.figure(a, null); return f.glyphs.map((g, i) => ({ glyph: g.glyph, heavy: !!f.heavy[i] }));
   }
   setOptions(next: Partial<HostOptions>) {
     const before = this.options; this.options = { ...before, ...next };
@@ -87,8 +98,22 @@ export class ArtworkHost {
    * Draw the atlas for a coming state now — the finished month before a 0 → 15 replay — so stepping through the days never
    * rebuilds or re-uploads it (each rebuild is 20–60 ms, a visible stall at five days a second).
    */
-  warm(a: Assignment) { if (this.sculpture) this.ink(false, keysOf(a)); }
-  private paintAir() { paintAtmosphere(this.air, this.sculpture?.stages ?? 0, this.options.atmosphere, this.options.view.palette); }
+  warm(a: Assignment) { if (this.sculpture) this.ink(false, this.keysOf(a)); }
+  /** The letters' own light, blurred by scaling the picture down and up. Ten times a second is enough for something this soft. */
+  private glowAt = -Infinity; private soft: HTMLCanvasElement | null = null;
+  private paintGlow(from: HTMLCanvasElement, force: boolean) {
+    const power = this.options.engine && this.options.atmosphere ? this.options.engine.glow : 0, now = performance.now();
+    if (!power || !from.width || (!force && now - this.glowAt < GLOW_EVERY_MS)) return;
+    this.glowAt = now; const air = this.air; if (air.width !== GLOW_PX) air.width = air.height = GLOW_PX;
+    const g = air.getContext('2d'), small = (this.soft ??= document.createElement('canvas')); if (small.width !== GLOW_PX / 3) small.width = small.height = GLOW_PX / 3;
+    const q = small.getContext('2d'); if (!g || !q) return;
+    g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.imageSmoothingQuality = 'high'; g.drawImage(from, 0, 0, GLOW_PX, GLOW_PX);
+    q.globalCompositeOperation = 'copy'; q.imageSmoothingQuality = 'high'; q.drawImage(air, 0, 0, small.width, small.width);
+    // near light over far light: near · 0.6 on top of far · 0.55, as in the study
+    g.globalCompositeOperation = 'destination-in'; g.fillStyle = `rgba(0,0,0,${power * 0.6})`; g.fillRect(0, 0, GLOW_PX, GLOW_PX);
+    g.globalCompositeOperation = 'destination-over'; g.globalAlpha = power * 0.55; g.drawImage(small, 0, 0, GLOW_PX, GLOW_PX);
+  }
+  private paintAir() { if (this.options.engine) return; paintAtmosphere(this.air, this.sculpture?.stages ?? 0, this.options.atmosphere, this.options.view.palette); }
   setCamera(c: Camera) { const half = 360 / c.zoom; this.camera = { zoom: c.zoom, x: Math.min(720 - half, Math.max(half, c.x)), y: Math.min(720 - half, Math.max(half, c.y)) }; this.redraw(); }
   setRelief(v: number) { this.relief = v; if (this.gl) this.gl.relief = v; this.redraw(); }
   private relief = 0;
@@ -112,10 +137,10 @@ export class ArtworkHost {
     this.frameMs.push(gap); this.workMs.push(work); if (this.frameMs.length > 4000) { this.frameMs.splice(0, 2000); this.workMs.splice(0, 2000); }
     if (this.quality.observe(gap, work, this.gpuReady)) { this.measure(); this.redraw(); }
   };
-  private redraw() { if (this.alive && this.sculpture && this.css) this.draw(this.clock.t); }
+  private redraw() { if (this.alive && this.sculpture && this.css) this.draw(this.clock.t, true); }
   private compose(t: number) {
     const v = this.momentAt == null && this.tempo === 1 ? this.options.view : { ...this.options.view, moment: this.momentAt == null ? null : t - this.momentAt, tempo: this.tempo };
-    const f = this.options.compose ? this.options.compose(this.sculpture!, t, v) : this.sculpture!.compose(t, v);
+    const f = this.options.compose ? this.options.compose(this.sculpture as Sculpture, t, v) : this.sculpture!.compose(t, v);
     const fade = this.fade; if (fade) { const k = fade.from + (fade.to - fade.from) * Math.min(1, Math.max(0, (performance.now() - fade.at) / fade.ms)); if (k < 1) for (let i = 0; i < f.n; i++) f.alpha[i]! *= k; }
     return f;
   }
@@ -124,16 +149,16 @@ export class ArtworkHost {
   private fade: { from: number; to: number; at: number; ms: number } | null = null;
   /** Fade the whole picture to `to` (0…1) over ms; fadeTo(1, 0) clears it. Used by the replay's rewind. */
   fadeTo(to: number, ms: number) { const now = this.fade ? this.fade.from + (this.fade.to - this.fade.from) * Math.min(1, (performance.now() - this.fade.at) / this.fade.ms) : 1; this.fade = to === 1 && !ms ? null : { from: now, to, at: performance.now(), ms: Math.max(1, ms) }; this.run(); }
-  private draw(t: number) {
+  private draw(t: number, force = false) {
     const f = this.compose(t);
     if (this.gpuReady && this.gl) {
       const ok = this.attempt(() => {
         this.gl!.draw(f, this.camera);
         if (t >= this.nextCheck || t < this.nextCheck - CHECK_EVERY_S) { this.nextCheck = t + CHECK_EVERY_S; const r = this.gl!.verify(f, this.camera, false); if (!r.ok) throw new Error(r.reason); }
       });
-      if (ok) return;
+      if (ok) { this.paintGlow(this.deep, force); return; }
     }
-    this.canvas.draw(f, this.camera);
+    this.canvas.draw(f, this.camera); this.paintGlow(this.flat, force);
   }
   /** GPU work that may fail. On failure Canvas is on screen before this returns. */
   private attempt(work: () => void) { try { work(); return true; } catch (e) { this.toCanvas(e instanceof Error ? e.message.split('\n')[0]!.slice(0, 120) : 'webgl-failed'); return false; } }

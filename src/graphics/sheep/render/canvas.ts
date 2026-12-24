@@ -3,7 +3,7 @@
  * 15-day month (2,192 glyphs, each at its own angle): fillText reached 3–9 frames a second and sprites were no better, because the
  * browser re-rasterises every rotated letter; this loop needs no GPU and its cost depends only on the inked area.
  */
-import type { Sculpture } from '../sculpture';
+import type { Figure } from '../host';
 import type { Frame } from '../motion/frame';
 import { Atlas, CELL_PX, LEVELS, type Cell } from './atlas';
 import { EM, INVISIBLE, contrast, type Camera, type Renderer } from './glyph';
@@ -19,7 +19,7 @@ export class CanvasRenderer implements Renderer {
     const g = canvas.getContext('2d'); if (!g) throw new Error('canvas-2d-unavailable');
     this.g = g;
   }
-  setContent(s: Sculpture, atlas: Atlas) { this.atlas = atlas; this.cells = s.glyphs.map((g, i) => atlas.cells.get(Atlas.key(g.glyph, !!s.heavy[i]))!); }
+  setContent(s: Figure, atlas: Atlas) { this.atlas = atlas; this.cells = s.glyphs.map((g, i) => atlas.cells.get(Atlas.key(g.glyph, !!s.heavy[i]))!); }
   resize(px: number) { if (this.canvas.width !== px || this.canvas.height !== px) { // a new canvas is 300 × 150
       this.canvas.width = this.canvas.height = px; this.image = null; } }
   draw(f: Frame, cam: Camera) {
