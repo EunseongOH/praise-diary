@@ -33,11 +33,13 @@ const COMPS={
  F:{name:'물망초',optical:[-29,0],
   stems:[{st:1,p:[478,712,496,632,484,566,450,500],w:3},{st:3,p:[450,500,424,448,400,410,372,372],w:3},{st:1,p:[484,602,520,570,556,556,590,540],w:1},
    {st:3,p:[456,512,486,484,504,456,512,410],w:2},{st:5,p:[424,452,446,400,456,340,452,268],w:2},{st:7,p:[384,390,372,320,352,250,338,170],w:2},{st:8,p:[372,374,310,330,250,290,206,232],w:2},{st:10,p:[400,412,320,420,240,420,176,384],w:2},
-   {st:6,p:[440,470,520,360,556,250,590,190],w:2},{st:6,p:[590,190,622,136,676,150,668,206],w:1},{st:4,p:[404,420,330,470,280,490,236,500],w:1}],
+   {st:6,p:[440,470,520,360,556,250,590,190],w:2},{st:6,p:[590,190,622,136,676,150,668,206],w:1},{st:4,p:[404,420,330,470,280,490,236,500],w:1},{st:11,p:[402,414,388,384,362,352,332,322],w:2}],
   leaves:[{st:2,p:[484,660,556,640,636,600,690,520],w:40},{st:4,p:[484,662,394,664,292,622,206,536],w:44},{st:7,p:[470,548,440,556,400,552,366,530],w:15}],
   buds:[{st:1,x:606,y:533,a:-24,r:21,open:.5},{st:4,x:222,y:503,a:172,r:17,open:.25},
    {st:6,x:572,y:182,a:-150,r:19,open:.7},{st:6,x:607,y:205,a:38,r:17,open:.45},{st:6,x:601,y:146,a:-122,r:15,open:.3},{st:9,x:642,y:136,a:-82,r:14,open:.15},{st:9,x:679,y:152,a:-30,r:12,open:0},{st:9,x:683,y:188,a:22,r:11,open:0},{st:9,x:664,y:218,a:100,r:10,open:0}],
-  flowers:[{x:176,y:352,R:80,st:10,az:190,ti:40,sp:14},{x:334,y:142,R:90,st:7,az:-95,ti:36,sp:-14},{x:204,y:214,R:88,st:8,az:215,ti:30,sp:34},{x:520,y:382,R:84,st:3,az:25,ti:40,sp:-22},{x:462,y:238,R:102,st:5,az:-35,ti:26,sp:8},{x:326,y:312,R:134,st:11,each:1,az:150,ti:12,sp:-92}]},
+  flowers:[{x:176,y:352,R:80,st:10,az:190,ti:40,sp:14},{x:334,y:142,R:90,st:7,az:-95,ti:36,sp:-14},{x:204,y:214,R:88,st:8,az:215,ti:30,sp:34},{x:520,y:382,R:84,st:3,az:25,ti:40,sp:-22},{x:462,y:238,R:102,st:5,az:-35,ti:26,sp:8},{x:326,y:312,R:134,st:11,az:150,ti:12,sp:-92,
+   /* 11~15일째: 다섯 장이 함께 벌어진다. R 크기 · z 글자 · off 꽃잎이 중심에서 나온 정도(작을수록 오므림) · ti 기울기 · eye 노란 눈이 보이는 단계 */
+   bloom:{R:[66,86,105,121,134],z:[9.4,10,10.6,11.2,11.6],off:[.36,.45,.53,.575,.595],ti:[46,36,26,18,12],eye:2}}]},
  };
 /* 달토끼 시안: 같은 달, 다른 토끼 */
 for(const [k,name] of [['1','서서 찧는 토끼'],['2','앉아서 찧는 토끼']])COMPS['M'+k]={name,rab:k,moon:{x:360,y:322,R:252},stems:[],leaves:[],buds:[],flowers:[]};
@@ -62,13 +64,29 @@ function walk(pts,closed,size,space,make){
 const jit=(F,k,j)=>hash(F.x+k*7,F.y+j)*2-1;
 /** 꽃잎 하나의 윤곽: 넓고 둥글며 끝이 살짝 파인다. 장마다 폭과 길이가 조금씩 다르다. */
 function petal(F,k){const th=F.sr+k*TAU/5+.05*jit(F,k,1),L=1+.045*jit(F,k,2),B=.475*(1+.05*jit(F,k,3)),c=Math.cos(th),s=Math.sin(th);
- return{th,B,at:(f,q=1)=>{const r=.595+(.395*L*Math.cos(f)-.035*Math.exp(-(((f>Math.PI?f-TAU:f)/.3)**2)))*q,t=B*q*Math.sin(f)*(1+.36*Math.cos(f));return[(r*c-t*s)*F.R,(r*s+t*c)*F.R]}}}
+ return{th,B,at:(f,q=1)=>{const r=(F.off??.595)+(.395*L*Math.cos(f)-.035*Math.exp(-(((f>Math.PI?f-TAU:f)/.3)**2)))*q,t=B*q*Math.sin(f)*(1+.36*Math.cos(f));return[(r*c-t*s)*F.R,(r*s+t*c)*F.R]}}}
 const ring=(P,q,n=48)=>Array.from({length:n},(_,i)=>P.at(i/n*TAU,q));
 const inside=(p,x,y)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){if(p[i][1]>y!==p[j][1]>y&&x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])c=!c}return c};
 const near=(p,x,y)=>{let d=1e9;for(const q of p)d=Math.min(d,Math.hypot(q[0]-x,q[1]-y));return d};
 const noise=(x,y)=>.5*Math.sin(x*.05+1.3*Math.sin(y*.031))+.5*Math.sin(y*.043+1.7*Math.sin(x*.027+2));
 /** 꽃 평면 → 화면. 기울기(ti)와 바라보는 쪽(az)에 따라 눌리고, 꽃잎 끝은 앞으로 말린다. */
 function project(F,u,v,ti,az,cup){const c=Math.cos(az),s=Math.sin(az),a=u*c+v*s,b=-u*s+v*c,w=cup*(u*u+v*v)/F.R,A=a*Math.cos(ti)+w*Math.sin(ti);return[A*c-b*s,A*s+b*c]}
+
+/** 가장 싼 짝짓기(헝가리안): 행 n ≤ 열 m, 행마다 고른 열을 돌려준다 */
+function pair(n,m,cost){const u=Array(n+1).fill(0),v=Array(m+1).fill(0),p=Array(m+1).fill(0),way=Array(m+1).fill(0);
+ for(let i=1;i<=n;i++){p[0]=i;let j0=0;const lo=Array(m+1).fill(1e18),used=Array(m+1).fill(false);
+  do{used[j0]=true;const i0=p[j0];let d=1e18,j1=0;for(let j=1;j<=m;j++)if(!used[j]){const c=cost(i0-1,j-1)-u[i0]-v[j];if(c<lo[j]){lo[j]=c;way[j]=j0}if(lo[j]<d){d=lo[j];j1=j}}
+   for(let j=0;j<=m;j++)if(used[j]){u[p[j]]+=d;v[j]-=d}else lo[j]-=d;j0=j1}while(p[j0]);
+  do{const j1=way[j0];p[j0]=p[j1];j0=j1}while(j0)}
+ const out=Array(n);for(let j=1;j<=m;j++)if(p[j])out[p[j]-1]=j-1;return out}
+/** 오므린 봉오리에서 활짝 핀 꽃까지, 단계마다 온전한 꽃을 그린다. 앞 단계의 글자는 다음 단계의 가장 가까운 자리로 옮겨 가고, 그날의 새 글자가 사이를 채운다.
+    out: 마지막 단계의 글자들. st = 그 글자를 쓰는 날, way = 단계별 자리(쓰기 전 단계는 null) */
+function bloom(F,letter){const B=F.bloom,last=B.R.length-1,lays=B.R.map((R,d)=>{const G={...F,R,off:B.off[d],z:B.z[d]};G.P=[0,1,2,3,4].map(k=>petal(G,k));G.poly=G.P.map(P=>ring(P,1));F.days[d]=G;return[0,1,2,3,4].map(k=>letter(G,k).filter(s=>!s.ucov))});
+ return[0,1,2,3,4].flatMap(k=>{const L=lays.map(l=>l[k]);let on=L[last].map(s=>Object.assign(s,{way:Array(last+1).fill(null)}));for(const s of on)s.way[last]=[s.x,s.y,s.rot,s.size];
+  for(let d=last-1;d>=0;d--){const a=L[d],q=B.R[d],w=B.R[d+1];if(a.length>on.length)throw Error('bloom: stage '+d+' has more letters than the next');
+   const to=pair(a.length,on.length,(i,j)=>{const s=a[i],t=on[j],p=t.way[d+1],tu=Math.abs(Math.sin((s.rot-p[2])/2));return Math.hypot(s.x/q-p[0]/w,s.y/q-p[1]/w)**2+(!s.lv===!t.lv?0:.12)+.10*tu*tu});
+   to.forEach((j,i)=>{const s=a[i];on[j].way[d]=[s.x,s.y,s.rot,s.size]});on=to.map(j=>on[j])}
+  for(const s of L[last])s.st=F.st+s.way.findIndex(Boolean);return L[last]})}
 
 function build(id){
  const C=COMPS[id],S=[],add=(list,x)=>{for(const s of list)S.push(Object.assign(s,x))};let line=0;
@@ -92,29 +110,35 @@ function build(id){
    if(ly===2&&r>8)S.push({...base,x:e.x+(o+r*.38)*Math.cos(a),y:e.y+(o+r*.38)*Math.sin(a),rot:0,size:z*1.05,t:.5,a:.9,line:++line,ly});
    if(ly===1&&r>12){const m=Array.from({length:8},(_,j)=>{const u=o+r*(1.02+j/7*.85);return[e.x+u*Math.cos(a),e.y+u*Math.sin(a)]});add(walk(m,0,z*.86,1,s=>s),{...base,a:.85,line:++line,ly})}})}
  C.flowers.forEach((F,fi)=>{F.i=fi;F.sr=rad(F.sp);F.tr=rad(F.ti);F.ar=rad(F.az);F.P=[0,1,2,3,4].map(k=>petal(F,k));F.poly=F.P.map(P=>ring(P,1));const z=clamp(F.R*.095,7,11.6);
-  for(let k=0;k<5;k++){const P=F.P[k],st=F.st+(F.each?k:0),over=F.poly[(k+1)%5],half=P.B*F.R,part=[];
+  const letter=(F,k)=>{const P=F.P[k],over=F.poly[(k+1)%5],half=P.B*F.R,part=[],z=F.z;
    part.push(...walk(ring(P,1-z*.5/half),1,z,.9,s=>s).map(s=>Object.assign(s,{lv:0,bold:1,a:1,line:line+1})));line++;
    const sz=z*.86,poly=ring(P,1-z*1.36/half),c=Math.cos(P.th),n=Math.sin(P.th);let lv=1;
-   for(let ro=.985-z*1.5/F.R;ro>.25;ro-=sz*1.02/F.R,lv++){const pt=a=>[ro*F.R*Math.cos(P.th+a),ro*F.R*Math.sin(P.th+a)];let lo=0,hi=0;while(lo>-.75&&inside(poly,...pt(lo-.012)))lo-=.012;while(hi<.75&&inside(poly,...pt(hi+.012)))hi+=.012;
+   for(let ro=.985-z*1.5/F.R;ro>(F.bloom?.12:.25);ro-=sz*1.02/F.R,lv++){const pt=a=>[ro*F.R*Math.cos(P.th+a),ro*F.R*Math.sin(P.th+a)];let lo=0,hi=0;while(lo>-.75&&inside(poly,...pt(lo-.012)))lo-=.012;while(hi<.75&&inside(poly,...pt(hi+.012)))hi+=.012;
     if((hi-lo)*ro*F.R<sz*.8)continue;part.push(...walk(Array.from({length:17},(_,i)=>pt(lo+(hi-lo)*i/16)),0,sz,.98,s=>s).map(s=>Object.assign(s,{lv,bold:1,a:.94,line:line+1})));line++}
-   for(const s of part){if(s.lv>=0&&inside(over,s.x,s.y)){s.ucov=F.st+(F.each?(k+1)%5:0)}
+   for(const s of part){if(s.lv>=0&&inside(over,s.x,s.y))s.ucov=F.st;
     const along=(s.x*c+s.y*n)/F.R,acr=(-s.x*n+s.y*c)/half,d=near(over,s.x,s.y);
-    s.sh=s.ucov?0:.55*(1-smooth(d/(F.R*.17)));const u=clamp((along-.58)/.4,-1,1)*.75;s.nx=u*c-acr*.85*n;s.ny=u*n+acr*.85*c;s.ns=noise(s.x+F.x,s.y+F.y);S.push(Object.assign(s,{k:'petal',st,f:fi,pe:k}))}}
-  const st=F.st+(F.each?4:0),r=.15*F.R,ez=F.R*.086;
+    s.sh=s.ucov?0:.55*(1-smooth(d/(F.R*.17)));const u=clamp((along-.58)/.4,-1,1)*.75;s.nx=u*c-acr*.85*n;s.ny=u*n+acr*.85*c;s.ns=noise(s.x+F.x,s.y+F.y);Object.assign(s,{k:'petal',st:F.st,f:fi,pe:k})}
+   return part};
+  F.z=z;F.days=[F];S.push(...(F.bloom?bloom(F,letter):[0,1,2,3,4].flatMap(k=>letter(F,k))));for(const[d,G]of F.days.entries())G.tr=rad(F.bloom?F.bloom.ti[d]:F.ti);
+  const st=F.st+(F.bloom?F.bloom.eye:0),r=.15*F.R,ez=F.R*.086;
   add(walk(Array.from({length:50},(_,i)=>{const f=i/50*TAU,q=r*(1+.10*Math.cos(5*(f-F.sr)));return[q*Math.cos(f),q*Math.sin(f)]}),1,ez,.88,s=>s),{k:'eye',st,a:1,line:++line,f:fi,bold:1});
   S.push({x:0,y:0,rot:0,size:F.R*.125,t:0,k:'core',st,a:1,line:++line,f:fi,bold:1})});
  if(C.moon)moon(C.moon,S,RABS[C.rab]);
  // 앞 꽃이 피면 그 뒤의 글자는 물러난다: 겹쳐서 읽히지 않는 글자를 남기지 않는다.
  S.forEach((s,i)=>{s.id=i;const F=s.f==null?null:C.flowers[s.f],p=F?project(F,s.x,s.y,F.tr,F.ar,.16):[s.x,s.y];s.wx=(F?F.x:0)+p[0];s.wy=(F?F.y:0)+p[1];s.cov=s.ucov||99;s.shade=0;
-  for(const G of C.flowers){if(F&&G.i<=F.i)continue;const dx=s.wx-G.x,dy=s.wy-G.y;if(dx*dx+dy*dy>G.R*G.R*1.9)continue;const c=Math.cos(G.ar),n=Math.sin(G.ar),a=(dx*c+dy*n)/Math.cos(G.tr),b=-dx*n+dy*c,u=a*c-b*n,v=a*n+b*c,pad=1+(s.size*.4+1.5)/G.R;
-   G.poly.forEach((p,k)=>{if(inside(p,u/pad,v/pad))s.cov=Math.min(s.cov,G.st+(G.each?k:0))});if(Math.hypot(u,v)<G.R*(s.k==='stem'?1.02:.4))s.cov=Math.min(s.cov,G.st+(G.each?4:0));
-   if(F&&s.cov===99){const d=Math.min(...G.poly.map(p=>near(p,u,v)));const q=.5*(1-smooth(d/(G.R*.2)));if(q>s.shade){s.shade=q;s.shs=G.st+(G.each?2:0)}}}});
+  for(const Z of C.flowers){if(F&&Z.i<=F.i)continue;Z.days.forEach((G,day)=>{const dx=s.wx-Z.x,dy=s.wy-Z.y;if(dx*dx+dy*dy>G.R*G.R*1.9)return;const c=Math.cos(Z.ar),n=Math.sin(Z.ar),a=(dx*c+dy*n)/Math.cos(G.tr),b=-dx*n+dy*c,u=a*c-b*n,v=a*n+b*c,pad=1+(s.size*.4+1.5)/G.R;
+   if(G.poly.some(p=>inside(p,u/pad,v/pad))||Math.hypot(u,v)<G.R*(s.k==='stem'&&!Z.bloom?1.02:.4))s.cov=Math.min(s.cov,Z.st+day);
+   if(F&&s.cov===99&&day===Z.days.length-1){const d=Math.min(...G.poly.map(p=>near(p,u,v)));const q=.5*(1-smooth(d/(G.R*.2)));if(q>s.shade){s.shade=q;s.shs=Z.st+(Z.bloom?3:0)}}})}});
  const stem=S.filter(s=>s.k==='stem'),edge=S.filter(s=>s.k==='leaf'&&s.bold);
  const keep=S.filter(s=>!(s.k==='leaf'&&stem.some(q=>Math.hypot(q.x-s.x,q.y-s.y)<(q.size+s.size)*.5))&&!(s.rib&&edge.some(q=>Math.hypot(q.x-s.x,q.y-s.y)<(q.size+s.size)*.5))&&!(s.k==='stem'&&C.buds.some(b=>Math.hypot(b.x-Math.cos(rad(b.a))*b.r*.2-s.x,b.y-Math.sin(rad(b.a))*b.r*.2-s.y)<b.r*.98)));
  const done=[],S1=keep.filter(s=>{if(s.k!=='stem')return true;if(done.some(q=>q.line!==s.line&&Math.hypot(q.wx-s.wx,q.wy-s.wy)<(q.size+s.size)*.42))return false;done.push(s);return true});
  // 다른 글자에 가려 두세 자만 남는 줄기 토막은 보이지 않게 한다
  const S2=[],by=new Map();for(const s of S1){if(s.k!=='stem'){S2.push(s);continue}by.has(s.line)||by.set(s.line,[]);by.get(s.line).push(s)}
- for(const O of by.values()){const L=[...O].sort((a,b)=>a.t-b.t),gap=L.length>1?Math.min(...L.slice(1).map((s,i)=>s.t-L[i].t)):1;let run=[];const end=()=>{if(run.length<4)for(const s of run)s.cov=Math.min(s.cov,run.next||GOAL);run=[]};
+ for(const O of by.values()){const L=[...O].sort((a,b)=>a.t-b.t),gap=L.length>1?Math.min(...L.slice(1).map((s,i)=>s.t-L[i].t)):1;
+  /* 벌어지는 꽃 옆에 줄기 글자가 서너 개만 남지 않게, 단계마다 짧은 토막을 함께 숨긴다 */
+  for(const Z of C.flowers)if(Z.bloom)Z.days.forEach((_,d)=>{const day=Z.st+d;let run=[],hid=false;const end=n=>{if(run.length<4&&(hid||n))for(const s of run)s.cov=day;run=[];hid=n};
+   L.forEach((s,i)=>{if(s.cov<=day){end(true);return}if(i&&s.t-L[i-1].t>gap*1.6)end(false);run.push(s)});end(false)});
+  let run=[];const end=()=>{if(run.length<4)for(const s of run)s.cov=Math.min(s.cov,run.next||GOAL);run=[]};
   L.forEach((s,i)=>{if(s.cov<99){run.next=s.cov;end();return}if(i&&s.t-L[i-1].t>gap*1.6)end();run.push(s)});end();S2.push(...O)}
  return{id,C,S:S2}}
 /** 달: 하루에 한 폭씩 오른쪽부터 차오른다. 글줄은 달의 경선이고, 어두운 얼룩이 방아 찧는 토끼가 된다. */

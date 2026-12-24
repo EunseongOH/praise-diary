@@ -23,6 +23,16 @@ const flower = bake('F', (S, col, pathOf) => ({
   lit: S.map(s => (s.lit ? 1 : 0)), role: S.map(s => (s.main ? 1 : s.vein ? 2 : s.rib ? 3 : 0)), bx: col(s => s.bx, 1), by: col(s => s.by, 1), open: col(s => s.open, 2), layer: col(s => s.ly),
 }));
 flower.flowers = COMPS.F.flowers.map(f => ({ x: f.x, y: f.y, r: f.R, tilt: r(f.ti * Math.PI / 180, 4), face: r(f.az * Math.PI / 180, 4), spin: r(f.sp * Math.PI / 180, 4), stage: f.st }));
+// the flower that opens over several days: where each of its letters is on each of those days (petals and eye), in the flower's own plane
+flower.bloom = (() => {
+  const f = COMPS.F.flowers.findIndex(q => q.bloom), F = COMPS.F.flowers[f], B = F.bloom, slots = [], way = [];
+  shape('F').S.forEach((s, i) => {
+    if (s.f !== f) return;
+    const at = s.way ?? B.R.map((R, d) => (F.st + d < s.st ? null : [s.x * R / F.R, s.y * R / F.R, s.rot, s.size * R / F.R]));
+    slots.push(i); way.push(at.flatMap(p => { const q = p ?? at.find(Boolean); return [r(q[0], 1), r(q[1], 1), r(q[2], 2), r(q[3], 1)]; }));
+  });
+  return { flower: f, r: B.R, tilt: B.ti.map(a => r(a * Math.PI / 180, 4)), slots, way };
+})();
 const moon = bake('M2', (S, col) => ({ mu: col(s => s.mu, 3), grain: col(s => s.ns, 2), light: col(s => s.li, 2), pestle: S.map(s => (s.mv === 'pound' ? 1 : 0)), band: col(s => s.q) }));
 moon.moon = COMPS.M2.moon;
 /** Where the small flowers of days 16+ float: open sky inside the frame, clear of the artwork, each as far from the others as it can be. */

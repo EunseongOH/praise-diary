@@ -38,6 +38,14 @@ for (const art of arts) {
     const a = assign(art, [entry('e', 1, '👨‍👩‍👧 가족🎂'), entry('l', 2, '긴 글 '.repeat(3000))]); assert.ok(a.glyphs.some(g => g.glyph === '👨‍👩‍👧'));
   });
 }
+test('forget-me-not: the big flower opens as a whole: every day 11…15 writes into all five petals, and each letter has a place on every day', () => {
+  const D = arts[0]!.data as import('../src/graphics/february/art.ts').FlowerData, B = D.bloom, first = D.flowers[B.flower]!.stage;
+  assert.equal(first + B.r.length - 1, 15);
+  for (let d = 0; d < B.r.length; d++) assert.equal(new Set(B.slots.filter(s => D.stage[s] === first + d && D.petal[s]! >= 0).map(s => D.petal[s])).size, 5, `day ${first + d}`);
+  assert.deepEqual(B.slots, D.flower.flatMap((f, i) => (f === B.flower ? [i] : [])));
+  for (const w of B.way) { assert.equal(w.length, B.r.length * 4); assert.ok(w.every(Number.isFinite)); }
+  B.way.forEach((w, i) => { for (let d = D.stage[B.slots[i]!]! - first; d < B.r.length; d++) assert.ok(Math.hypot(w[d * 4]!, w[d * 4 + 1]!) <= B.r[d]! * 1.1, 'inside the flower of that day'); });
+});
 test('the baked positions are the ones the study draws', async () => {
   const { spawnSync } = await import('node:child_process');
   assert.equal(spawnSync(process.execPath, ['scripts/bake-february-slots.mjs', '--check']).status, 0);

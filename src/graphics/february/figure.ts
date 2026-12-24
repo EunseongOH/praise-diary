@@ -15,7 +15,10 @@ const TAU = Math.PI * 2, WHITE: Rgb = [255, 255, 255];
 const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x), mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const smooth = (x: number) => { x = clamp(x); return x * x * (3 - 2 * x); };
 /** seconds: motion eases in so the first frame is the still picture · a line of letters is fully written */
-export const RAMP_S = 2.4, WRITTEN_S = 1.9, MOMENT_S = 5.2;
+export const RAMP_S = 2.4, WRITTEN_S = 1.9, MOMENT_S = 5.2, BLOOM_S = 2.2;
+/** colour of the opening flower per day: how pink it still is, how much of its white throat is still folded in */
+const BLUSH = [0.8, 0.52, 0.26, 0.08, 0], FOLDED = [1, 0.75, 0.15, 0, 0];
+const between = (a: readonly number[], u: number) => { const j = Math.min(a.length - 2, Math.floor(u)); return mix(a[j]!, a[j + 1]!, u - j); };
 const wind = (t: number, x: number, y: number) => Math.sin(0.62 * t - x * 0.006 + y * 0.002) + 0.45 * Math.sin(1.13 * t - x * 0.011 + 1.7);
 
 export class FebruaryFigure implements Figure {
@@ -26,6 +29,8 @@ export class FebruaryFigure implements Figure {
   private keys: Map<string, number>;
   private live: { x: number; y: number; r: number; ct: number; st: number; ca: number; sa: number; spin: number; cs: number; ss: number; on: boolean }[] = [];
   private c = new Float32Array(3);
+  /** slot → its row in the opening flower's `way` */
+  private opening = new Map<number, number>();
 
   constructor(readonly art: Art, a: Assignment, prev?: Figure | null, now?: number) {
     const old = prev instanceof FebruaryFigure && prev.art === art ? prev : null, n = (this.n = a.glyphs.length), base = art.data.kind.length;
@@ -37,9 +42,17 @@ export class FebruaryFigure implements Figure {
     this.opened = Float64Array.from({ length: a.days + 1 }, (_, d) => (old && d <= old.days ? old.opened[d]! : born));
     this.heavy = Uint8Array.from(a.glyphs, g => (g.slot < base ? art.data.bold[g.slot]! : g.slot >= base + GOAL * PER_DAY ? 1 : 0));
     this.frame = createFrame(n); for (let i = 0; i < n; i++) this.frame.order[i] = i;
+    if (art.id === 'forget-me-not') art.data.bloom.slots.forEach((s, i) => this.opening.set(s, i));
   }
 
   private age(day: number) { return day <= this.days ? this.grown - this.opened[day]! : -1; }
+  /** How far the big flower has opened: 0 = the bud of its first day … 4 = fully open. Every day adds one slow, overlapping step. */
+  private openness(still: boolean) {
+    if (this.art.id !== 'forget-me-not') return 0;
+    const B = this.art.data.bloom, first = this.art.data.flowers[B.flower]!.stage; let sum = 0;
+    for (let d = 1; d < B.r.length; d++) if (first + d <= this.days) sum += still ? 1 : smooth(this.age(first + d) / BLOOM_S);
+    return sum;
+  }
   private ink(r: Rgb) { this.c[0] = r[0]; this.c[1] = r[1]; this.c[2] = r[2]; }
   private toward(r: Rgb, k: number) { const c = this.c; for (let i = 0; i < 3; i++) c[i] = c[i]! + (r[i]! - c[i]!) * k; }
   private ramp(a: Rgb, b: Rgb, d: Rgb, l: number) { const c = this.c, k = l < 0.5 ? l * 2 : l * 2 - 1, p = l < 0.5 ? a : b, q = l < 0.5 ? b : d; for (let i = 0; i < 3; i++) c[i] = p[i]! + (q[i]! - p[i]!) * k; }
@@ -50,10 +63,11 @@ export class FebruaryFigure implements Figure {
     if (still) t = 0;
     const amp = still ? 0 : smooth(t / RAMP_S), [ox, oy] = D.optical as [number, number], c = this.c, sky = SKY;
     const e = still || v.moment == null || v.moment < 0 || v.moment > MOMENT_S ? -1 : v.moment, front = e < 0 ? 0 : (e % 2.6) / 2.6, gain = e < 0 ? 0 : e < 2.6 ? 0.55 : 0.3;
+    const B = W?.bloom, stepped = this.openness(still), R = B ? between(B.r, stepped) : 0, turned = B ? between(B.tilt, stepped) : 0, blush = between(BLUSH, stepped), folded = between(FOLDED, stepped);
     if (W) W.flowers.forEach((F, i) => {
       const h = clamp((706 - F.y) / 600), w0 = amp * wind(t, F.x, F.y), w = amp * wind(t + 0.35, F.x, F.y);
-      const tilt = F.tilt + 0.1 * w + 0.03 * amp * Math.sin(0.9 * t + i), face = F.face + 0.1 * amp * Math.sin(0.37 * t + i * 1.7), spin = 0.035 * amp * Math.sin(0.5 * t + i * 2.1), o = Math.min(1, Math.max(0, this.age(F.stage)) / 1.5);
-      this.live[i] = { x: F.x + w0 * 11 * h * h, y: F.y + Math.abs(w0) * 1.6 * h, r: F.r, ct: Math.cos(tilt), st: Math.sin(tilt), ca: Math.cos(face), sa: Math.sin(face), spin, cs: Math.cos(spin), ss: Math.sin(spin), on: F.stage <= this.days && o > 0 };
+      const tilt = (i === B!.flower ? turned : F.tilt) + 0.1 * w + 0.03 * amp * Math.sin(0.9 * t + i), face = F.face + 0.1 * amp * Math.sin(0.37 * t + i * 1.7), spin = 0.035 * amp * Math.sin(0.5 * t + i * 2.1), o = Math.min(1, Math.max(0, this.age(F.stage)) / 1.5);
+      this.live[i] = { x: F.x + w0 * 11 * h * h, y: F.y + Math.abs(w0) * 1.6 * h, r: i === B!.flower ? R : F.r, ct: Math.cos(tilt), st: Math.sin(tilt), ca: Math.cos(face), sa: Math.sin(face), spin, cs: Math.cos(spin), ss: Math.sin(spin), on: F.stage <= this.days && o > 0 };
     });
     const pound = still || !M ? 0 : (() => { const p = (t * 0.36) % 1; return 4 * amp * (p < 0.62 ? smooth(p / 0.62) : p < 0.72 ? 1 : 1 - smooth((p - 0.72) / 0.12)); })();
     for (let i = 0; i < this.n; i++) {
@@ -82,21 +96,29 @@ export class FebruaryFigure implements Figure {
         if (wr <= 0 || alpha < 0.01) { this.hide(i, D.x[s]!, D.y[s]!); continue; }
         if (flower >= 0) {
           const q = this.live[flower]!, F = W!.flowers[flower]!, o = still ? 1 : 1 - (1 - clamp(this.age(stage) / 1.5)) ** 3, open = mix(0.3, 1, o), pe = W!.petal[s]!;
+          const way = flower === B!.flower ? B!.way[this.opening.get(s)!]! : null;
+          if (way) { // a letter glides from its place in yesterday's flower to its place in today's
+            const first = stage - F.stage, from = Math.max(first, Math.min(B!.r.length - 2, Math.floor(stepped))), k = clamp(stepped - from), a = from * 4, b = Math.min(B!.r.length - 1, from + 1) * 4;
+            const early = stepped < first ? q.r / B!.r[first]! : 1; // today's letters open together with the petals they join
+            x = mix(way[a]!, way[b]!, k) * early; y = mix(way[a + 1]!, way[b + 1]!, k) * early; size = mix(way[a + 3]!, way[b + 3]!, k);
+            const turn = way[b + 2]! - way[a + 2]!; rot = way[a + 2]! + Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+          }
           const lx = x, ly = y, u = (lx * q.cs - ly * q.ss) * open, w = (lx * q.ss + ly * q.cs) * open, cup = 0.16 + (pe < 0 ? 0 : 0.05 * amp * Math.sin(1.25 * t + pe * 1.9 + flower * 2.3)) + (1 - open) * 0.7;
           // the flower's plane tilted away from the viewer: along the facing it is shortened, and it is a shallow cup
-          const along = u * q.ca + w * q.sa, across = -u * q.sa + w * q.ca, lift = (cup * (u * u + w * w)) / F.r, near = along * q.ct + lift * q.st;
+          const along = u * q.ca + w * q.sa, across = -u * q.sa + w * q.ca, lift = (cup * (u * u + w * w)) / q.r, near = along * q.ct + lift * q.st;
           x = q.x + near * q.ca - across * q.sa; y = q.y + near * q.sa + across * q.ca;
           const R = rot + q.spin, ux = Math.cos(R), uy = Math.sin(R), k = 1 - q.ct, p = (ux * q.ca + uy * q.sa) * k, ax = ux - p * q.ca, ay = uy - p * q.sa, l2 = ax * ax + ay * ay;
           size *= mix(0.6, 1, open) * Math.sqrt(l2); rot = Math.atan2(ay, ax); squash = q.ct / l2; // same area as the tilted letter, no slant
-          const rho = Math.hypot(lx, ly) / F.r;
+          const rho = Math.hypot(lx, ly) / q.r;
           if (kind === EYE) { this.ink(sky.eye); this.toward(sky.core, clamp(0.25 + ((u * 0.62 + w * 0.78) / F.r) * 1.6) * 0.5); }
           else if (kind === CORE) this.ink(sky.core);
           else if (kind === PETAL) {
             const nx = W!.nx[s]!, ny = W!.ny[s]!, Nx = nx * q.cs - ny * q.ss + q.st * q.ca * 0.7, Ny = nx * q.ss + ny * q.cs + q.st * q.sa * 0.7;
-            const light = clamp(0.52 - 0.4 * (Nx * 0.6 + Ny * 0.8) + 0.1 * W!.grain[s]!), dark = clamp(W!.under[s]! + (W!.shade[s]! && W!.shadeStage[s]! <= this.days ? W!.shade[s]! : 0), 0, 0.8), body = smooth((rho - 0.27) / 0.17);
+            const light = clamp(0.52 - 0.4 * (Nx * 0.6 + Ny * 0.8) + 0.1 * W!.grain[s]!), dark = clamp(W!.under[s]! + (W!.shade[s]! && W!.shadeStage[s]! <= this.days ? W!.shade[s]! : 0), 0, 0.8), body = Math.max(way ? folded : 0, smooth((rho - 0.27) / 0.17));
             this.ramp(sky.deep, sky.mid, sky.edge, light); if (W!.rim[s]) this.toward(sky.rim, 0.45); this.toward(sky.deep, dark);
             for (let j = 0; j < 3; j++) c[j] = mix(sky.throat[j]!, c[j]!, body);
             this.toward(sky.young, still ? 0 : (1 - smooth((A - 1.1) / 2.6)) * 0.8 * body);
+            if (way) this.toward(sky.young, blush * body);
             const k2 = (1 + 0.09 * amp * Math.sin(1.1 * t - rho * 5 + pe * 1.3 + flower)) * (0.84 + (0.16 * flower) / (W!.flowers.length - 1)) * (1 - 0.18 * dark);
             for (let j = 0; j < 3; j++) c[j] = Math.min(255, c[j]! * k2);
             if (!W!.rim[s]) alpha *= mix(0.86, 1, light);

@@ -15,10 +15,12 @@ type Common = {
   /** centres of the small flowers of days 16+, in the frame's own coordinates */ floats: number[][];
 };
 export type Bloom = { x: number; y: number; r: number; tilt: number; face: number; spin: number; stage: number };
+/** one flower that opens over several days, all petals together: per letter [x, y, rot, size] on each of those days */
+export type Opening = { flower: number; r: Column; tilt: Column; slots: Column; way: number[][] };
 export type FlowerData = Common & {
   flower: Column; petal: Column; rim: Column; nx: Column; ny: Column; grain: Column; under: Column; shade: Column; shadeStage: Column;
   path: Column; flip: Column; lit: Column; /** 1 main stem · 2 leaf vein · 3 leaf rib */ role: Column;
-  bx: Column; by: Column; open: Column; layer: Column; paths: number[][]; flowers: Bloom[];
+  bx: Column; by: Column; open: Column; layer: Column; paths: number[][]; flowers: Bloom[]; bloom: Opening;
 };
 export type MoonData = Common & { /** place across the disc */ mu: Column; grain: Column; light: Column; pestle: Column; /** which cloud */ band: Column; moon: { x: number; y: number; R: number } };
 
