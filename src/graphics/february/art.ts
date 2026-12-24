@@ -10,15 +10,15 @@ type Column = number[];
 type Common = {
   kind: Column; /** day that writes the glyph */ stage: Column; x: Column; y: Column; rot: Column; size: Column; alpha: Column;
   /** place on its own line, 0…1: a line is written from its first letter to its last */ t: Column;
-  bold: Column; /** day whose shape hides this glyph (99 = none) */ cover: Column;
+  bold: Column; /** day from which this glyph is left out (99 = never). What a flower merely covers is worked out live (figure.ts, `under`) */ cover: Column;
   /** the whole picture is moved by this so that it LOOKS centred (AGENTS.md, 시각 보정) */ optical: number[];
   /** centres of the small flowers of days 16+, in the frame's own coordinates */ floats: number[][];
 };
-export type Bloom = { x: number; y: number; r: number; tilt: number; face: number; spin: number; stage: number };
+export type Bloom = { x: number; y: number; r: number; tilt: number; face: number; spin: number; stage: number; /** outline, part of r, in equal turns; one per day it opens */ reach: number[][] };
 /** one flower that opens over several days, all petals together: per letter [x, y, rot, size] on each of those days */
 export type Opening = { flower: number; r: Column; tilt: Column; slots: Column; way: number[][] };
 export type FlowerData = Common & {
-  flower: Column; petal: Column; rim: Column; nx: Column; ny: Column; grain: Column; under: Column; shade: Column; shadeStage: Column;
+  flower: Column; petal: Column; rim: Column; nx: Column; ny: Column; grain: Column; under: Column;
   path: Column; flip: Column; lit: Column; /** 1 main stem · 2 leaf vein · 3 leaf rib */ role: Column;
   bx: Column; by: Column; open: Column; layer: Column; paths: number[][]; flowers: Bloom[]; bloom: Opening;
 };

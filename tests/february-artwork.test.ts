@@ -46,6 +46,24 @@ test('forget-me-not: the big flower opens as a whole: every day 11…15 writes i
   for (const w of B.way) { assert.equal(w.length, B.r.length * 4); assert.ok(w.every(Number.isFinite)); }
   B.way.forEach((w, i) => { for (let d = D.stage[B.slots[i]!]! - first; d < B.r.length; d++) assert.ok(Math.hypot(w[d * 4]!, w[d * 4 + 1]!) <= B.r[d]! * 1.1, 'inside the flower of that day'); });
 });
+test('forget-me-not: a new flower covers what is under it and removes nothing else', async () => {
+  const built = await build({ entryPoints: ['src/graphics/february/figure.ts'], bundle: true, format: 'esm', write: false });
+  const { FebruaryFigure } = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0]!.text).toString('base64')) as typeof import('../src/graphics/february/figure.ts');
+  const art = arts[0]!, D = art.data as import('../src/graphics/february/art.ts').FlowerData, big = D.flowers[D.bloom.flower]!;
+  const draw = (n: number) => { const f = new FebruaryFigure(art, assign(art, month(n))), F = f.compose(0, { still: true, moment: null } as never); return new Map(f.glyphs.map((g, i) => [key(g), { slot: g.slot, x: F.x[i]!, y: F.y[i]!, alpha: F.alpha[i]! }])); };
+  const [ox, oy] = D.optical as [number, number], before = draw(10);
+  for (let n = 11; n <= 15; n++) {
+    const after = draw(n), r = D.bloom.r[n - 11]!; let covered = 0;
+    for (const [k, a] of before) {
+      if (a.slot >= D.kind.length || D.flower[a.slot]! < 0 || a.alpha < 0.3) continue;
+      const b = after.get(k)!, away = Math.hypot(a.x - ox - big.x, a.y - oy - big.y);
+      if (away > r * 1.1 + 12) assert.ok(b.alpha > a.alpha * 0.95, `day ${n}: a letter of an earlier flower went although nothing covers it`);
+      else if (away < r * 0.6) assert.ok(b.alpha < 0.05, `day ${n}: a covered letter shows through`);
+      if (b.alpha < 0.05) covered++;
+    }
+    if (n === 15) assert.ok(covered > 50);
+  }
+});
 test('the baked positions are the ones the study draws', async () => {
   const { spawnSync } = await import('node:child_process');
   assert.equal(spawnSync(process.execPath, ['scripts/bake-february-slots.mjs', '--check']).status, 0);

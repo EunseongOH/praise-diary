@@ -14,15 +14,24 @@ const bake = (id, extra) => {
   const { S, C } = shape(id), paths = [], pathOf = p => { if (!p) return -1; let i = paths.findIndex(q => q.key === p); if (i < 0) i = paths.push({ key: p, pts: p.flat().map(v => r(v, 1)) }) - 1; return i; };
   const col = (f, d = 0) => S.map(s => r(f(s), d));
   return { kinds: KINDS, kind: S.map(s => KINDS.indexOf(s.k)), stage: col(s => s.st), x: col(s => s.x, 2), y: col(s => s.y, 2), rot: col(s => s.rot, 3), size: col(s => s.size, 2),
-    alpha: col(s => s.a, 2), t: col(s => s.t, 3), bold: S.map(s => (s.bold ? 1 : 0)), cover: S.map(s => (s.cov > 90 ? 99 : s.cov)), ...extra(S, col, pathOf), paths: paths.map(p => p.pts),
+    alpha: col(s => s.a, 2), t: col(s => s.t, 3), bold: S.map(s => (s.bold ? 1 : 0)), cover: S.map(s => s.ucov || s.hide || 99), ...extra(S, col, pathOf), paths: paths.map(p => p.pts),
     optical: C.optical ?? [0, 0] };
 };
+const inside = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > y !== p[j][1] > y && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
 const flower = bake('F', (S, col, pathOf) => ({
   flower: S.map(s => s.f ?? -1), petal: S.map(s => s.pe ?? -1), rim: S.map(s => (s.lv === 0 ? 1 : 0)), nx: col(s => s.nx, 3), ny: col(s => s.ny, 3), grain: col(s => s.ns, 2),
-  under: col(s => s.sh, 2), shade: col(s => s.shade, 2), shadeStage: col(s => s.shs), path: S.map(s => pathOf(s.path)), flip: S.map(s => (s.flip ? 1 : 0)),
+  under: col(s => s.sh, 2), path: S.map(s => pathOf(s.path)), flip: S.map(s => (s.flip ? 1 : 0)),
   lit: S.map(s => (s.lit ? 1 : 0)), role: S.map(s => (s.main ? 1 : s.vein ? 2 : s.rib ? 3 : 0)), bx: col(s => s.bx, 1), by: col(s => s.by, 1), open: col(s => s.open, 2), layer: col(s => s.ly),
 }));
 flower.flowers = COMPS.F.flowers.map(f => ({ x: f.x, y: f.y, r: f.R, tilt: r(f.ti * Math.PI / 180, 4), face: r(f.az * Math.PI / 180, 4), spin: r(f.sp * Math.PI / 180, 4), stage: f.st }));
+// how far each flower reaches in each direction (part of its radius), on each of its days: what lies under it is hidden by this outline, live
+const TURNS = 72;
+const reach = G => Array.from({ length: TURNS }, (_, i) => {
+  const a = i / TURNS * Math.PI * 2, c = Math.cos(a) * G.R, n = Math.sin(a) * G.R;
+  for (let q = 1.12; q > 0; q -= 0.004) if (G.poly.some(p => inside(p, c * q, n * q))) return r(q, 3);
+  return 0;
+});
+flower.flowers.forEach((f, i) => { f.reach = COMPS.F.flowers[i].days.map(reach); });
 // the flower that opens over several days: where each of its letters is on each of those days (petals and eye), in the flower's own plane
 flower.bloom = (() => {
   const f = COMPS.F.flowers.findIndex(q => q.bloom), F = COMPS.F.flowers[f], B = F.bloom, slots = [], way = [];

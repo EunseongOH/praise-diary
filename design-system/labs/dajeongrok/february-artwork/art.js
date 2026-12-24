@@ -136,9 +136,9 @@ function build(id){
  const S2=[],by=new Map();for(const s of S1){if(s.k!=='stem'){S2.push(s);continue}by.has(s.line)||by.set(s.line,[]);by.get(s.line).push(s)}
  for(const O of by.values()){const L=[...O].sort((a,b)=>a.t-b.t),gap=L.length>1?Math.min(...L.slice(1).map((s,i)=>s.t-L[i].t)):1;
   /* 벌어지는 꽃 옆에 줄기 글자가 서너 개만 남지 않게, 단계마다 짧은 토막을 함께 숨긴다 */
-  for(const Z of C.flowers)if(Z.bloom)Z.days.forEach((_,d)=>{const day=Z.st+d;let run=[],hid=false;const end=n=>{if(run.length<4&&(hid||n))for(const s of run)s.cov=day;run=[];hid=n};
+  for(const Z of C.flowers)if(Z.bloom)Z.days.forEach((_,d)=>{const day=Z.st+d;let run=[],hid=false;const end=n=>{if(run.length<4&&(hid||n))for(const s of run){s.cov=day;s.hide=Math.min(s.hide||99,day)}run=[];hid=n};
    L.forEach((s,i)=>{if(s.cov<=day){end(true);return}if(i&&s.t-L[i-1].t>gap*1.6)end(false);run.push(s)});end(false)});
-  let run=[];const end=()=>{if(run.length<4)for(const s of run)s.cov=Math.min(s.cov,run.next||GOAL);run=[]};
+  let run=[];const end=()=>{if(run.length<4)for(const s of run){s.cov=Math.min(s.cov,run.next||GOAL);s.hide=Math.min(s.hide||99,s.cov)}run=[]};
   L.forEach((s,i)=>{if(s.cov<99){run.next=s.cov;end();return}if(i&&s.t-L[i-1].t>gap*1.6)end();run.push(s)});end();S2.push(...O)}
  return{id,C,S:S2}}
 /** 달: 하루에 한 폭씩 오른쪽부터 차오른다. 글줄은 달의 경선이고, 어두운 얼룩이 방아 찧는 토끼가 된다. */

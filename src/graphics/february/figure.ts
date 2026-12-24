@@ -27,7 +27,7 @@ export class FebruaryFigure implements Figure {
   /** growth seconds (they run faster in the 0 → 15 replay): when each letter and each day began */
   private born: Float64Array; private opened: Float64Array; private grown = 0; private last = NaN;
   private keys: Map<string, number>;
-  private live: { x: number; y: number; r: number; ct: number; st: number; ca: number; sa: number; spin: number; cs: number; ss: number; on: boolean }[] = [];
+  private live: { x: number; y: number; r: number; ct: number; st: number; ca: number; sa: number; spin: number; cs: number; ss: number; on: boolean; cup: number; size: number; there: number; from: number[]; to: number[]; k: number }[] = [];
   private c = new Float32Array(3);
   /** slot → its row in the opening flower's `way` */
   private opening = new Map<number, number>();
@@ -53,6 +53,26 @@ export class FebruaryFigure implements Figure {
     for (let d = 1; d < B.r.length; d++) if (first + d <= this.days) sum += still ? 1 : smooth(this.age(first + d) / BLOOM_S);
     return sum;
   }
+  /**
+   * A flower lies on top of what was there: it hides only what its petals reach at this moment, and shades what is next to them.
+   * Nothing behind it fades by itself, so an earlier flower stays whole until it is really covered. Returns what is left to see.
+   */
+  private under(own: number, stem: boolean, x: number, y: number, size: number) {
+    let left = 1;
+    for (let j = own + 1; j < this.live.length; j++) {
+      const q = this.live[j]!; if (!q.on || q.there <= 0) continue;
+      const r = q.r * q.size, dx = x - q.x, dy = y - q.y, far = r * 1.25 + size; if (dx * dx + dy * dy > far * far) continue;
+      const near = dx * q.ca + dy * q.sa, across = -dx * q.sa + dy * q.ca; let along = near / q.ct;
+      for (let n = 0; n < 2; n++) along = (near - ((q.cup * (along * along + across * across)) / q.r) * q.st) / q.ct;
+      const u = along * q.ca - across * q.sa, w = along * q.sa + across * q.ca, turn = ((Math.atan2(w, u) - q.spin) / TAU + 2) % 1 * q.from.length, a = turn | 0, b = (a + 1) % q.from.length, f = turn - a;
+      let reach = mix(mix(q.from[a]!, q.from[b]!, f), mix(q.to[a % q.to.length]!, q.to[b % q.to.length]!, f), q.k);
+      if (stem && q.k === 0 && q.from === q.to) reach = Math.max(reach, 1.02); // no stem shows between two petals
+      const d = Math.hypot(u, w) - reach * r;
+      left *= 1 - q.there * (1 - smooth((d - (stem ? 0.45 * size + 1.5 : 0.08 * size)) / (0.36 * size)));
+      const shadow = q.there * 0.5 * (1 - smooth(d / (r * 0.2))); if (shadow > 0) for (let n = 0; n < 3; n++) this.c[n] = this.c[n]! * (1 - shadow);
+    }
+    return left;
+  }
   private ink(r: Rgb) { this.c[0] = r[0]; this.c[1] = r[1]; this.c[2] = r[2]; }
   private toward(r: Rgb, k: number) { const c = this.c; for (let i = 0; i < 3; i++) c[i] = c[i]! + (r[i]! - c[i]!) * k; }
   private ramp(a: Rgb, b: Rgb, d: Rgb, l: number) { const c = this.c, k = l < 0.5 ? l * 2 : l * 2 - 1, p = l < 0.5 ? a : b, q = l < 0.5 ? b : d; for (let i = 0; i < 3; i++) c[i] = p[i]! + (q[i]! - p[i]!) * k; }
@@ -67,7 +87,9 @@ export class FebruaryFigure implements Figure {
     if (W) W.flowers.forEach((F, i) => {
       const h = clamp((706 - F.y) / 600), w0 = amp * wind(t, F.x, F.y), w = amp * wind(t + 0.35, F.x, F.y);
       const tilt = (i === B!.flower ? turned : F.tilt) + 0.1 * w + 0.03 * amp * Math.sin(0.9 * t + i), face = F.face + 0.1 * amp * Math.sin(0.37 * t + i * 1.7), spin = 0.035 * amp * Math.sin(0.5 * t + i * 2.1), o = Math.min(1, Math.max(0, this.age(F.stage)) / 1.5);
-      this.live[i] = { x: F.x + w0 * 11 * h * h, y: F.y + Math.abs(w0) * 1.6 * h, r: i === B!.flower ? R : F.r, ct: Math.cos(tilt), st: Math.sin(tilt), ca: Math.cos(face), sa: Math.sin(face), spin, cs: Math.cos(spin), ss: Math.sin(spin), on: F.stage <= this.days && o > 0 };
+      this.live[i] = { x: F.x + w0 * 11 * h * h, y: F.y + Math.abs(w0) * 1.6 * h, r: i === B!.flower ? R : F.r, ct: Math.cos(tilt), st: Math.sin(tilt), ca: Math.cos(face), sa: Math.sin(face), spin, cs: Math.cos(spin), ss: Math.sin(spin), on: F.stage <= this.days && o > 0,
+        ...(() => { const big = i === B!.flower, j = big ? Math.min(F.reach.length - 2, Math.floor(stepped)) : 0, open = still ? 1 : mix(0.3, 1, 1 - (1 - clamp(this.age(F.stage) / 1.5)) ** 3);
+          return { cup: 0.16 + (1 - open) * 0.7, size: open, there: still ? 1 : smooth((this.age(F.stage) - 0.3) / 0.7), from: F.reach[j]!, to: F.reach[big ? j + 1 : 0]!, k: big ? stepped - j : 0 }; })() };
     });
     const pound = still || !M ? 0 : (() => { const p = (t * 0.36) % 1; return 4 * amp * (p < 0.62 ? smooth(p / 0.62) : p < 0.72 ? 1 : 1 - smooth((p - 0.72) / 0.12)); })();
     for (let i = 0; i < this.n; i++) {
@@ -114,7 +136,7 @@ export class FebruaryFigure implements Figure {
           else if (kind === CORE) this.ink(sky.core);
           else if (kind === PETAL) {
             const nx = W!.nx[s]!, ny = W!.ny[s]!, Nx = nx * q.cs - ny * q.ss + q.st * q.ca * 0.7, Ny = nx * q.ss + ny * q.cs + q.st * q.sa * 0.7;
-            const light = clamp(0.52 - 0.4 * (Nx * 0.6 + Ny * 0.8) + 0.1 * W!.grain[s]!), dark = clamp(W!.under[s]! + (W!.shade[s]! && W!.shadeStage[s]! <= this.days ? W!.shade[s]! : 0), 0, 0.8), body = Math.max(way ? folded : 0, smooth((rho - 0.27) / 0.17));
+            const light = clamp(0.52 - 0.4 * (Nx * 0.6 + Ny * 0.8) + 0.1 * W!.grain[s]!), dark = W!.under[s]!, body = Math.max(way ? folded : 0, smooth((rho - 0.27) / 0.17));
             this.ramp(sky.deep, sky.mid, sky.edge, light); if (W!.rim[s]) this.toward(sky.rim, 0.45); this.toward(sky.deep, dark);
             for (let j = 0; j < 3; j++) c[j] = mix(sky.throat[j]!, c[j]!, body);
             this.toward(sky.young, still ? 0 : (1 - smooth((A - 1.1) / 2.6)) * 0.8 * body);
@@ -149,6 +171,7 @@ export class FebruaryFigure implements Figure {
           if (kind === LEAF) y += amp * 2.2 * Math.sin(0.8 * t + stage) * clamp(Math.abs(x - 460) / 200);
         }
       }
+      if (W && s < base) { alpha *= this.under(W.flower[s]!, D.kind[s] === STEM, x, y, size); if (alpha < 0.01) { this.hide(i, x, y); continue; } }
       if (!still && A < 2.2) this.toward(WHITE, 0.5 * wr * (1 - smooth(A / 2.2)));
       if (gain) { // the 15th day: a wave of light climbs the stems, or spreads over the moon
         const d = M ? (Math.hypot(x - M.moon.x, y - M.moon.y) - front * 420) / 60 : (706 - y - front * 760) / 70;
