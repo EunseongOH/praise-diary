@@ -62,7 +62,10 @@ export const isMonthClosed = (entryDate: string, diaryDay: string) => monthOf(en
 export const relativeDay = (date: string, today: string) =>
   date >= today ? 'today' : date === shiftDate(today, -1) ? 'yesterday' : 'past';
 
+/** Review builds only (journeyReview.ts): a scenario's clock, running from the moment it sets, e.g. January 2027. */
+let previewOffset = 0;
+export const setPreviewClock = (at: Date) => { previewOffset = at.getTime() - Date.now(); };
 export function currentPreviewTime(): Date {
   const configured = import.meta.env.VITE_DEMO_DATE as string | undefined;
-  return configured && !Number.isNaN(Date.parse(configured)) ? new Date(configured) : new Date();
+  return configured && !Number.isNaN(Date.parse(configured)) ? new Date(configured) : new Date(Date.now() + previewOffset);
 }

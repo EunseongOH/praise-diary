@@ -35,5 +35,5 @@ const STUDY_BODIES = [
 
 export const day = (n: number) => `2027-01-${String(n).padStart(2, '0')}`;
 const entriesOf = (bodies: readonly string[]): DiaryEntry[] => bodies.map((body, i) => ({ id: `sample-${i}`, entryDate: day(i + 1), createdAt: `${day(i + 1)}T21:00:00+09:00`, body }));
-export const JANUARY_LAB_ENTRIES = entriesOf(BODIES);
-export const STUDY_ENTRIES = entriesOf(STUDY_BODIES).map(e => ({ ...e, createdAt: e.createdAt.replace('T21', 'T12') }));
+export const JANUARY_LAB_ENTRIES = /*#__PURE__*/ entriesOf(BODIES); // pure: a build that never uses it drops the diaries
+export const STUDY_ENTRIES = /*#__PURE__*/ entriesOf(STUDY_BODIES).map(e => ({ ...e, createdAt: e.createdAt.replace('T21', 'T12') }));

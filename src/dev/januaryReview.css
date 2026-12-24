@@ -1,0 +1,11 @@
+/* January review panel (review builds only, lazy-loaded with JanuaryReviewPanel) */
+.january-review{position:fixed;z-index:61;left:50%;top:env(safe-area-inset-top);transform:translateX(-50%);width:min(92vw,420px);
+  display:flex;flex-direction:column;align-items:center;font:400 13px/1.5 var(--font-body)}
+.january-review__toggle{min-height:32px;padding:4px var(--space-3);border-radius:var(--radius-sm);border:1px solid var(--line);
+  background:color-mix(in srgb,var(--surface) 90%,transparent);color:var(--muted);font:inherit;font-size:12px}
+.january-review__sheet{margin-top:6px;width:100%;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);
+  background:var(--surface);color:var(--ink);display:grid;gap:10px;box-shadow:0 12px 32px rgba(0,0,0,.4);max-height:80vh;overflow:auto}
+.january-review__field{display:grid;gap:4px;color:var(--muted)}
+.january-review__note{margin:0;color:var(--quiet);font-size:12px}
+.january-review__actions{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+.january-review__actions .ui-button{min-height:44px;padding:8px 12px}

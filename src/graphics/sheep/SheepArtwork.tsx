@@ -12,12 +12,14 @@ import { assign, type SheepEntry } from './assign';
 import { ArtworkHost, type HostOptions } from './host';
 import { PRESETS } from './motion/frame';
 import { BIRTH_S, MOMENT_S } from './sculpture';
+import { DRAFT, LEGACY, SHEEP_REVIEW } from './draft';
 
-/** Motion, palette and days 16+ — the January lab's draft (M7 · C7 · flurry). Change here; every surface follows. */
-export const DRAFT = { preset: 'M7', palette: 'C7', late: 'flurry' } as const;
+export { DRAFT } from './draft';
+/** assignment options of every surface (M6, review only, needs the v0.9.1 glyph order) */
+const LATE = { late: DRAFT.late, study: LEGACY } as const;
 export const sheepOptions = (variant: ArtworkRendererProps['variant'], still: boolean): HostOptions => ({
   type: { family: "'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif", regular: 500, bold: 700 },
-  view: { params: PRESETS[DRAFT.preset], palette: DRAFT.palette, light: 1, still: still || variant === 'tile', moment: null },
+  view: { params: PRESETS[DRAFT.preset === 'M6' ? 'M7' : DRAFT.preset], palette: DRAFT.palette, light: 1, still: still || variant === 'tile', moment: null, air: DRAFT.air },
   live: variant !== 'tile', gpu: variant !== 'tile', fps: 30, atmosphere: variant !== 'tile',
 });
 const GROW_MS = 2600, STAGE_MS = 165;
@@ -50,20 +52,21 @@ export function SheepArtwork({ entries, reducedMotion, variant, playback, previe
 
   useEffect(() => {
     const h = (host.current = new ArtworkHost(root.current!, sheepOptions(variant, still)));
+    if (SHEEP_REVIEW && LEGACY) void import('../../dev/januaryLab/legacy').then(m => { if (host.current === h) h.setOptions({ compose: m.legacyCompose('M6') }); });
     return () => { host.current = null; h.dispose(); };
   }, [variant, still]);
 
   useEffect(() => {
     const h = host.current!, all = latest.current, timers: number[] = [], later = (ms: number, f: () => void) => { timers.push(window.setTimeout(f, ms)); };
-    const full = assign(all, { late: DRAFT.late });
+    const full = assign(all, LATE);
     if (variant === 'saved') {
       const before = all.filter(e => e.id !== eventId);
       if (!playback || still || before.length === all.length || alreadyPlayed(playback.eventId)) { h.setContent(full); callbacks.current.onPlaybackState?.('settled'); return; }
       if (!played.has(playback.eventId)) played.set(playback.eventId, performance.now());
       callbacks.current.onPlaybackState?.('preparing');
-      h.setContent(assign(before, { late: DRAFT.late }), false, full); // one atlas for before, after and the whole replay: no stall mid-play
+      h.setContent(assign(before, LATE), false, full); // one atlas for before, after and the whole replay: no stall mid-play
       if (playback.kind === 'complete') {
-        const dates = full.dates, upTo = (n: number) => assign(all.filter(e => dates.indexOf(e.entryDate) < n), { late: DRAFT.late }), s = (x: number) => x * 1000;
+        const dates = full.dates, upTo = (n: number) => assign(all.filter(e => dates.indexOf(e.entryDate) < n), LATE), s = (x: number) => x * 1000;
         later(s(REPLAY.rewind[0]), () => { h.fadeTo(0, s(REPLAY.rewind[1] - REPLAY.rewind[0])); callbacks.current.onPlaybackState?.('replaying'); });
         later(s(REPLAY.rewind[1]), () => { h.setContent(upTo(0)); h.fadeTo(1, 0); h.tempo = REPLAY.tempo; });
         dates.forEach((_, k) => later(s(REPLAY.first + k * REPLAY.step), () => h.setContent(upTo(k + 1), true)));
@@ -74,7 +77,7 @@ export function SheepArtwork({ entries, reducedMotion, variant, playback, previe
       later(350, () => { h.setContent(full, true); callbacks.current.onPlaybackState?.('replaying'); });
       later(350 + GROW_MS, () => callbacks.current.onPlaybackState?.('settled'));
     } else if (growing) {
-      const dates = full.dates, upTo = (n: number) => assign(all.filter(e => dates.indexOf(e.entryDate) < n && dates.includes(e.entryDate)), { late: DRAFT.late });
+      const dates = full.dates, upTo = (n: number) => assign(all.filter(e => dates.indexOf(e.entryDate) < n && dates.includes(e.entryDate)), LATE);
       // after the growth (or if it was cut short) the finished picture stays: the introduction holds it on screen.
       // The growth writes glyphs as fast as the 15일 replay (tempo), so the sun is whole before the hold.
       if (!active) { if (grown.current) h.setContent(full); else { h.setContent(upTo(0)); callbacks.current.previewGrowth?.onPrepared(true); } }

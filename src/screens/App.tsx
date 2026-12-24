@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent, User } from '@apps-in-toss/web-framework';
 import { DraftSyncError, type ArchiveSearchRequest, type CommitReceipt, type EntryIndex, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
 import type { DiaryBackend, LoadedEntries } from '../data/backend';
@@ -53,6 +53,8 @@ const mainScreens: Screen[] = ['home','rediscover','collection'];
 // UI review only: no permission SDK call and no persistence/dispatch while previewing.
 const REMINDER_UI_PREVIEW = import.meta.env.VITE_REMINDER_UI_PREVIEW === '1' && import.meta.env.VITE_LIVE_TEST !== '1';
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
+/** review builds only: the January options panel (src/dev), never part of a release bundle */
+const JanuaryReviewPanel = JOURNEY === 'january' ? lazy(() => import('../dev/JanuaryReviewPanel')) : null;
 const visitStore = JOURNEY ? journeyVisitStore : {
   getItem: (key: string) => window.localStorage.getItem(key),
   setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
@@ -685,7 +687,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     const month = monthOf(writerDate);
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
-    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
+    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? readClock().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
     // The first confirmed new diary may invite one optional reminder, after the month's actual artwork settles.
     if(total===0 && !closed && artworkActive(theme) &&
        ((backend?.reminder && receipt) || (!backend && REMINDER_UI_PREVIEW)))setReminderOfferEntryId(next.id);
@@ -1165,7 +1167,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
         setEntryScenario(null);
       }} />}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
-    {JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
+    {JanuaryReviewPanel ? <Suspense fallback={null}><JanuaryReviewPanel /></Suspense> : JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
     {FULL_FLOW_DEMO && !JOURNEY && <aside className="full-flow-demo-banner">
       검수용 가상 기록 10건을 사용 중이에요. 기존 일기와 초안은 분리되어 있어요.
     </aside>}

@@ -2,7 +2,8 @@
  * One diary month as a sculpture: which glyph sits in which slot, when it was born, and how it looks at time t.
  * Built when the diary changes; `compose` only rewrites the frame. It knows nothing about Canvas or WebGL.
  */
-import { AIR_BASE as SLOT_COUNT, AIR_PER, STAGES, WORLD, clamp, hash, mix, orbitOf, smooth, type Slot } from './geometry';
+import { AIR_BASE as SLOT_COUNT, AIR_PER, STAGES, SUN_X, WORLD, clamp, hash, mix, orbitOf, smooth, type Slot } from './geometry';
+import type { AirStyle } from './draft';
 import { glyphKey, type Assignment, type Glyph } from './assign';
 import { createFrame, sortFrame, type Beat, type Frame, type MotionParams } from './motion/frame';
 import { fibreAt, fleece, pose } from './motion/structure';
@@ -14,7 +15,7 @@ import { EYE_SLOT, LOOK, shaped } from './refine';
 import { lightFrame, materialOf, paletteTable, type PaletteId } from './lighting';
 
 export const RAMP_S = 2.4, BIRTH_S = 1.15;
-export type View = { params: MotionParams; palette: PaletteId; light: number; still: boolean; /** seconds since the completion moment began, or null */ moment: number | null; /** how fast new glyphs are written in (2.5 in the 0 → 15 replay) */ tempo?: number };
+export type View = { params: MotionParams; palette: PaletteId; light: number; still: boolean; /** seconds since the completion moment began, or null */ moment: number | null; /** how fast new glyphs are written in (2.5 in the 0 → 15 replay) */ tempo?: number; /** how days 16+ fly (default orbit) */ air?: AirStyle };
 /** 15일 완성 study: two light waves leave the sun and the rings make an extra quarter turn. Every added term is back to rest at the end. */
 export const MOMENT_S = 6;
 const momentSpin = (e: number) => Math.PI / 2 * smooth(e / MOMENT_S);
@@ -63,7 +64,7 @@ export class Sculpture {
     const sunPower = clamp((this.stages - 9) / 5), tempo = v.tempo ?? 1;
     for (let i = 0; i < this.n; i++) {
       const s = slots[i]!, look = this.look[i]!; let alpha = look ? s.alpha : 0, size = s.size * (look || 1), squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
-      if (s.air) { squash = airAt(o, s, beat, ramp); alpha *= o.glow; o.glow = 0.25 * ramp * squash; }
+      if (s.air) { squash = airAt(o, s, beat, ramp, v.air); alpha *= o.glow; o.glow = 0.25 * ramp * squash; }
       else if (s.kind === 'sun') {
         solarAt(o, band, s, beat, p, spin); squash = band.squash; nx = 0; ny = 0; nz = 1;
         if (s.side) { alpha *= (0.72 + 0.34 * band.front) * (1 - 0.9 * band.cross); size *= (1 + 0.1 * band.front) * (1 - 0.2 * band.cross * Math.max(0, band.front)); }
@@ -105,18 +106,37 @@ export class Sculpture {
   visible() { let c = 0; for (let i = 0; i < this.n; i++) if (this.frame.alpha[i]! > 0.05) c++; return c; }
 }
 /**
- * A glyph of a later date flying on its orbit like a scrap of paper in the wind: it drifts around, swells and dips with
- * the breeze and turns over now and then (squash). Returns the squash; o.glow carries the visibility (hidden behind the
- * sheep, softened in front of it) so the caller can apply it to alpha.
+ * A glyph of a later date (days 16+), by style:
+ *   orbit  circles the sheep (every third one the sun) like a scrap of paper in the wind: drifts, swells and dips, turns over
+ *   drift  the wind carries it across the picture from left to right, tumbling, and round again outside the frame
+ *   rise   warm air: it rises from below the sheep towards the sun, fading in at the bottom and out near the top
+ * Every path starts at its rest pose (ramp 0, turn 0), so still pictures and the first frame agree. Returns the squash;
+ * o.glow carries the visibility (hidden behind the sheep, softened in front of it, faded at the ends of a rise).
  */
-function airAt(o: Pose, s: Slot, b: Beat, ramp: number) {
-  const sun = s.kind === 'sun', d = Math.floor((s.i - SLOT_COUNT) / AIR_PER), { cx, cy, ax, ay, depth } = orbitOf(sun, d, s.id), h = hash(s.id, 7);
-  const w = (sun ? -1 : 1) * (0.075 + 0.015 * (d % 3)) * (sun ? 1.3 : 1), a = s.len + w * b.turn, gust = 1 + ramp * (0.045 * Math.sin(0.41 * b.t + 6 * h) + 0.025 * Math.sin(1.3 * b.t + s.len * 3));
-  const sa = Math.sin(a);
-  o.x = cx + ax * gust * Math.cos(a); o.y = cy + ay * gust * sa - ramp * 9 * Math.sin(0.7 * b.t + 11 * h); o.z = depth * sa; o.tilt = 0;
-  o.rot = s.rot + ramp * (0.55 * Math.sin(0.5 * b.t + 9 * h) + 0.15 * Math.sin(1.7 * b.t + 4 * h));
+function airAt(o: Pose, s: Slot, b: Beat, ramp: number, style: AirStyle = 'orbit') {
+  const sun = s.kind === 'sun', d = Math.floor((s.i - SLOT_COUNT) / AIR_PER), h = hash(s.id, 7);
+  let sa: number, fade = 1;
+  if (style === 'drift') {
+    const span = WORLD + 160, v = 16 + 12 * hash(s.id, 23) + 2 * (d % 4), lane = hash(s.id, 21);
+    o.x = -80 + ((hash(s.id, 22) * span + v * b.turn) % span);
+    o.y = (sun ? 70 + 260 * lane : 150 + 480 * lane) + ramp * (16 * Math.sin(0.45 * b.t + 6 * h) + 6 * Math.sin(1.2 * b.t + 3 * h));
+    sa = Math.sin(s.len + 0.15 * b.turn); o.z = (sun ? 40 : 75) * sa; o.tilt = 0;
+    o.rot = s.rot + ramp * (0.8 * Math.sin(0.4 * b.t + 9 * h) + 0.25 * Math.sin(1.5 * b.t + 4 * h));
+  } else if (style === 'rise') {
+    const span = 640, v = 13 + 9 * hash(s.id, 23), u = (hash(s.id, 22) + v * b.turn / span) % 1, x0 = 70 + 580 * hash(s.id, 21);
+    o.y = 690 - span * u; o.x = x0 + (SUN_X - x0) * 0.45 * u + ramp * 16 * Math.sin(0.55 * b.t + 7 * h);
+    sa = Math.sin(s.len + 0.2 * b.turn); o.z = 60 * sa; o.tilt = 0;
+    o.rot = s.rot + ramp * 0.4 * Math.sin(0.35 * b.t + 9 * h);
+    fade = smooth(u / 0.18) * smooth((1 - u) / 0.25);
+  } else {
+    const { cx, cy, ax, ay, depth } = orbitOf(sun, d, s.id);
+    const w = (sun ? -1 : 1) * (0.075 + 0.015 * (d % 3)) * (sun ? 1.3 : 1), a = s.len + w * b.turn, gust = 1 + ramp * (0.045 * Math.sin(0.41 * b.t + 6 * h) + 0.025 * Math.sin(1.3 * b.t + s.len * 3));
+    sa = Math.sin(a);
+    o.x = cx + ax * gust * Math.cos(a); o.y = cy + ay * gust * sa - ramp * 9 * Math.sin(0.7 * b.t + 11 * h); o.z = depth * sa; o.tilt = 0;
+    o.rot = s.rot + ramp * (0.55 * Math.sin(0.5 * b.t + 9 * h) + 0.15 * Math.sin(1.7 * b.t + 4 * h));
+  }
   const k = sky(o.x, o.y, s.size), front = sun ? 0 : smooth(0.5 + 2 * sa);
-  o.glow = k + (1 - k) * 0.25 * front;
+  o.glow = (k + (1 - k) * 0.25 * front) * fade;
   return 1 - ramp * 0.75 * Math.abs(Math.sin(0.23 * b.t + 13 * h)) ** 6; // turning over: thin for a moment, then back
 }
 export const COMPLETE_DAYS = STAGES;

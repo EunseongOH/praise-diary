@@ -98,7 +98,7 @@ test('1월 일기는 붉은 양에 쌓이고 12월 눈꽃은 그대로다', asyn
   await expect(slot).toHaveAttribute('data-written-days', '2');
   await expect(slot.locator('[data-sheep="live"] canvas').first()).toBeAttached();
   await write(page, '오늘은 미뤄 둔 서랍을 정리했다. 끝까지 해낸 내가 좋다.');
-  await expect(page.locator('.home-save-feedback__message')).toHaveText('양이 땅을 딛고 설 다리가 생겼어요.');
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('양이 딛고 설 다리가 생겨났어요.');
   await expect(slot).toHaveAttribute('data-written-days', '3');
   await expect(page.getByText('3일의 칭찬')).toBeVisible();
   // December: the snowflake, three days, unchanged by the January diary
@@ -120,7 +120,7 @@ test('15일째: 완성 문구, 0일부터 다시 채워지는 재생과 완성 �
   const gaps = page.evaluate(() => new Promise<number>(done => { let last = performance.now(), worst = 0, n = 0; const tick = (t: number) => { if (n++ > 3) worst = Math.max(worst, t - last); last = t; if (n < 700) requestAnimationFrame(tick); else done(worst); }; requestAnimationFrame(tick); }));
   await write(page, '보름을 채웠다. 매일 나에게 다정한 말을 건넨 내가 고맙다.');
   const message = page.locator('.home-save-feedback__message'), saved = Date.now();
-  await expect(message).toHaveText('차곡차곡 모은 다정함이 붉은 양과 해가 되었어요.');
+  await expect(message).toHaveText('한 올 한 올 모은 다정함이 붉은 양과 해가 되었어요.');
   await expect(homeSlot(page)).toHaveAttribute('data-written-days', '15');
   await page.waitForTimeout(2500);
   await page.screenshot({ path: 'test-results/january-complete-replay.png' });
@@ -173,7 +173,7 @@ test('움직임 줄이기: 1월 작품은 정지 화면으로 보이고 저장�
   const errors = await open(page, KST('2027-01-10'), [jan(1)], { reducedMotion: true });
   await expect(homeSlot(page).locator('[data-sheep="still"]')).toBeAttached();
   await write(page, '오늘도 내 속도로 걸었다.');
-  await expect(page.locator('.home-save-feedback__message')).toHaveText('양털에 새로운 글자가 더해졌어요.');
+  await expect(page.locator('.home-save-feedback__message')).toHaveText('양털 위로 칭찬이 한 올 더 감겼어요.');
   await expect(homeSlot(page).locator('[data-sheep="still"]')).toBeAttached();
   await expect(homeSlot(page)).toHaveAttribute('data-written-days', '2');
   expect(errors).toEqual([]);
