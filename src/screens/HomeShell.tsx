@@ -5,7 +5,8 @@ import { Icon } from '../components/icons';
 import { ArtworkSlot } from '../graphics/ArtworkSlot';
 import type { SnowflakePlayback } from '../graphics/snowflake/SnowflakeArtwork';
 import type { DiaryEntry, MonthId, MonthTheme } from '../data/types';
-import { COPY } from '../content/copy';
+import { ARTWORK_INTRO, CHOICE, COPY } from '../content/copy';
+import { NotChosenYet } from './ArtworkChoice';
 import { formatMonth, monthOf, shortDay, type EntryWindow } from '../lib/date';
 
 export type HomeMode = 'art' | 'calendar';
@@ -25,6 +26,10 @@ type HomeProps = {
   onWrite: () => void; onSettings: () => void; onDay: (day: string) => void;
   onMonthEntries: () => void; onAllEntries: () => void; onArt: () => void;
   onIdea?: () => void;
+  /** The month has an artwork (or several), even if this person has not chosen one. */
+  planned?: boolean;
+  /** Not chosen yet: the artworks to choose from. */
+  choices?: MonthTheme[]; onChoose?: () => void;
   /** The brief, dismissible hint is a first-run sandbox preview, never a repeated overlay. */
   firstVisitHint?: boolean; onDismissFirstVisitHint?: () => void;
   saveFeedback?: HomeSaveFeedback | null; onSavePlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void;
@@ -89,7 +94,10 @@ export function HomeShell(p: HomeProps) {
   const future = p.month > monthOf(p.window.latest);
   const days = p.recordedDays, artworkDays = new Set(p.artwork.map(e => e.entryDate)).size;
   const monthIndex = p.months.indexOf(p.month);
-  const writeLabel = p.firstVisitHint ? '첫 칭찬 남기기' : p.selectedDay ? `${shortDay(p.selectedDay)}의 칭찬 남기기`
+  const choices = p.choices?.length ? p.choices : null, planned = p.planned || Boolean(p.theme);
+  // A month that was chosen says so until its first praise.
+  const chosen = p.theme && ARTWORK_INTRO[p.theme.kind];
+  const writeLabel = p.firstVisitHint || (current && !p.selectedDay && days.size === 0 && (choices || chosen)) ? '첫 칭찬 남기기' : p.selectedDay ? `${shortDay(p.selectedDay)}의 칭찬 남기기`
     : !current ? COPY.home.newEntry : days.has(p.today) ? '칭찬 하나 더 남기기' : '칭찬 하나 남기기';
   const move = (delta: number) => {
     const next = p.months[monthIndex + delta];
@@ -113,9 +121,9 @@ export function HomeShell(p: HomeProps) {
     </div>}
     {future ? <div className="home-locked">
       <Icon name="lock" size="navigation"/>
-      <h1 className="section-title">{p.theme ? '아직 열리지 않은 작품이에요' : '아직 정해지지 않은 작품이에요'}</h1>
-      <p className="description">{p.theme ? '이달이 찾아오면 작품을 만나볼 수 있어요.' : '이달의 그래픽은 아직 준비 중이에요.'}</p>
-      {!p.theme && p.onIdea && <TextAction onClick={p.onIdea}>이런 그래픽은 어때요? 의견 남기기</TextAction>}
+      <h1 className="section-title">{planned ? '아직 열리지 않은 작품이에요' : '아직 정해지지 않은 작품이에요'}</h1>
+      <p className="description">{planned ? '이달이 찾아오면 작품을 만나볼 수 있어요.' : '이달의 그래픽은 아직 준비 중이에요.'}</p>
+      {!planned && p.onIdea && <TextAction onClick={p.onIdea}>이런 그래픽은 어때요? 의견 남기기</TextAction>}
     </div> : p.status ? <div className="home-loading" role={p.status === 'failed' ? 'alert' : 'status'}>
       {p.saveFeedback && <div className="home-save-feedback home-save-feedback--pending">
         <p className="home-save-feedback__message">{p.saveFeedback.message}</p>
@@ -124,19 +132,21 @@ export function HomeShell(p: HomeProps) {
       <p className="description">{p.status === 'failed' ? COPY.loading.failed : COPY.loading.busy}</p>
       {p.status === 'failed' && <TextAction onClick={() => p.onRetry?.()}>{COPY.loading.retry}</TextAction>}
     </div> : p.mode === 'art' ? <>
-      {p.theme && <h1 className="home-artwork-title" tabIndex={-1}>{p.theme.title}</h1>}
+      {(p.theme || choices) && <h1 className="home-artwork-title" tabIndex={-1}>{p.theme?.title ?? CHOICE.homeTitle(p.month)}</h1>}
       <div className="home-artwork-stage">
         {p.theme ? <button className="illustration-stage__view" type="button" onClick={p.onArt} aria-label="월간 작품 보기">
           {stageReady && <ArtworkSlot theme={p.theme} writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork} reducedMotion={p.reducedMotion} letterSource={p.artwork.map(e => e.body).join(' ')}
             variant={p.saveFeedback?.playback ? 'saved' : 'home'} playback={p.saveFeedback?.playback} onPlaybackState={p.onSavePlaybackState}/>}
-        </button> : <ArtworkSlot writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork}/>}
+        </button> : choices ? stageReady && <NotChosenYet month={p.month} themes={choices} onChoose={() => p.onChoose?.()}/> : <ArtworkSlot writtenDays={artworkDays} letterCount={p.artwork.length} entries={p.artwork}/>}
       </div>
       <div className="home-save-feedback" data-active={Boolean(p.saveFeedback)} data-faded={Boolean(p.saveFeedback?.faded)}>
+        {!p.saveFeedback && chosen && artworkDays === 0 && !p.firstVisitHint && <><p className="home-save-feedback__message">{CHOICE.together(p.month, p.theme!.title)}</p>
+          {current && <p className="home-save-feedback__detail">{chosen.first}</p>}</>}
         {p.saveFeedback && <p className="home-save-feedback__message" role="status">{p.saveFeedback.message}</p>}
         {p.saveFeedback?.closed && <p className="home-save-feedback__detail">{COPY.write.notInArtwork}</p>}
       </div>
       <p className="home-artwork-count">{artworkDays}일의 칭찬</p>
-      {current && days.size === 0 && !p.firstVisitHint && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
+      {current && days.size === 0 && !p.firstVisitHint && !chosen && !choices && <p className="home-empty-copy">오늘의 나에게 칭찬 하나 남겨볼까요?</p>}
       {current && p.firstVisitHint && <aside className="home-first-hint" aria-label="첫 칭찬 안내">
         <div className="home-first-hint__copy">
           <p className="home-first-hint__title">오늘의 작은 칭찬부터 시작해요.</p>

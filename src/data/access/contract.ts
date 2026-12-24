@@ -56,6 +56,10 @@ export interface DiaryRepository {
   updatePreferences(edit: PreferencesEdit): Promise<UserPreferences>;
   hasSeenArtwork(artworkKey: string): Promise<boolean>;
   markArtworkSeen(artworkKey: string): Promise<void>;
+  /** month → artworkKey, for months that offer several artworks. Unchecked: use validChoices(). */
+  listArtworkChoices(): Promise<Record<string, string>>;
+  /** Made once and never changed. Resolves with the choice that is in force: an earlier one (another device) wins. */
+  chooseArtwork(month: MonthId, artworkKey: string): Promise<string>;
 }
 
 /** unavailable = offline / timeout: a write may or may not have reached the server, so never show it as saved. */

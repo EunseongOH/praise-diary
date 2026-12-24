@@ -39,9 +39,11 @@ test('first home hint is only shown after onboarding; writing from it differs fr
 });
 
 test('user save attempt is once per tap, first-save notice automatic continuation does not duplicate it',()=>{
-  assert.match(app,/const saveEntry = async \(afterNotice = false\)/);
-  assert.match(app,/if \(backend && !afterNotice\) track\('dj_writer_save_attempted'/);
+  assert.match(app,/const saveEntry = async \(afterNotice = false, choice: 'ask' \| 'settled' = 'ask'\)/);
+  assert.match(app,/if \(backend && !afterNotice && choice === 'ask'\) track\('dj_writer_save_attempted'/);
   assert.match(app,/void saveEntry\(true\)/);
+  // choosing the month's artwork continues the same tap, like the notice
+  assert.equal(app.match(/void saveEntry\(true, 'settled'\)/g)?.length,2);
   assert.match(app,/receipt = await writer\.commit/);
   assert.match(app,/track\('dj_diary_saved'/);
   assert.match(app,/if \(backend\) track\('dj_diary_save_failed'/);

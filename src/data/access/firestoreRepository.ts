@@ -12,7 +12,7 @@ import type {
 } from './contract.ts';
 import { fromFirestoreDocument } from './providerCodecs.ts';
 import {
-  DEFAULT_PREFERENCES, assertArtworkKey, assertDate, assertId, assertText, assertYear, cursorAfter, editReflection,
+  DEFAULT_PREFERENCES, assertArtworkChoice, assertArtworkKey, assertDate, assertId, assertText, assertYear, cursorAfter, editReflection,
   nextPreferences, parsePage,
 } from './validation.ts';
 
@@ -23,6 +23,7 @@ import {
  *                                  so a delete and a concurrent new reflection cannot both succeed.
  *   users/{uid}/reflections/{id}   1:N, linked by entryId
  *   users/{uid}/preferences/current, users/{uid}/artworkSeen/{key}
+ *   users/{uid}/artworkChoices/{yyyy-mm}   the artwork chosen for a month that offers several; created once, never changed
  *
  * New diaries and edits are saved only by the server (DraftSyncGateway.commitEntry). It checks the date, decides whether
  * the month's artwork may still change, and finishes the draft in the same transaction.
@@ -176,6 +177,22 @@ export class FirestoreDiaryRepository implements DiaryRepository {
     return this.write(async tx => {
       const ref = this.seenRef(artworkKey);
       if (!(await tx.get(ref)).exists()) tx.set(ref, { ownerId: this.uid, artworkKey, seenAt: this.now() });
+    });
+  }
+  listArtworkChoices() {
+    return this.run(async () => {
+      const found = await getDocsFromServer(query(this.path('artworkChoices')));
+      this.reads += Math.max(1, found.size);
+      return Object.fromEntries(found.docs.map(d => [d.id, String(this.owned(d.data()).artworkKey)]));
+    });
+  }
+  chooseArtwork(month: MonthId, artworkKey: string) {
+    return this.write(async tx => {
+      assertArtworkChoice(month, artworkKey);
+      const ref = this.ref('artworkChoices', month), found = await tx.get(ref);
+      if (found.exists()) return String(this.owned(found.data()).artworkKey);
+      tx.set(ref, { ownerId: this.uid, month, artworkKey, chosenAt: this.now() });
+      return artworkKey;
     });
   }
 

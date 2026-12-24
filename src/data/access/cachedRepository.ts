@@ -65,4 +65,6 @@ export class CachedDiaryRepository implements DiaryRepository {
   updatePreferences(edit: PreferencesEdit) { return this.source.updatePreferences(edit); }
   hasSeenArtwork(key: string) { return this.source.hasSeenArtwork(key); }
   markArtworkSeen(key: string) { return this.source.markArtworkSeen(key); }
+  listArtworkChoices() { return this.source.listArtworkChoices(); }
+  chooseArtwork(month: MonthId, key: string) { return this.source.chooseArtwork(month, key); }
 }

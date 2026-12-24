@@ -1,16 +1,32 @@
-import type { MonthId, MonthTheme } from './types';
+import type { ArtworkChoices, MonthId, MonthTheme } from './types';
 
 // 목표는 서로 다른 기록일 수다. 2026-12도 정규와 같은 15일(2026-12-13 사용자 확정). null은 숫자 미정.
 export const MONTH_THEMES: MonthTheme[] = [
   { month: '2026-12', title: '12월의 눈꽃', kind: 'snowflake', artworkKey: '2026-12/snowflake-v1', targetDays: 15 },
   // The sheep artwork is PLANNED; the key is reserved, not an assertion that a real renderer exists.
   { month: '2027-01', title: '붉은 양과 해', kind: 'sheep', artworkKey: '2027-01/sheep-v1', targetDays: 15 },
+  // Two artworks in one month: each person chooses one, once, and keeps it (user decision 2026-12-25).
+  { month: '2027-02', title: '물망초', kind: 'forget-me-not', artworkKey: '2027-02/forget-me-not-v1', targetDays: 15 },
+  { month: '2027-02', title: '달토끼', kind: 'moon-rabbit', artworkKey: '2027-02/moon-rabbit-v1', targetDays: 15 },
 ];
 
-export const UPCOMING_MONTHS: MonthId[] = ['2027-02', '2027-03'];
+export const UPCOMING_MONTHS: MonthId[] = ['2027-03'];
 
-export function themeFor(month: string): MonthTheme | undefined {
-  return MONTH_THEMES.find((theme) => theme.month === month);
+/** Every artwork planned for a month, in the order they are offered. */
+export const themesFor = (month: string): MonthTheme[] => MONTH_THEMES.filter(theme => theme.month === month);
+
+/** The month's artwork for this person. A month with several artworks has none until one is chosen. */
+export function themeFor(month: string, choices: ArtworkChoices = {}): MonthTheme | undefined {
+  const themes = themesFor(month);
+  return themes.length > 1 ? themes.find(theme => theme.artworkKey === choices[month as MonthId]) : themes[0];
+}
+
+/** Keeps only real choices: a known artwork of a month that offers several. Stored or server data is never trusted as is. */
+export function validChoices(value: unknown): ArtworkChoices {
+  if (!value || typeof value !== 'object') return {};
+  return Object.fromEntries(Object.entries(value).filter(([month, key]) => {
+    const themes = themesFor(month); return themes.length > 1 && themes.some(theme => theme.artworkKey === key);
+  }));
 }
 
 /** Review policy: current month, past descending, then upcoming ascending. */

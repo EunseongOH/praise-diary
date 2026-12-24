@@ -132,6 +132,16 @@ test.describe('adapter with emulator sign-in', () => {
     expect((await b.getPreferences()).boundaryHour).toBe(0);
   });
 
+  test('an artwork is chosen once per account: two devices end with the same one', async () => {
+    const one = (await device('A')).repo, two = (await device('A')).repo, other = (await device('B')).repo;
+    const flower = '2027-02/forget-me-not-v1', moon = '2027-02/moon-rabbit-v1';
+    const [first, second] = await Promise.all([one.chooseArtwork('2027-02', flower), two.chooseArtwork('2027-02', moon)]);
+    expect(first).toBe(second);
+    expect(await one.chooseArtwork('2027-02', first === flower ? moon : flower)).toBe(first);
+    expect(await two.listArtworkChoices()).toEqual({ '2027-02': first });
+    expect(await other.listArtworkChoices()).toEqual({});
+  });
+
   test('sign-out and account switch: the old repository stops, and late results are discarded', async () => {
     expect(() => { const c = client(); return new FirestoreDiaryRepository(c.db, c.auth); }).toThrow('로그인이 필요합니다.');
     const a = await device('A');
@@ -209,6 +219,7 @@ test.describe('security rules against direct SDK calls', () => {
     'entries/e': entry, 'entryIndex/e': { ...index, reflectionCount: 1 }, 'reflections/r': reflection,
     'preferences/current': { ...prefs, rediscoverUnlockedAt: 'unlocked' },
     'artworkSeen/2026-12__snowflake-v1': { ownerId: 'A', artworkKey: '2026-12/snowflake-v1', seenAt: 's' },
+    'artworkChoices/2027-02': { ownerId: 'A', month: '2027-02', artworkKey: '2027-02/moon-rabbit-v1', chosenAt: 'c' },
     'ideas/i': { month: '2027-02', body: '벚꽃', createdAt: 'c' }, 'monthlySnapshots/2026-12': { mediaKey: 'private' },
     'trash/t': { ...meta, body: '휴지통의 가상 본문', deletedAt: 'd', purgeAt: 'p' },
   };
@@ -234,6 +245,19 @@ test.describe('security rules against direct SDK calls', () => {
     }
     await assertFails(getDocs(collectionGroup(as('A'), 'entries')));
     await assertFails(setDoc(doc(as('B'), 'users/B/reflections/x'), { ...reflection, ownerId: 'B' })); // A's diary is not B's
+  });
+
+  test('a chosen artwork cannot be changed or removed by its owner, and only a well-formed choice is accepted', async () => {
+    const db = as('A'), ref = (month: string) => doc(db, `users/A/artworkChoices/${month}`);
+    const choice = (month: string, artworkKey = `${month}/moon-rabbit-v1`) => ({ ownerId: 'A', month, artworkKey, chosenAt: 'c' });
+    await assertSucceeds(getDoc(ref('2027-02')));
+    await assertFails(setDoc(ref('2027-02'), choice('2027-02', '2027-02/forget-me-not-v1')));
+    await assertFails(updateDoc(ref('2027-02'), { artworkKey: '2027-02/forget-me-not-v1' }));
+    await assertFails(deleteDoc(ref('2027-02')));
+    for (const bad of [choice('2027-04'), choice('2027-03', '2027-02/moon-rabbit-v1'), choice('2027-03', '2027-03/../x'), { ...choice('2027-03'), ownerId: 'B' },
+      { ...choice('2027-03'), extra: 1 }, { ownerId: 'A', month: '2027-03', artworkKey: '2027-03/x-v1' }]) await assertFails(setDoc(ref('2027-03'), bad));
+    await assertFails(setDoc(ref('2027-13'), choice('2027-13')));
+    await assertSucceeds(setDoc(ref('2027-03'), choice('2027-03')));
   });
 
   test('closed paths stay closed even for the owner', async () => {

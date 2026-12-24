@@ -167,8 +167,42 @@ export const COPY = {
   },
 } as const;
 
+/** 받침에 맞는 조사: withParticle('물망초', '과', '와') → 물망초와. ㄹ 받침은 '로'를 쓴다. */
+export function withParticle(word: string, closed: string, open: string): string {
+  const last = (word.codePointAt(word.length - 1)! - 0xac00) % 28;
+  return word + (last === 0 || (closed === '으로' && last === 8) ? open : closed);
+}
+
+/** Months that offer several artworks: how each one grows, and what the first praise draws. Confirmed copy 2026-12-25. */
+export const ARTWORK_INTRO: Readonly<Record<string, { grows: string; first: string }>> = {
+  'forget-me-not': { grows: '칭찬을 남기는 날마다 줄기가 자라고 꽃이 피어요.', first: '첫 칭찬을 남기면 줄기가 올라와요.' },
+  'moon-rabbit': { grows: '칭찬을 남기는 날마다 초승달이 보름달로 차올라요.', first: '첫 칭찬을 남기면 초승달이 떠요.' },
+};
+export const CHOICE = {
+  title: (month: string) => `${Number(month.slice(5))}월의 작품을 골라 주세요`,
+  body: '이번 달에 남기는 칭찬이 이 작품으로 자라요.',
+  once: '한 번 고르면 바꿀 수 없어요.',
+  start: (title: string) => `${withParticle(title, '으로', '로')} 시작하기`,
+  later: '나중에 고르기',
+  ask: (title: string) => `${withParticle(title, '으로', '로')} 시작할까요?`,
+  lookMore: '더 둘러보기',
+  go: '시작하기',
+  saving: '고른 작품을 저장하고 있어요.',
+  failed: '고른 작품을 저장하지 못했어요. 연결을 확인하고 다시 시도해 주세요.',
+  retry: '다시 시도하기',
+  kept: (title: string) => `다른 기기에서 이미 고른 ${withParticle(title, '으로', '로')} 이어갈게요.`,
+  together: (month: string, title: string) => `${Number(month.slice(5))}월은 ${withParticle(title, '과', '와')} 함께해요.`,
+  homeTitle: (month: string) => `${Number(month.slice(5))}월의 작품`,
+  notYet: (month: string) => `아직 ${Number(month.slice(5))}월의 작품을 고르지 않았어요.`,
+  choose: '작품 고르기',
+  tile: '아직 작품을 고르지 않았어요',
+  beforeSave: { title: '어떤 작품에 칭찬을 담을까요?', body: '고른 작품에 이 칭찬부터 담겨요.', save: (title: string) => `${title}에 담아 저장하기`, back: '계속 쓰기', without: '작품은 나중에 고르고 저장하기' },
+} as const;
+
 export function savedMessage(theme: MonthTheme | undefined, mode: 'growth' | 'addition' | 'complete') {
   if (!theme) return '칭찬을 남겼어요.';
+  if (theme.kind !== 'snowflake' && theme.kind !== 'sheep') return mode === 'complete' ? `${withParticle(theme.title, '이', '가')} 완성됐어요!`
+    : mode === 'addition' ? `${theme.title}에 칭찬이 하나 더 담겼어요.` : `${withParticle(theme.title, '이', '가')} 조금 더 자랐어요.`;
   const snow = theme.kind === 'snowflake';
   if (mode === 'complete') return snow ? '12월의 눈꽃이 활짝 피어났어요!' : '붉은 양과 해가 완성됐어요!';
   if (mode === 'addition') return snow ? '눈꽃에 칭찬이 하나 더 쌓였어요.' : '붉은 양에게 칭찬이 하나 더 쌓였어요.';
@@ -179,6 +213,7 @@ export function savedMessage(theme: MonthTheme | undefined, mode: 'growth' | 'ad
 export function artworkPreparing(theme: MonthTheme | undefined, afterSave = false): string {
   if (theme?.kind === 'sheep') return afterSave ? '지난 칭찬들이 모여 붉은 양과 해를 그릴 준비를 하고 있어요.' : '붉은 양과 해를 준비하고 있어요.';
   if (theme?.kind === 'snowflake') return afterSave ? '지난 칭찬들이 모여 눈꽃을 피울 준비를 하고 있어요.' : '눈꽃을 준비하고 있어요.';
+  if (theme && ARTWORK_INTRO[theme.kind]) return afterSave ? `지난 칭찬들이 모여 ${withParticle(theme.title, '을', '를')} 그릴 준비를 하고 있어요.` : `${withParticle(theme.title, '을', '를')} 준비하고 있어요.`;
   return afterSave ? '지난 칭찬들이 모여 작품을 그릴 준비를 하고 있어요.' : '작품을 준비하고 있어요.';
 }
 
@@ -187,5 +222,7 @@ export function deleteImpact(theme: MonthTheme | undefined, lastOnDate: boolean,
   if (!lastOnDate) return '이 일기를 삭제하면 그래픽에서 해당 글자가 사라져요.';
   if (theme?.kind === 'snowflake') return '12월의 눈꽃이 조금 녹아요.';
   if (theme?.kind === 'sheep') return '1월의 붉은 양이 조금 작아져요.';
+  if (theme?.kind === 'forget-me-not') return '2월의 물망초가 조금 작아져요.';
+  if (theme?.kind === 'moon-rabbit') return '2월의 달이 조금 기울어요.';
   return '이 날짜의 작성일 수가 줄어들어요.';
 }

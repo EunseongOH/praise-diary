@@ -35,6 +35,11 @@ export function assertArtworkKey(key: string) {
   if (!/^20\d\d-\d\d\/[\w-]+$/.test(key)) throw new DiaryAccessError('invalid', '작품 버전이 유효하지 않습니다.');
 }
 
+export function assertArtworkChoice(month: string, key: string) {
+  assertArtworkKey(key);
+  if (key.slice(0, 7) !== month) throw new DiaryAccessError('invalid', '그달의 작품이 아닙니다.');
+}
+
 type CursorKey = [entryDate: string, createdAt: string, id: string];
 export function parsePage({ limit, cursor = null }: PageRequest): { limit: number; after: CursorKey | null } {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new DiaryAccessError('invalid', '조회 범위가 유효하지 않습니다.');

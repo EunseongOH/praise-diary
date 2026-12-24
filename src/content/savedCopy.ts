@@ -61,12 +61,32 @@ const SHEEP = SHEEP_COPY_SETS[SHEEP_COPY_ID];
 export const SHEEP_DAY_COPY = SHEEP.days;
 export const SHEEP_COMPLETION_COPY = SHEEP.completion;
 
+/** February: what each distinct day really draws (15-day renders in docs/handoff/50). */
+export const FORGET_ME_NOT_DAY_COPY: Readonly<Record<number, string>> = {
+  1: '여린 줄기가 올라오고 첫 봉오리가 맺혔어요.', 2: '줄기 옆에 초록 잎이 하나 돋았어요.', 3: '첫 꽃이 피었어요.',
+  4: '반대편에도 넓은 잎이 자랐어요.', 5: '두 번째 꽃이 활짝 피었어요.', 6: '동그랗게 말린 가지에 봉오리가 맺혔어요.',
+  7: '맨 위에 세 번째 꽃이 피었어요.', 8: '네 번째 꽃이 나란히 피었어요.', 9: '가지 끝까지 작은 봉오리가 조롱조롱 맺혔어요.',
+  10: '다섯 번째 꽃이 피었어요.', 11: '가장 큰 꽃의 첫 꽃잎이 펼쳐졌어요.', 12: '큰 꽃에 꽃잎이 하나 더 펼쳐졌어요.',
+  13: '큰 꽃이 절반 넘게 피었어요.', 14: '이제 꽃잎 하나만 남았어요.',
+};
+export const MOON_RABBIT_DAY_COPY: Readonly<Record<number, string>> = {
+  1: '가느다란 초승달이 떴어요.', 2: '초승달이 조금 더 차올랐어요.', 3: '달 아래로 구름이 흘러왔어요.',
+  4: '달 속에 무언가의 그림자가 비쳐요.', 5: '그림자 속에 절구와 절굿공이가 보여요.', 6: '달빛이 절구 너머까지 번졌어요.',
+  7: '달이 반쯤 차고, 누군가 살짝 모습을 비췄어요.', 8: '쫑긋한 귀가 보여요. 토끼였네요.', 9: '토끼가 절구 앞으로 다가왔어요.',
+  10: '토끼의 두 귀가 모두 보여요.', 11: '토끼의 둥근 등이 보이기 시작했어요.', 12: '토끼가 달 속에 편히 앉았어요.',
+  13: '토끼의 동그란 꼬리까지 보여요.', 14: '보름달까지 한 조각 남았어요.',
+};
+
 /** Per artwork kind: the day-by-day lines and the sentences around them. */
 const ARTWORK_COPY: Readonly<Record<string, { days: Readonly<Record<number, string>>; completion: string; addition: string; afterGoal: string; noTarget: string; fallback: string }>> = {
   snowflake: { days: SNOWFLAKE_DAY_COPY, completion: SNOWFLAKE_COMPLETION_COPY, addition: '눈꽃에 칭찬이 하나 더 쌓였어요.',
     afterGoal: '눈꽃에 새로운 칭찬이 더해졌어요.', noTarget: '남긴 칭찬이 눈꽃에 더해졌어요.', fallback: '눈꽃에 칭찬이 더해졌어요.' },
   sheep: { days: SHEEP_DAY_COPY, completion: SHEEP_COMPLETION_COPY, addition: SHEEP.addition,
     afterGoal: SHEEP.afterGoal, noTarget: '남긴 칭찬이 붉은 양에게 더해졌어요.', fallback: '붉은 양에게 칭찬이 더해졌어요.' },
+  'forget-me-not': { days: FORGET_ME_NOT_DAY_COPY, completion: '차곡차곡 모은 다정함이 물망초가 되었어요.', addition: '물망초에 칭찬이 하나 더 담겼어요.',
+    afterGoal: '물망초 곁에 칭찬이 작은 꽃으로 떠올랐어요.', noTarget: '남긴 칭찬이 물망초에 더해졌어요.', fallback: '물망초에 칭찬이 더해졌어요.' },
+  'moon-rabbit': { days: MOON_RABBIT_DAY_COPY, completion: '차곡차곡 모은 다정함이 보름달이 되었어요.', addition: '달에 칭찬이 하나 더 담겼어요.',
+    afterGoal: '달 곁에 칭찬이 작은 꽃으로 떠올랐어요.', noTarget: '남긴 칭찬이 달에 더해졌어요.', fallback: '달에 칭찬이 더해졌어요.' },
 };
 
 /** Post-goal captions intentionally avoid "complete", streaks, "today", and claims about a user's emotions. */

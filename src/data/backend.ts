@@ -1,6 +1,6 @@
 import type { AccountEpochs, ArchiveSearchPage, ArchiveSearchRequest, DraftSyncGateway, EntryIndex, EntryRecord, NoticeState, ReflectionRecord, SupportInput, SupportTicket, TrashedEntry, UserPreferences, WithdrawReason } from './access/contract.ts';
 import type { FirestoreDiaryRepository } from './access/firestoreRepository.ts';
-import type { MonthId } from './types.ts';
+import type { ArtworkChoices, MonthId } from './types.ts';
 import type { ReminderGateway } from './access/reminderGateway.ts';
 
 /** What this account has already seen. Stored per account on the server (artworkSeen), never per device. */
@@ -30,6 +30,10 @@ export type DiaryBackend = {
   /** Only available when the real notification endpoint and approved template are configured. */
   reminder?:ReminderGateway;
   visit: AccountVisit;
+  /** Months that offer several artworks: what this account has chosen. A choice never changes. */
+  artworkChoices: ArtworkChoices;
+  /** Resolves with the choice in force: one made earlier on another device wins. Rejects if it was not saved. */
+  chooseArtwork: (month: MonthId, artworkKey: string) => Promise<string>;
   /** The month on the home screen at start, already loaded: its diaries and their reflection counts. */
   startMonth: MonthId;
   entries: EntryRecord[];

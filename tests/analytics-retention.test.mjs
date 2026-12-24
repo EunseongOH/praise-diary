@@ -63,7 +63,7 @@ test('search counts successfully performed searches only and cannot log search t
 });
 
 test('artwork logs only where a real renderer is registered; monthly goal has confirmed target',()=>{
-  assert.match(app,/activeArtworkFor\(themeFor\(viewMonth\)\)/);
+  assert.match(app,/activeArtworkFor\(themeOf\(viewMonth\)\)/);
   assert.match(collection,/if\(state==='recorded' && activeArtworkFor\(theme\)\)/);
   assert.match(app,/track\('dj_artwork_viewed',\{artwork_surface:'detail'/);
   assert.match(app,/track\('dj_artwork_viewed',\{artwork_surface:'home'/);

@@ -76,6 +76,16 @@ test('per-user preferences, persistent rediscover unlock, artwork seen version',
   assert.equal(await a.hasSeenArtwork('2026-12/snowflake-v1'), true);
   assert.equal(await b.hasSeenArtwork('2026-12/snowflake-v1'), false);
 });
+test('an artwork is chosen once per user and month, and an earlier choice wins', async () => {
+  const store = db(), a = store.forTestUser('A'), b = store.forTestUser('B');
+  const flower = '2027-02/forget-me-not-v1', moon = '2027-02/moon-rabbit-v1';
+  assert.deepEqual(await a.listArtworkChoices(), {});
+  assert.equal(await a.chooseArtwork('2027-02', flower), flower);
+  assert.equal(await a.chooseArtwork('2027-02', moon), flower, 'a second device gets the first choice');
+  assert.deepEqual(await a.listArtworkChoices(), { '2027-02': flower });
+  assert.deepEqual(await b.listArtworkChoices(), {});
+  await assert.rejects(a.chooseArtwork('2027-03', moon), { code: 'invalid' });
+});
 test('cache de-duplicates reads, invalidates after successful write, can be cleared', async () => {
   const store = db(), base = store.forTestUser('A');
   const cached = new CachedDiaryRepository(base);
