@@ -318,3 +318,25 @@ test('1월 검수 패널: 주소를 치지 않고 날 수를 골라 그 상태�
   await expect(page.getByText('14일의 칭찬')).toBeVisible();
   expect(new URL(page.url()).searchParams.get('host')).toBe('toss');
 });
+
+test('1월 자라는 모습: 하루씩 넘기고, 15일째는 완성 문구까지, 이어서 보기는 다음 날로 간다', async ({ page }) => {
+  await page.goto('/?journey=january&days=9&reset=1');
+  await page.getByRole('button', { name: '1월 검수' }).click();
+  await page.getByRole('button', { name: '1~31일 자라는 모습 보기' }).click();
+  const tour = page.getByRole('dialog', { name: '1월 작품이 자라는 모습' }), days = tour.getByRole('slider', { name: '며칠째' });
+  await expect(tour).toHaveAttribute('data-phase', 'settled', { timeout: 20_000 });
+  await expect(tour.getByText('칭찬 한 줄이 붉은 양털 한 올이 되었어요.')).toBeVisible();
+  await tour.getByRole('button', { name: '1일째부터 이어서 보기' }).click();
+  await expect(tour).toHaveAttribute('data-day', '3', { timeout: 20_000 });
+  await tour.getByRole('button', { name: '멈추기' }).click();
+  await days.fill('15');
+  await expect(tour.getByText('칭찬을 남겼어요.')).toBeVisible();
+  await expect(tour.getByText('한 올 한 올 모은 다정함이 붉은 양과 해가 되었어요.')).toBeVisible({ timeout: 30_000 });
+  await tour.getByRole('button', { name: '다음 날' }).click();
+  await expect(tour).toHaveAttribute('data-day', '16');
+  await days.fill('31');
+  await expect(tour.getByRole('button', { name: '다음 날' })).toBeDisabled();
+  await tour.getByRole('button', { name: '닫기' }).click();
+  await expect(page.locator('.home-artwork-stage canvas').first()).toBeVisible();
+  await expect(page.getByText('9일의 칭찬')).toBeVisible(); // nothing was saved
+});

@@ -11,3 +11,14 @@
 .january-review__sheet .ui-button{min-height:44px;padding:8px 12px}
 /* In the .ait review bundle the "do not enter real diaries" strip is on top and would take the taps */
 .ait-review-disclaimer ~ .january-review{top:calc(env(safe-area-inset-top) + 38px);align-items:flex-start;width:calc(100vw - 16px)}
+/* The day-by-day growth viewer covers the app below the .ait notice strip */
+.january-tour{position:fixed;inset:0;z-index:58;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--background);color:var(--ink);
+  padding:calc(env(safe-area-inset-top) + 50px) 20px calc(env(safe-area-inset-bottom) + 20px);font:400 14px/1.5 var(--font-body)}
+.january-tour__head{display:flex;align-items:center;justify-content:space-between}
+.january-tour__copy{margin:0;min-height:3em;text-align:center;font-size:17px;word-break:keep-all}
+.january-tour__stage{width:min(100%,48vh);margin:0 auto}
+.january-tour__days{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;white-space:nowrap}
+.january-tour__days input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--ink)}
+.january-tour__actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.january-tour .ui-button{min-height:44px;padding:8px 12px}
+.january-tour-open .home-artwork-stage{display:none}
