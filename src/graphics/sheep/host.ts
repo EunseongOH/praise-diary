@@ -58,7 +58,7 @@ export class ArtworkHost {
    * ahead: the state this one will soon become (the saved screen's after-picture): its glyphs join the atlas now, built once.
    */
   setContent(a: Assignment, animate = false, ahead?: Assignment) {
-    this.sculpture = new Sculpture(a, this.sculpture, animate ? this.clock.t : undefined);
+    this.sculpture = new Sculpture(a, this.sculpture, animate ? this.clock.t : undefined, this.tempo);
     this.ink(false, ahead ? keysOf(ahead) : []); this.paintAir();
     this.nextCheck = 0; this.redraw(); this.loadFont(); this.prepareGpu(); this.run();
   }
