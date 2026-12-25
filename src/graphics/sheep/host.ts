@@ -68,7 +68,7 @@ export class ArtworkHost {
     this.ink(false, ahead ? this.keysOf(ahead) : []); this.paintAir();
     this.nextCheck = 0; this.redraw(); this.loadFont(); this.prepareGpu(); this.run();
   }
-  private figure(a: Assignment, prev: Figure | null, now?: number): Figure { const e = this.options.engine; return e ? e.figure(a, prev, now) : new Sculpture(a, prev as Sculpture | null, now); }
+  private figure(a: Assignment, prev: Figure | null, now?: number): Figure { const e = this.options.engine; return e ? e.figure(a, prev, now) : new Sculpture(a, prev as Sculpture | null, now, this.tempo); }
   private keysOf(a: Assignment) {
     if (!this.options.engine) return a.glyphs.map(g => ({ glyph: g.glyph, heavy: slotAt(g.slot).layer === 2 }));
     const f = this.figure(a, null); return f.glyphs.map((g, i) => ({ glyph: g.glyph, heavy: !!f.heavy[i] }));

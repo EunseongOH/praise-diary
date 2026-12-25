@@ -24,40 +24,18 @@ export const SNOWFLAKE_DAY_COPY: Readonly<Record<number, string>> = {
 export const SNOWFLAKE_COMPLETION_COPY = '차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.';
 
 /**
- * January follows what each distinct day actually draws: body and legs (1–6), eye (7), ears (8), horns (9), the sun (10–15).
- * Three voices, all apart from the snowflake's quiet 결·무늬 — the user picks one (review builds: ?copy=A|B|C):
- *   A 포근한 양털   touch: the sheep knitted strand by strand from praise
- *   B 새해 첫 햇살  light: night → dawn → the New Year's sun rising beside the sheep
- *   C 양의 이야기   the sheep itself wakes, stands, looks and meets the sun
+ * January, 포근한 양털 (chosen by the user on 2026-12-25): the sheep knitted strand by strand from praise. Each line follows what
+ * that distinct day actually draws: body and legs (1–6), eye (7), ears (8), horns (9), the sun (10–15).
  */
-type SheepCopy = { name: string; days: Readonly<Record<number, string>>; completion: string; addition: string; afterGoal: string };
-export const SHEEP_COPY_SETS: Readonly<Record<'A' | 'B' | 'C', SheepCopy>> = {
-  A: { name: '포근한 양털', days: {
+const SHEEP: { days: Readonly<Record<number, string>>; completion: string; addition: string; afterGoal: string } = {
+  days: {
     1: '칭찬 한 줄이 붉은 양털 한 올이 되었어요.', 2: '양털 위로 칭찬이 한 올 더 감겼어요.', 3: '양이 딛고 설 다리가 생겨났어요.',
     4: '다리가 단단해지고 양털도 조금 자랐어요.', 5: '남긴 말들이 몽글몽글 양털로 피어나요.', 6: '양털이 한 겹 더 도톰해졌어요.',
     7: '양이 살며시 눈을 떴어요.', 8: '양이 귀를 쫑긋 세웠어요.', 9: '양의 뿔이 돌돌 말렸어요.',
-    10: '양 곁에 작은 해가 고개를 내밀었어요.', 11: '해가 양털을 따스하게 비추기 시작했어요.', 12: '햇살이 한 줄기 더 뻗어 나왔어요.',
+    10: '양 곁에 작은 해가 고개를 내밀었어요.', 11: '해가 양털을 따스하게 비추기 시작했어요.', 12: '해가 양의 등 너머로 한 뼘 더 떠올랐어요.',
     13: '해가 다정한 말들로 둥글게 차올라요.', 14: '해가 거의 다 떠올랐어요.' },
-    completion: '한 올 한 올 모은 다정함이 붉은 양과 해가 되었어요.', addition: '양털에 칭찬 한 올이 더 감겼어요.', afterGoal: '양과 해 곁으로 칭찬이 날아올랐어요.' },
-  B: { name: '새해 첫 햇살', days: {
-    1: '새해의 첫 칭찬으로 붉은 양을 그리기 시작했어요.', 2: '아직 새벽, 양털에 칭찬이 하나 더 내려앉았어요.', 3: '양이 새해를 딛고 설 다리가 생겼어요.',
-    4: '동이 트기 전, 양털이 조금씩 자라요.', 5: '따뜻한 말들이 모여 양털이 포근해졌어요.', 6: '붉은 양이 한결 풍성해졌어요.',
-    7: '양이 눈을 뜨고 새해 아침을 맞아요.', 8: '양이 귀를 세우고 아침 소리를 들어요.', 9: '해를 닮은 뿔이 둥글게 말렸어요.',
-    10: '저 멀리 해가 떠오르기 시작했어요.', 11: '하늘이 조금씩 붉게 물들어요.', 12: '햇살이 양에게까지 닿았어요.',
-    13: '해가 다정한 말들로 환하게 빛나요.', 14: '해가 지평선 위로 거의 다 올라왔어요.' },
-    completion: '모아 온 다정함으로 새해의 해가 떠올랐어요.', addition: '새해의 칭찬이 하나 더 양에게 닿았어요.', afterGoal: '햇살을 타고 칭찬이 양과 해 곁으로 날아올라요.' },
-  C: { name: '양의 이야기', days: {
-    1: '칭찬 속에서 붉은 양이 깨어나기 시작했어요.', 2: '양이 칭찬 한 줄을 털옷에 품었어요.', 3: '양이 조심조심 다리를 내디뎠어요.',
-    4: '양이 한 걸음 더 단단히 섰어요.', 5: '양이 칭찬을 덮고 포근해졌어요.', 6: '양의 털옷이 한층 넉넉해졌어요.',
-    7: '양이 눈을 뜨고 세상을 바라봐요.', 8: '양이 귀를 쫑긋, 다정한 말에 기울여요.', 9: '양에게 동그랗게 말린 뿔이 생겼어요.',
-    10: '양이 고개를 드니 해가 떠오르고 있어요.', 11: '양 곁의 해가 조금씩 따스해져요.', 12: '해가 양을 향해 빛을 뻗어요.',
-    13: '해가 다정한 말들로 가득 차올라요.', 14: '양이 거의 다 떠오른 해를 바라봐요.' },
-    completion: '붉은 양이 다정함으로 떠오른 해를 만났어요.', addition: '양이 칭찬 한 줄을 더 품었어요.', afterGoal: '양과 해 곁으로 칭찬이 춤추듯 날아올라요.' },
+    completion: '한 올 한 올 모은 다정함이 붉은 양과 해가 되었어요.', addition: '양털에 칭찬 한 올이 더 감겼어요.', afterGoal: '양과 해 곁으로 칭찬이 날아올랐어요.',
 };
-const REVIEW_COPY = import.meta.env.VITE_JOURNEY_REVIEW === '1' && import.meta.env.VITE_BACKEND !== 'firebase' && typeof location !== 'undefined'
-  ? new URLSearchParams(location.search).get('copy') : null;
-export const SHEEP_COPY_ID: keyof typeof SHEEP_COPY_SETS = REVIEW_COPY === 'B' || REVIEW_COPY === 'C' ? REVIEW_COPY : 'A';
-const SHEEP = SHEEP_COPY_SETS[SHEEP_COPY_ID];
 export const SHEEP_DAY_COPY = SHEEP.days;
 export const SHEEP_COMPLETION_COPY = SHEEP.completion;
 

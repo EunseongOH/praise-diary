@@ -12,14 +12,13 @@ import { assign, type SheepEntry } from './assign';
 import { ArtworkHost, type HostOptions } from './host';
 import { PRESETS } from './motion/frame';
 import { BIRTH_S, MOMENT_S } from './sculpture';
-import { DRAFT, LEGACY, SHEEP_REVIEW } from './draft';
 
-export { DRAFT } from './draft';
-/** assignment options of every surface (M6, review only, needs the v0.9.1 glyph order) */
-const LATE = { late: DRAFT.late, study: LEGACY } as const;
+/** Decided by the user on 2026-12-25: motion M7, palette C7, days 16+ circle the sheep and the sun. The other studies live in the lab. */
+export const JANUARY = { preset: 'M7', palette: 'C7', late: 'flurry' } as const;
+const LATE = { late: JANUARY.late } as const;
 export const sheepOptions = (variant: ArtworkRendererProps['variant'], still: boolean): HostOptions => ({
   type: { family: "'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif", regular: 500, bold: 700 },
-  view: { params: PRESETS[DRAFT.preset === 'M6' ? 'M7' : DRAFT.preset], palette: DRAFT.palette, light: 1, still: still || variant === 'tile', moment: null, air: DRAFT.air },
+  view: { params: PRESETS[JANUARY.preset], palette: JANUARY.palette, light: 1, still: still || variant === 'tile', moment: null },
   live: variant !== 'tile', gpu: variant !== 'tile', fps: 30, atmosphere: variant !== 'tile',
 });
 const GROW_MS = 2600, STAGE_MS = 165;
@@ -52,7 +51,6 @@ export function SheepArtwork({ entries, reducedMotion, variant, playback, previe
 
   useEffect(() => {
     const h = (host.current = new ArtworkHost(root.current!, sheepOptions(variant, still)));
-    if (SHEEP_REVIEW && LEGACY) void import('../../dev/januaryLab/legacy').then(m => { if (host.current === h) h.setOptions({ compose: m.legacyCompose('M6') }); });
     return () => { host.current = null; h.dispose(); };
   }, [variant, still]);
 

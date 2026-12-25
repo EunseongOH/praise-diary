@@ -5,7 +5,8 @@
  *   - the eye is one clear glyph instead of four 4.6-unit specks;
  *   - fill glyphs that sit on a line glyph at rest are not shown;
  *   - face: no scattered fill, nostril and mouth drawn as fine strokes, so the eye (a round glyph, assign.ts) is what you see;
- *   - legs: no scattered fill; each leg narrows from the body to the ankle and widens a little at the hoof.
+ *   - legs: no scattered fill; each leg narrows from the body to the ankle and widens a little at the hoof;
+ *   - days: no line glyph waits alone in empty space for the rest of its line (stageOf).
  * Per SLOTS index; computed once.
  */
 import { SLOTS, slotAt, smooth, type Slot } from './geometry';
@@ -57,6 +58,23 @@ export const LOOK = (() => {
   return { scale, hidden, dx, drot };
 })();
 export const EYE_SLOT = SLOTS.findIndex(s => s.kind === 'face' && s.layer === 2 && !s.role && !LOOK.hidden[s.i] && LOOK.scale[s.i] === EYE.scale);
+/**
+ * The day a slot opens. The baked study cut everything along one diagonal: a few glyphs of a line floated days before the rest
+ * of it, and one curl stood alone on top of an open body. Here the wool closes row by row and the head arrives as a head:
+ *   days 1–7  the lower and the middle row of curls, left to right, with the legs; day 7 the face
+ *   day 8     the whole top row, the wool cap, the ears and the neck pieces that lie against them
+ *   day 9     the last arc of the back, with the horn; from day 10 on every day belongs to the sun (motion/sunrise.ts)
+ */
+const CURL_DAY: Readonly<Record<number, number>> = { 36: 5, 31: 6, 37: 7, 23: 8, 24: 8, 25: 8, 26: 8 };
+const TOP_ROW = 325;
+export function stageOf(s: Slot): number {
+  if (s.kind === 'cap') return 8;
+  if (s.kind === 'face') return s.role === 'contour' && s.x > 192 ? 8 : s.stage; // the cheek line behind the ear
+  if (s.kind !== 'body') return s.stage;
+  if (s.role === 'curl') return CURL_DAY[s.group] ?? s.stage;
+  if (s.y < TOP_ROW && s.stage < 8) return 8;
+  return Math.min(s.stage, 9);
+}
 /** the slot as the new engine draws it (legs reshaped); other slots unchanged */
 export function shaped(i: number): Slot {
   const s = slotAt(i), dx = LOOK.dx[i] ?? 0;
