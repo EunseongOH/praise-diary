@@ -67,6 +67,26 @@ test('growth 0–31: dates open regions, same-day text only adds density, nothin
   console.log('counts', r.counts.join(' '), '| density +', r.density.changed.join(' '), '| weave ~', r.weave.changed.join(' '), '| flurry', JSON.stringify(r.air));
 });
 
+test('the wool closes without stray glyphs, and the sun rises from behind the back to its place', async ({ page }) => {
+  await open(page);
+  const r = await page.evaluate(() => {
+    const L = (window as any).__january, all = L.entries(), v = { params: L.PRESETS.M7, palette: 'C7', light: 1, still: false, moment: null }, at = (n: number) => L.assign(all.slice(0, n));
+    const lines = (n: number) => { const s = new L.Sculpture(at(n)); return s.slots.filter((o: any) => o.layer === 2 && !o.side && !o.particle && o.kind !== 'sun'); };
+    // a line glyph with no other line glyph within 60 units would float on its own
+    const alone = Array.from({ length: 9 }, (_, i) => { const l = lines(i + 1); return l.filter((a: any) => l.filter((b: any) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) < 60).length < 2).length; });
+    const rest = [10, 11, 12, 13, 14, 15].map(n => new L.Sculpture(at(n)).sunrise.sunk(100));
+    // one save a day apart, then the 0 → 15 replay: the sun only ever goes up, without a step
+    const run = (step: number, tempo: number) => { let s = new L.Sculpture(at(9)), worst = 0, back = 0, prev = s.sunrise.sunk(20, tempo), day = 9; for (let f = 1; f <= 30 * (6 * step + 4); f++) { const t = 20 + f / 30; if (day < 15 && f / 30 >= (day - 9) * step) { day++; s = new L.Sculpture(at(day), s, t, tempo); } const y = s.sunrise.sunk(t, tempo); worst = Math.max(worst, Math.abs(y - prev)); back = Math.max(back, y - prev); prev = y; } return { worst, back, end: prev }; };
+    const s = new L.Sculpture(at(10), new L.Sculpture(at(9)), 20), f = s.compose(30, v), seen = s.slots.filter((o: any, i: number) => o.kind === 'sun' && f.alpha[i] > 0.2).length, own = s.slots.filter((o: any) => o.kind === 'sun').length;
+    return { alone, rest, saves: run(3, 1), replay: run(0.19, 2.5), seen, own, nine: at(9).glyphs.some((g: any) => L.SLOTS[g.slot].kind === 'sun'), ten: at(10).glyphs.filter((g: any) => g.entryId === all[9].id).every((g: any) => L.SLOTS[g.slot].kind === 'sun') };
+  });
+  expect(r.alone).toEqual(Array(9).fill(0));
+  expect(r.rest).toEqual([...r.rest].sort((a, b) => b - a)); expect(r.rest[5]).toBe(0); expect(r.rest[0]!).toBeGreaterThan(r.rest[1]!);
+  for (const run of [r.saves, r.replay]) { expect(run.back).toBeLessThan(1e-6); expect(run.worst).toBeLessThan(8); expect(run.end).toBeCloseTo(0, 5); }
+  expect(r.nine).toBe(false); expect(r.ten).toBe(true); // the back is closed on day 9; day 10 belongs to the sun
+  expect(r.seen).toBeGreaterThan(15); expect(r.seen).toBeLessThan(r.own); // the first edge of the sun is readable, the rest is behind the sheep
+});
+
 for (const ids of [['M7'], ['M8'], ['M9'], ['M4', '@review'], ['M5', '@review'], ['M6', '@review']]) test(`72 s of motion ${ids.join(' ')}: inside the silhouette, no jumps, varied speeds, no gap in the rings, no still clones`, async ({ page }) => {
   test.setTimeout(600000); await open(page);
   const rows = await page.evaluate((id) => {

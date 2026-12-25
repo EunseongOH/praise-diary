@@ -3,7 +3,7 @@ import { savedMessage } from './copy';
 
 export type SavedKind = 'growth' | 'addition' | 'complete';
 
-/** The narrative follows the snowflake's actual distinct entry dates, not a streak or entry count. */
+/** The narrative follows the artwork's actual distinct entry dates, not a streak or entry count. */
 export const SNOWFLAKE_DAY_COPY: Readonly<Record<number, string>> = {
   1: '작은 눈꽃이 피어나기 시작했어요.',
   2: '눈꽃에 새로운 글자가 더해졌어요.',
@@ -22,6 +22,30 @@ export const SNOWFLAKE_DAY_COPY: Readonly<Record<number, string>> = {
 };
 
 export const SNOWFLAKE_COMPLETION_COPY = '차곡차곡 모은 다정함이 하나의 눈꽃이 되었어요.';
+
+/**
+ * January, 포근한 양털 (chosen by the user on 2026-12-25): the sheep knitted strand by strand from praise. Each line follows what
+ * that distinct day actually draws: body and legs (1–6), eye (7), ears (8), horns (9), the sun (10–15).
+ */
+const SHEEP: { days: Readonly<Record<number, string>>; completion: string; addition: string; afterGoal: string } = {
+  days: {
+    1: '칭찬 한 줄이 붉은 양털 한 올이 되었어요.', 2: '양털 위로 칭찬이 한 올 더 감겼어요.', 3: '양이 딛고 설 다리가 생겨났어요.',
+    4: '다리가 단단해지고 양털도 조금 자랐어요.', 5: '남긴 말들이 몽글몽글 양털로 피어나요.', 6: '양털이 한 겹 더 도톰해졌어요.',
+    7: '양이 살며시 눈을 떴어요.', 8: '양이 귀를 쫑긋 세웠어요.', 9: '양의 뿔이 돌돌 말렸어요.',
+    10: '양 곁에 작은 해가 고개를 내밀었어요.', 11: '해가 양털을 따스하게 비추기 시작했어요.', 12: '해가 양의 등 너머로 한 뼘 더 떠올랐어요.',
+    13: '해가 다정한 말들로 둥글게 차올라요.', 14: '해가 거의 다 떠올랐어요.' },
+    completion: '한 올 한 올 모은 다정함이 붉은 양과 해가 되었어요.', addition: '양털에 칭찬 한 올이 더 감겼어요.', afterGoal: '양과 해 곁으로 칭찬이 날아올랐어요.',
+};
+export const SHEEP_DAY_COPY = SHEEP.days;
+export const SHEEP_COMPLETION_COPY = SHEEP.completion;
+
+/** Per artwork kind: the day-by-day lines and the sentences around them. */
+const ARTWORK_COPY: Readonly<Record<string, { days: Readonly<Record<number, string>>; completion: string; addition: string; afterGoal: string; noTarget: string; fallback: string }>> = {
+  snowflake: { days: SNOWFLAKE_DAY_COPY, completion: SNOWFLAKE_COMPLETION_COPY, addition: '눈꽃에 칭찬이 하나 더 쌓였어요.',
+    afterGoal: '눈꽃에 새로운 칭찬이 더해졌어요.', noTarget: '남긴 칭찬이 눈꽃에 더해졌어요.', fallback: '눈꽃에 칭찬이 더해졌어요.' },
+  sheep: { days: SHEEP_DAY_COPY, completion: SHEEP_COMPLETION_COPY, addition: SHEEP.addition,
+    afterGoal: SHEEP.afterGoal, noTarget: '남긴 칭찬이 붉은 양에게 더해졌어요.', fallback: '붉은 양에게 칭찬이 더해졌어요.' },
+};
 
 /** Post-goal captions intentionally avoid "complete", streaks, "today", and claims about a user's emotions. */
 export const POST_GOAL_COPY = [
@@ -60,17 +84,18 @@ export function selectSavedCopy(args: {
 }): { text: string; nextCounter: number } {
   const { theme, mode, beforeDays, afterDays, postGoalCounter } = args;
   const counter = Number.isSafeInteger(postGoalCounter) && postGoalCounter >= 0 ? postGoalCounter : 0;
-  if (!theme || theme.kind !== 'snowflake') return { text: savedMessage(theme, mode), nextCounter: counter };
+  const copy = theme && ARTWORK_COPY[theme.kind];
+  if (!theme || !copy) return { text: savedMessage(theme, mode), nextCounter: counter };
   const target = theme.targetDays;
   const validTarget = target != null && Number.isInteger(target) && target > 0;
   if (validTarget && beforeDays >= target!) {
     return { text: postGoalCaption(counter), nextCounter: counter + 1 };
   }
   if (validTarget && beforeDays < target! && afterDays >= target!) {
-    return { text: SNOWFLAKE_COMPLETION_COPY, nextCounter: counter };
+    return { text: copy.completion, nextCounter: counter };
   }
-  if (mode === 'addition') return { text: '눈꽃에 칭찬이 하나 더 쌓였어요.', nextCounter: counter };
-  if (afterDays >= 16) return { text: '눈꽃에 새로운 칭찬이 더해졌어요.', nextCounter: counter };
-  if (afterDays === 15 && !validTarget) return { text: '남긴 칭찬이 눈꽃에 더해졌어요.', nextCounter: counter };
-  return { text: SNOWFLAKE_DAY_COPY[afterDays] ?? '눈꽃에 칭찬이 더해졌어요.', nextCounter: counter };
+  if (mode === 'addition') return { text: copy.addition, nextCounter: counter };
+  if (afterDays >= 16) return { text: copy.afterGoal, nextCounter: counter };
+  if (afterDays === 15 && !validTarget) return { text: copy.noTarget, nextCounter: counter };
+  return { text: copy.days[afterDays] ?? copy.fallback, nextCounter: counter };
 }

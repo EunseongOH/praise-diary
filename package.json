@@ -29,6 +29,7 @@
     "audit:ait": "node scripts/audit-ait-launch.mjs",
     "audit:ait:strict": "node scripts/audit-ait-launch.mjs --strict",
     "bundle:ait:review": "node scripts/build-ait-review.mjs",
+    "bundle:ait:january-qa": "node scripts/build-ait-review.mjs january-qa && npm run check:secrets",
     "bundle:ait:live-test": "node scripts/build-ait-review.mjs live-test",
     "bundle:ait:reminder-qa": "npm run audit:ait:candidate && node scripts/build-ait-review.mjs reminder-qa && npm run check:secrets",
     "bundle:ait:release": "npm run audit:ait:strict && node scripts/build-ait-review.mjs release",

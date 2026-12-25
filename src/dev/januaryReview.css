@@ -1,0 +1,24 @@
+/* January review panel (review builds only, lazy-loaded with JanuaryReviewPanel) */
+/* z-index: under .ui-select-popup (60), which the panel itself opens */
+.january-review{position:fixed;z-index:59;left:50%;top:env(safe-area-inset-top);transform:translateX(-50%);width:min(92vw,420px);
+  display:flex;flex-direction:column;align-items:center;font:400 13px/1.5 var(--font-body)}
+.january-review__toggle{min-height:32px;padding:4px var(--space-3);border-radius:var(--radius-sm);border:1px solid var(--line);
+  background:color-mix(in srgb,var(--surface) 90%,transparent);color:var(--muted);font:inherit;font-size:12px}
+.january-review__sheet{margin-top:6px;width:100%;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-md);
+  background:var(--surface);color:var(--ink);display:grid;gap:10px;box-shadow:0 12px 32px rgba(0,0,0,.4);max-height:80vh;overflow:auto}
+.january-review__field{display:grid;gap:4px;color:var(--muted)}
+.january-review__note{margin:0;color:var(--quiet);font-size:12px}
+.january-review__sheet .ui-button{min-height:44px;padding:8px 12px}
+/* In the .ait review bundle the "do not enter real diaries" strip is on top and would take the taps */
+.ait-review-disclaimer ~ .january-review{top:calc(env(safe-area-inset-top) + 38px);align-items:flex-start;width:calc(100vw - 16px)}
+/* The day-by-day growth viewer covers the app below the .ait notice strip */
+.january-tour{position:fixed;inset:0;z-index:58;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--background);color:var(--ink);
+  padding:calc(env(safe-area-inset-top) + 50px) 20px calc(env(safe-area-inset-bottom) + 20px);font:400 14px/1.5 var(--font-body)}
+.january-tour__head{display:flex;align-items:center;justify-content:space-between}
+.january-tour__copy{margin:0;min-height:3em;text-align:center;font-size:17px;word-break:keep-all}
+.january-tour__stage{width:min(100%,48vh);margin:0 auto}
+.january-tour__days{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;white-space:nowrap}
+.january-tour__days input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--ink)}
+.january-tour__actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.january-tour .ui-button{min-height:44px;padding:8px 12px}
+.january-tour-open .home-artwork-stage{display:none}

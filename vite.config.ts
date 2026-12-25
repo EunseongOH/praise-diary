@@ -4,8 +4,8 @@ import react from '@vitejs/plugin-react';
 import aitDevtools from '@apps-in-toss/devtools/unplugin';
 
 export default defineConfig(({ mode }) => {
-  // Snowflake review flag OFF (production default): the lazy snowflake module resolves to an empty stub, so neither the
-  // engine nor its worker is emitted into the build. ON (review builds): the real module and its worker are bundled.
+  // Artwork flag OFF (production default): the lazy snowflake and sheep modules resolve to empty stubs, so no artwork
+  // engine (nor the snowflake worker) is emitted into the build. ON (review builds): the real module and its worker are bundled.
   const snowflake = loadEnv(mode, '.', 'VITE_').VITE_SNOWFLAKE_ARTWORK === '1';
   // Review builds only: the scenario menu page. Release builds have index.html alone.
   const journey = loadEnv(mode, '.', 'VITE_').VITE_JOURNEY_REVIEW === '1';
@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => {
     ...(journey ? { build: { rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), journey: fileURLToPath(new URL('./journey.html', import.meta.url)) } } } } : {}),
     // re2js (pulled in by Firestore for Pipeline regex only) contains an `eval` method that the Apps in Toss review rejects.
     resolve: { alias: [{ find: /^re2js$/, replacement: '/src/data/re2jsDisabled.ts' },
-      ...(snowflake ? [] : [{ find: /^\.\/snowflake\/SnowflakeArtwork$/, replacement: '/src/graphics/snowflake/disabled.ts' }])] },
+      ...(snowflake ? [] : [{ find: /^\.\/snowflake\/SnowflakeArtwork$/, replacement: '/src/graphics/snowflake/disabled.ts' },
+        { find: /^\.\/sheep\/SheepArtwork$/, replacement: '/src/graphics/sheep/disabled.ts' }])] },
   };
 });

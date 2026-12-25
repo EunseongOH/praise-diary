@@ -6,6 +6,7 @@
  */
 import { SUN_X, SUN_Y, clamp, type Slot } from './geometry';
 import type { Frame } from './motion/frame';
+import { sunkAt } from './motion/sunrise';
 
 export const MATERIALS = ['wool', 'curl', 'band', 'drift', 'face', 'horn', 'ring', 'ringBand', 'ray'] as const;
 export type Material = (typeof MATERIALS)[number];
@@ -96,9 +97,9 @@ const BASES = MATERIALS.map(m => BASE[m]);
  * Fills frame.rgb (and lowers alpha with depth). sunPower: share of the sun that already exists, 0…1.
  * `light` scales everything that light adds; 0 leaves the flat material colour, which must still read as sheep and sun.
  */
-export function lightFrame(f: Frame, material: Uint8Array, table: Uint8Array, sunPower: number, light: number) {
+export function lightFrame(f: Frame, material: Uint8Array, table: Uint8Array, sunPower: number, light: number, sunY = SUN_Y) {
   for (let i = 0; i < f.n; i++) {
-    const m = material[i]!, dx = SUN_X - f.x[i]!, dy = SUN_Y - f.y[i]!, dz = 118 - f.z[i]!, d = Math.sqrt(dx * dx + dy * dy + dz * dz), nx = f.nx[i]!, ny = f.ny[i]!, nz = f.nz[i]!;
+    const m = material[i]!, dx = SUN_X - f.x[i]!, dy = sunY - f.y[i]!, dz = 118 - f.z[i]!, d = Math.sqrt(dx * dx + dy * dy + dz * dz), nx = f.nx[i]!, ny = f.ny[i]!, nz = f.nz[i]!;
     const sun = Math.max(0, (nx * dx + ny * dy + nz * dz) / d) / (1 + (d / 330) ** 2), above = Math.max(0, -0.55 * ny + 0.28 * nx + 0.79 * nz) * 0.5, depth = clamp((f.z[i]! - 8) / 70, -0.55, 0.6);
     const lit = m >= 6 ? 0.22 * depth : sunPower * 1.05 * sun + (1 - 0.72 * sunPower) * 0.3 * above - 0.1 + 0.3 * depth;
     const u = clamp(BASES[m]! + light * (lit + 0.42 * f.glow[i]!)), k = (m * RES + ((u * (RES - 1) + 0.5) | 0)) * 3;
@@ -113,10 +114,11 @@ export function paintAtmosphere(canvas: HTMLCanvasElement, stages: number, on: b
   g.clearRect(0, 0, S, S);
   if (!on || stages <= 0) return; // no diary: no sheep, no sun, no halo
   const t = paletteTable(palette), red = MATERIALS.indexOf('band') * RES + 24, gold = MATERIALS.indexOf('ring') * RES + 24, image = g.createImageData(S, S);
+  const sunY = SUN_Y + sunkAt(stages); // the glow rises with the sun
   const wool = 0.075 * Math.min(1, stages / 9), sun = 0.1 * clamp((stages - 9) / 5);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const X = (x + 0.5) * 3, Y = (y + 0.5) * 3, edge = clamp(Math.min(X, Y, 720 - X, 720 - Y) / 90), e = edge * edge * (3 - 2 * edge);
-    const a = wool * Math.exp(-(((X - 372) / 190) ** 2) - ((Y - 410) / 130) ** 2) * e, b = sun * Math.exp(-((X - SUN_X) ** 2 + (Y - SUN_Y) ** 2) / 130 ** 2) * e, sum = a + b;
+    const a = wool * Math.exp(-(((X - 372) / 190) ** 2) - ((Y - 410) / 130) ** 2) * e, b = sun * Math.exp(-((X - SUN_X) ** 2 + (Y - sunY) ** 2) / 130 ** 2) * e, sum = a + b;
     if (sum < 0.001) continue;
     const i = (y * S + x) * 4; for (let c = 0; c < 3; c++) image.data[i + c] = (t[red * 3 + c]! * a + t[gold * 3 + c]! * b) / sum;
     image.data[i + 3] = Math.floor(sum * 255 + ((x * 0.754877 + y * 0.569840) % 1));

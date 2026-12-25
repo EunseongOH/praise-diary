@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { DiaryEntry, MonthTheme } from '../data/types';
 import { activeArtworkFor } from './artworkRegistry';
+import { artworkPreparing } from '../content/copy';
 import type { SnowflakePlayback, SnowflakeVariant, SnowflakePreviewGrowth } from './snowflake/SnowflakeArtwork';
 
 /** One integration seam for all monthly graphics, including future releases. */
@@ -19,7 +20,8 @@ export type ArtworkSlotProps = {
   onPlaybackState?: (phase: 'preparing' | 'replaying' | 'settled') => void;
 };
 
-export const snowflakeActive = (theme?: MonthTheme) => activeArtworkFor(theme)?.kind === 'snowflake';
+/** The month has a released renderer (December snowflake, January sheep): screens show it instead of a placeholder. */
+export const artworkActive = (theme?: MonthTheme) => Boolean(activeArtworkFor(theme));
 
 export function ArtworkSlot({ theme, writtenDays, small = false, entries, reducedMotion = false,
   variant = 'home', playback, previewGrowth, onPlaybackState }: ArtworkSlotProps) {
@@ -30,7 +32,7 @@ export function ArtworkSlot({ theme, writtenDays, small = false, entries, reduce
     return <div className={`artwork-slot artwork-slot--${artwork.kind} ${small ? 'artwork-slot--small' : ''}`}
       role={artwork.kind === 'snowflake' ? 'group' : 'img'} aria-label={label} data-written-days={writtenDays} data-artwork-id={artwork.id}>
       <Suspense fallback={writtenDays > 0 ? <div className="snowflake-wait snowflake-wait--suspense" role="status">
-        <span>눈꽃을 준비하고 있어요.</span>
+        <span>{artworkPreparing(theme)}</span>
       </div> : null}>
         <Renderer entries={entries ?? []} reducedMotion={reducedMotion} variant={small ? 'tile' : variant}
           playback={playback} previewGrowth={previewGrowth} onPlaybackState={onPlaybackState} label={label} />

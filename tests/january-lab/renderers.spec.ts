@@ -128,18 +128,20 @@ test('off screen and hidden it stops; leaving the screen frees everything', asyn
   expect(r).toEqual({ got: ['verified'], left: 0 });
 });
 
-test('15일 완성: the saved screen replays day 0 → 15, then the completion study, without a long frame', async ({ page }) => {
+test('15일 완성: the saved screen replays day 0 → 15, then the completion study, without a long frame once it moves', async ({ page }) => {
   test.setTimeout(60000);
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('/january-lab.html?t=0'); await ready(page);
   const r = await page.evaluate(async () => {
     const L = (window as any).__january, box = document.createElement('div'); box.style.width = '360px'; document.body.prepend(box);
-    const es = L.entries().slice(0, 15), log: [string, number][] = [], t0 = performance.now(), gaps: number[] = [];
-    let last = t0, run = true; const tick = (now: number) => { gaps.push(now - last); last = now; if (run) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+    const es = L.entries().slice(0, 15), log: [string, number][] = [], t0 = performance.now(), gaps: [number, number][] = [];
+    let last = t0, run = true; const tick = (now: number) => { gaps.push([now - t0, now - last]); last = now; if (run) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
     const root = L.createRoot(box); root.render(L.createElement(L.SheepArtwork, { entries: es, reducedMotion: false, label: '', variant: 'saved', playback: { kind: 'complete', eventId: es[14].id }, onPlaybackState: (s: string) => log.push([s, Math.round(performance.now() - t0)]) }));
     while (!log.some(([s]) => s === 'settled') && performance.now() - t0 < 30000) await new Promise(f => setTimeout(f, 100));
     run = false; root.unmount(); box.remove();
-    return { log, worst: Math.max(...gaps.slice(3)), frames: gaps.length };
+    // the still before-picture holds while the month's glyph atlas is drawn (mount); the motion starts at 'replaying'
+    const from = log.find(([s]) => s === 'replaying')?.[1] ?? 0, gap = (g: [number, number][]) => Math.round(Math.max(0, ...g.map(x => x[1])));
+    return { log, worst: gap(gaps.filter(([at]) => at > from)), mount: gap(gaps.filter(([at]) => at <= from)), frames: gaps.length };
   });
   console.log(JSON.stringify(r));
   expect(r.log.map(x => x[0])).toEqual(['preparing', 'replaying', 'settled']);
@@ -168,8 +170,14 @@ test('works at every place ArtworkSlot would put it', async ({ page }) => {
   expect(r.log).toEqual(['0:preparing', '0:replaying', '0:settled', '1:settled']); expect(r.grow[0]).toBe('prepared'); expect(r.grow.filter(x => x === 'complete')).toHaveLength(1); expect(errors).toEqual([]);
 });
 
-test('production is untouched: January stays planned, December and shared files are unchanged', () => {
-  const registry = readFileSync('src/graphics/artworkRegistry.ts', 'utf8'); expect(registry).toMatch(/'2027-01\/sheep-v1': \{[^}]*release: 'planned'[^}]*renderer: null/); expect(registry).not.toMatch(/graphics\/sheep|\.\/sheep/);
-  const changed = execFileSync('git', ['diff', '--name-only', 'ff6a9c9', '--', 'src', 'backend', 'design-system', 'index.html', 'firebase.json', 'firestore.rules'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-  expect(changed.filter(f => !/^src\/(graphics\/sheep|dev\/januaryLab)\/|january-code-art\/engine-v10/.test(f))).toEqual([]);
+test('app registry: January is the sheep, December keeps the snowflake, both behind the artwork build flag', () => {
+  const registry = readFileSync('src/graphics/artworkRegistry.ts', 'utf8');
+  expect(registry).toMatch(/'2026-12\/snowflake-v1': \{[^}]*kind: 'snowflake'[^}]*release: 'ready',\s*renderer: SnowflakeRenderer/);
+  expect(registry).toMatch(/'2027-01\/sheep-v1': \{[^}]*kind: 'sheep'[^}]*release: 'ready',\s*renderer: SheepRenderer/);
+  expect(registry).toMatch(/SheepRenderer: ArtworkRenderer \| null = SNOWFLAKE_ARTWORK/);
+  expect(readFileSync('vite.config.ts', 'utf8')).toMatch(/sheep\\\/SheepArtwork\$\/, replacement: '\/src\/graphics\/sheep\/disabled.ts'/);
+  // the engine reads only what ArtworkSlot hands it: no store, backend or analytics import
+  const files = execFileSync('git', ['ls-files', 'src/graphics/sheep'], { encoding: 'utf8' }).split('\n').filter(f => /\.tsx?$/.test(f));
+  const engine = files.filter(f => /from '\.\.\/(\.\.\/)?(data\/(store|backend|realBackend)|analytics)/.test(readFileSync(f, 'utf8')));
+  expect(files.length).toBeGreaterThan(10); expect(engine).toEqual([]);
 });

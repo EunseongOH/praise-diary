@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, graniteEvent, User } from '@apps-in-toss/web-framework';
 import { DraftSyncError, type ArchiveSearchRequest, type CommitReceipt, type EntryIndex, type ReflectionRecord, type WithdrawReason } from '../data/access/contract';
 import type { DiaryBackend, LoadedEntries } from '../data/backend';
@@ -12,7 +12,7 @@ import { DiaryList, type DiaryListVariant } from '../components/content';
 import { DiaryContent } from '../components/DiaryContent';
 import { JarArtwork } from '../components/JarArtwork';
 import { stackCount } from '../graphics/rediscover-motion.mjs';
-import { ArtworkSlot, snowflakeActive } from '../graphics/ArtworkSlot';
+import { ArtworkSlot, artworkActive } from '../graphics/ArtworkSlot';
 import { activeArtworkFor, clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode, type HomeSaveFeedback } from './HomeShell';
@@ -34,9 +34,9 @@ import { LegalDraftScreen } from './LegalDraftScreen';
 import { TrashScreen } from './TrashScreen';
 import { WithdrawScreen } from './WithdrawScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
-import { COPY, deleteImpact, savedMessage } from '../content/copy';
+import { COPY, artworkPreparing, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
-import { SNOWFLAKE_ARTWORK, SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
+import { SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { findPrompt, pickPrompts, type Prompt, type PromptDay } from '../data/prompts';
 import { JOURNEY, JOURNEYS, journeyDraftScope, journeyVisitStore } from '../data/journeyReview';
 import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
@@ -53,6 +53,8 @@ const mainScreens: Screen[] = ['home','rediscover','collection'];
 // UI review only: no permission SDK call and no persistence/dispatch while previewing.
 const REMINDER_UI_PREVIEW = import.meta.env.VITE_REMINDER_UI_PREVIEW === '1' && import.meta.env.VITE_LIVE_TEST !== '1';
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
+/** review builds only: the January options panel (src/dev), never part of a release bundle */
+const JanuaryReviewPanel = JOURNEY === 'january' ? lazy(() => import('../dev/JanuaryReviewPanel')) : null;
 const visitStore = JOURNEY ? journeyVisitStore : {
   getItem: (key: string) => window.localStorage.getItem(key),
   setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
@@ -685,9 +687,9 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     const month = monthOf(writerDate);
     const theme = themeFor(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
-    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? new Date().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
-    // The first confirmed new diary may invite one optional reminder, after the actual snowflake settles.
-    if(total===0 && !closed && theme?.kind==='snowflake' &&
+    const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? readClock().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
+    // The first confirmed new diary may invite one optional reminder, after the month's actual artwork settles.
+    if(total===0 && !closed && artworkActive(theme) &&
        ((backend?.reminder && receipt) || (!backend && REMINDER_UI_PREVIEW)))setReminderOfferEntryId(next.id);
     // The month's other diaries decide the growth. On the server they may not have been read yet: read them now (the new
     // diary is already among them). If that fails, the diary is still saved and the screen shows it without growth.
@@ -726,7 +728,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     if (!receipt) void writer?.discard().catch(() => {});
     setDraftSaved(true);
     setSelectedDay(null);
-    const replay = mode && SNOWFLAKE_ARTWORK && theme?.kind === 'snowflake' && !state.reducedMotion
+    const replay = mode && artworkActive(theme) && !state.reducedMotion
       && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     setArtworkPhase(replay ? 'preparing' : 'settled');
     setStack([]);
@@ -1044,9 +1046,9 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
 
   // What the screen on display needs from the server, read once (see fetchKey).
   const readerId = page.screen==='memory'?drawnId:page.screen==='detail'?page.entryId:pendingDraw?.id;
-  /** Collection tiles need text only for months whose artwork exists (the December snowflake); every other tile is drawn
+  /** Collection tiles need text only for months whose artwork exists (December snowflake, January sheep); every other tile is drawn
    * from the index, which has no text. */
-  const textMonths = allMonths.filter(month => month <= newestMonth && snowflakeActive(themeFor(month)));
+  const textMonths = allMonths.filter(month => month <= newestMonth && artworkActive(themeFor(month)));
   const collectionKeys = ['index', ...textMonths.map(month => `month:${month}`)];
   // ponytail: text for every month that has artwork. Once later months get their own artwork, read lightweight monthly
   // snapshots instead (docs/spec/41), never text for every tile.
@@ -1165,7 +1167,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
         setEntryScenario(null);
       }} />}
     {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
-    {JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
+    {JanuaryReviewPanel ? <Suspense fallback={null}><JanuaryReviewPanel /></Suspense> : JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
     {FULL_FLOW_DEMO && !JOURNEY && <aside className="full-flow-demo-banner">
       검수용 가상 기록 10건을 사용 중이에요. 기존 일기와 초안은 분리되어 있어요.
     </aside>}
@@ -1195,7 +1197,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
         <div className="month-detail-title"><span className="eyebrow">{page.day && formatDay(page.day)}</span><h1 className="page-title">{page.mode === 'complete' && artworkPhase !== 'settled' ? '칭찬을 남겼어요.' : (page.savedText ?? savedMessage(monthTheme,page.mode ?? 'growth'))}</h1></div>
         {page.mode && <div className="illustration-stage"><ArtworkSlot theme={monthTheme} writtenDays={writtenDays(state.entries,currentMonth)} letterCount={artworkEntries(state.entries,currentMonth).length} entries={artworkEntries(state.entries,currentMonth)} letterSource={artworkEntries(state.entries,currentMonth).map(e => e.body).join(' ')} reducedMotion={state.reducedMotion} fromWrittenDays={page.mode === 'growth' || page.mode === 'complete' ? page.previousWrittenDays : undefined} variant="saved" playback={page.entryId ? { kind: page.mode ?? 'growth', eventId: page.entryId } : undefined} onPlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)} /></div>}
         <p className="description text-center">{page.mode ? '칭찬을 잘 남겼어요.' : COPY.write.notInArtwork}</p>
-        {showArtworkWait && artworkPhase === 'preparing' && <p className="saved-artwork-status" role="status">지난 칭찬들이 모여 눈꽃을 피울 준비를 하고 있어요.</p>}
+        {showArtworkWait && artworkPhase === 'preparing' && <p className="saved-artwork-status" role="status">{artworkPreparing(monthTheme, true)}</p>}
         <div className="action-stack"><Button onClick={() => startWrite()}>칭찬 하나 더 남기기</Button><Button variant="secondary" onClick={() => { setStack([]); setPage({screen:'home'}); }}>홈으로 돌아가기</Button></div>
       </div>}
 

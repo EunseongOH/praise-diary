@@ -17,6 +17,7 @@ import { CENTRE, type Camera, type Type } from './render/glyph';
 import { WebGLRenderer } from './render/webgl';
 import { Sculpture, type View } from './sculpture';
 import { slotAt } from './geometry';
+const keysOf = (a: Assignment) => a.glyphs.map(g => ({ glyph: g.glyph, heavy: slotAt(g.slot).layer === 2 }));
 
 export type Status = { renderer: 'canvas' | 'webgl'; reason: string; glyphs: number; days: number; px: number; fps: number };
 export type HostOptions = { type: Type; view: View; live: boolean; gpu: boolean; fps: 30 | 60; atmosphere: boolean; onStatus?: (s: Status) => void; /** lab: replaces the motion (ports of v0.9) */ compose?: (s: Sculpture, t: number, v: View) => Frame };
@@ -52,10 +53,13 @@ export class ArtworkHost {
     return changed;
   }
 
-  /** New diary state. animate: newly placed glyphs arrive; unchanged ones keep their place and motion. */
-  setContent(a: Assignment, animate = false) {
-    this.sculpture = new Sculpture(a, this.sculpture, animate ? this.clock.t : undefined);
-    this.ink(); this.paintAir();
+  /**
+   * New diary state. animate: newly placed glyphs arrive; unchanged ones keep their place and motion.
+   * ahead: the state this one will soon become (the saved screen's after-picture): its glyphs join the atlas now, built once.
+   */
+  setContent(a: Assignment, animate = false, ahead?: Assignment) {
+    this.sculpture = new Sculpture(a, this.sculpture, animate ? this.clock.t : undefined, this.tempo);
+    this.ink(false, ahead ? keysOf(ahead) : []); this.paintAir();
     this.nextCheck = 0; this.redraw(); this.loadFont(); this.prepareGpu(); this.run();
   }
   setOptions(next: Partial<HostOptions>) {
@@ -83,7 +87,7 @@ export class ArtworkHost {
    * Draw the atlas for a coming state now — the finished month before a 0 → 15 replay — so stepping through the days never
    * rebuilds or re-uploads it (each rebuild is 20–60 ms, a visible stall at five days a second).
    */
-  warm(a: Assignment) { if (this.sculpture) this.ink(false, a.glyphs.map(g => ({ glyph: g.glyph, heavy: slotAt(g.slot).layer === 2 }))); }
+  warm(a: Assignment) { if (this.sculpture) this.ink(false, keysOf(a)); }
   private paintAir() { paintAtmosphere(this.air, this.sculpture?.stages ?? 0, this.options.atmosphere, this.options.view.palette); }
   setCamera(c: Camera) { const half = 360 / c.zoom; this.camera = { zoom: c.zoom, x: Math.min(720 - half, Math.max(half, c.x)), y: Math.min(720 - half, Math.max(half, c.y)) }; this.redraw(); }
   setRelief(v: number) { this.relief = v; if (this.gl) this.gl.relief = v; this.redraw(); }

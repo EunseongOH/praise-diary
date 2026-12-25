@@ -6,7 +6,8 @@
  * a real device would have. Release builds compile JOURNEY to null and drop this module's data.
  */
 import type { DiaryEntry, DiaryReflection, PrototypeState } from './types';
-import { currentPreviewTime, monthOf, todayAndYesterday } from '../lib/date';
+import { currentPreviewTime, monthOf, setPreviewClock, todayAndYesterday } from '../lib/date';
+import { JANUARY_LAB_ENTRIES } from '../dev/januaryLab/fixtures';
 
 export const JOURNEYS = {
   new: { label: '신규 사용자', entries: 0, seen: 'none' },
@@ -18,14 +19,23 @@ export const JOURNEYS = {
   'no-gpu': { label: '그래픽 미지원 (SVG)', entries: 10, seen: 'month' },
   reduce: { label: '움직임 줄이기', entries: 10, seen: 'none' },
   'new-month': { label: '새로운 달 첫 진입', entries: 6, seen: 'first' },
+  january: { label: '1월 붉은 양과 해', entries: 0, seen: 'month' },
 } as const;
 export type Journey = keyof typeof JOURNEYS;
 
 const isJourney = (value: string | null): value is Journey => value !== null && Object.hasOwn(JOURNEYS, value);
 const requested = () => typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('journey');
+/** The .ait for phones opens without an address of its own: which scenario it starts in is set when it is built. */
+const FALLBACK: string | null = import.meta.env.VITE_JOURNEY_DEFAULT ?? null;
 export const JOURNEY: Journey | null = import.meta.env.VITE_JOURNEY_REVIEW === '1' && import.meta.env.VITE_BACKEND !== 'firebase'
-  ? ((value: string | null) => isJourney(value) ? value : 'new')(requested()) : null;
+  ? ((value: string | null) => isJourney(value) ? value : isJourney(FALLBACK) ? FALLBACK : 'new')(requested()) : null;
 export const JOURNEY_NO_GPU = JOURNEY === 'no-gpu';
+/**
+ * `?journey=january&days=N` (0–30): the clock is January 2027, N dates of the lab's fictional January diaries are written
+ * (1st … Nth) and the next save is day N + 1. days=0 is the 1st with only December written: the new-month introduction.
+ */
+export const JANUARY_DAYS = JOURNEY === 'january' ? Math.min(30, Math.max(0, Math.floor(Number(new URLSearchParams(location.search).get('days')) || 0))) : 0;
+if (JOURNEY === 'january') setPreviewClock(new Date(JANUARY_DAYS ? `2027-01-${String(JANUARY_DAYS + 1).padStart(2, '0')}T10:00:00+09:00` : '2027-01-01T09:00:00+09:00'));
 
 const prefix = `praise-diary:journey:${JOURNEY}:`;
 export const journeyStorageKey = prefix + 'state:v1';
@@ -72,7 +82,7 @@ function journeyReflections(entries: DiaryEntry[]): DiaryReflection[] {
 /** The scenario's starting state; after that, the tab keeps whatever the reviewer does in its own key. */
 export function journeyState(base: PrototypeState, today: string): PrototypeState {
   const spec = JOURNEYS[JOURNEY ?? 'new'];
-  const entries = journeyEntries(spec.entries, today);
+  const entries = JOURNEY === 'january' ? [...journeyEntries(6, '2026-12-24'), ...JANUARY_LAB_ENTRIES.slice(0, JANUARY_DAYS)] : journeyEntries(spec.entries, today);
   return { ...base, entries, reflections: journeyReflections(entries), reducedMotion: JOURNEY === 'reduce' };
 }
 
@@ -92,7 +102,9 @@ if (JOURNEY) {
       if (seen !== 'none') journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:first', '1');
       if (seen === 'month') {
         const month = monthOf(todayAndYesterday(currentPreviewTime(), 0).today);
-        journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:month:' + month, '1');
+        // January on its 1st: December was seen, January not yet (the new-month introduction)
+        if (JOURNEY === 'january') journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:month:2026-12', '1');
+        if (JOURNEY !== 'january' || JANUARY_DAYS > 0) journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:month:' + month, '1');
       }
       if (seen !== 'none') journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:home-hint', '1');
     }

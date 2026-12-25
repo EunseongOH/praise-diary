@@ -175,6 +175,13 @@ export function savedMessage(theme: MonthTheme | undefined, mode: 'growth' | 'ad
   return snow ? '눈꽃이 조금 더 피어났어요.' : '붉은 양이 조금 더 자랐어요.';
 }
 
+/** While a monthly artwork is being prepared (renderer loading; the save replay getting ready). */
+export function artworkPreparing(theme: MonthTheme | undefined, afterSave = false): string {
+  if (theme?.kind === 'sheep') return afterSave ? '지난 칭찬들이 모여 붉은 양과 해를 그릴 준비를 하고 있어요.' : '붉은 양과 해를 준비하고 있어요.';
+  if (theme?.kind === 'snowflake') return afterSave ? '지난 칭찬들이 모여 눈꽃을 피울 준비를 하고 있어요.' : '눈꽃을 준비하고 있어요.';
+  return afterSave ? '지난 칭찬들이 모여 작품을 그릴 준비를 하고 있어요.' : '작품을 준비하고 있어요.';
+}
+
 export function deleteImpact(theme: MonthTheme | undefined, lastOnDate: boolean, inArtwork = true): string {
   if (!inArtwork) return '작품에 담기지 않은 일기라 작품은 그대로예요.';
   if (!lastOnDate) return '이 일기를 삭제하면 그래픽에서 해당 글자가 사라져요.';
