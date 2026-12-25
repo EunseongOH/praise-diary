@@ -18,7 +18,8 @@ function load(file, injectedRequire=()=>{throw Error('unexpected require')}){
  return module.exports;
 }
 const dates=load('lib/date.ts');
-const store=load('data/store.ts',name=>name==='../lib/date'?dates:name==='./journeyReview'?{JOURNEY:null}:undefined); // release builds: no review scenario
+const themeData=load('data/themes.ts');
+const store=load('data/store.ts',name=>name==='../lib/date'?dates:name==='./themes'?themeData:name==='./journeyReview'?{JOURNEY:null}:undefined); // release builds: no review scenario
 const art=load('graphics/progress.ts');
 const at=(s)=>new Date(s);
 assert.equal(dates.serviceDate(at('2027-01-01T01:00:00+09:00'),0),'2027-01-01','default midnight begins Jan 1');
@@ -129,6 +130,25 @@ assert.equal(JSON.stringify(groupsB),JSON.stringify({archived:['2027-01','2026-1
 assert.equal(themes.shiftMonth('2026-12',1),'2027-01');
 assert.equal(JSON.stringify(themes.collectionGroups(catalog,'2027-01',new Set(),'A').archived),JSON.stringify(['2027-01']));
 console.log('PASS — V02 collection variants and calendar rollover');
+
+// February 2027 offers two artworks: none until one is chosen, and stored choices are checked.
+{
+  const flower='2027-02/forget-me-not-v1',moon='2027-02/moon-rabbit-v1';
+  assert.equal(themes.themesFor('2027-02').length,2);
+  assert.equal(themes.themeFor('2027-02'),undefined);
+  assert.equal(themes.themeFor('2027-02',{'2027-02':moon}).title,'달토끼');
+  assert.equal(themes.themeFor('2027-01',{'2027-01':moon}).kind,'sheep','a month with one artwork ignores choices');
+  assert.equal(JSON.stringify(themes.validChoices({'2027-02':flower,'2027-01':'2027-01/sheep-v1','2027-03':moon})),JSON.stringify({'2027-02':flower}));
+  assert.equal(JSON.stringify([null,'x',{'2027-02':'other'}].map(themes.validChoices)),'[{},{},{}]');
+  for(const kind of ['forget-me-not','moon-rabbit']){
+    const theme=themes.themesFor('2027-02').find(t=>t.kind===kind),say=(before,after,mode='growth')=>copy.selectSavedCopy({theme,mode,beforeDays:before,afterDays:after,postGoalCounter:0}).text;
+    assert.equal(new Set(Array.from({length:14},(_,i)=>say(i,i+1))).size,14,kind+': every day has its own line');
+    assert.ok(say(14,15,'complete').startsWith('차곡차곡 모은 다정함이 '));
+    assert.ok(!/눈꽃|양/.test(baseCopy.savedMessage(theme,'growth')+baseCopy.deleteImpact(theme,true)+baseCopy.artworkPreparing(theme)));
+  }
+  assert.deepEqual(['물망초','보름달','눈꽃'].map(w=>baseCopy.withParticle(w,'으로','로')),['물망초로','보름달로','눈꽃으로']);
+}
+console.log('PASS — choosing between two monthly artworks');
 
 // New diaries may be dated from the first allowed date to today in Korea. The day boundary only changes the suggestion.
 const march={earliest:'2027-03-01',latest:'2027-03-20'};

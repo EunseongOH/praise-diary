@@ -13,6 +13,7 @@ import { DraftSyncError, type ArchiveSearchItem, type EntryIndex, type EntryReco
 import { fromFirestoreDocument } from './access/providerCodecs';
 import type { DiaryBackend, LoadedEntries } from './backend';
 import { WithdrawnAccount } from './withdrawnAccount';
+import { MONTH_THEMES, themesFor, validChoices } from './themes';
 import { SERVICE_START, monthOf, serviceDate } from '../lib/date';
 
 
@@ -57,9 +58,12 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged, o
   };
   const joinMonth = monthOf(earliestEntryDate ?? SERVICE_START);
   const keys = { first: `${joinMonth}/first-visit`, home: `${joinMonth}/home-hint`, month: `${startMonth}/entry-intro` };
-  const [first, homeHint, month, start, entryTotal] = await Promise.all([
+  // Read only once such a month has come. If it cannot be read the app still opens: choosing again finds the earlier choice.
+  const offersChoice = MONTH_THEMES.some(theme => theme.month <= startMonth && themesFor(theme.month).length > 1);
+  const [first, homeHint, month, start, entryTotal, chosen] = await Promise.all([
     repository.hasSeenArtwork(keys.first), repository.hasSeenArtwork(keys.home), repository.hasSeenArtwork(keys.month),
-    loadRange(startMonth + '-01', startMonth + '-31'), repository.countEntries()]);
+    loadRange(startMonth + '-01', startMonth + '-31'), repository.countEntries(),
+    offersChoice ? repository.listArtworkChoices().catch(() => ({})) : {}]);
   if (!isCurrentUser()) throw Error('The account changed during sign-in.');
   onAuthStateChanged(auth, () => { if (!isCurrentUser()) onAccountChanged(); });
 
@@ -111,6 +115,8 @@ export async function connectBackend({ auth, db, apiBaseUrl, onAccountChanged, o
     listReflections: id => repository.listReflections(id),
     readCount: () => repository.reads,
     visit: { first, month, homeHint, mark: kind => repository.markArtworkSeen(keys[kind]) },
+    artworkChoices: validChoices(chosen),
+    chooseArtwork: (month, key) => repository.chooseArtwork(month, key),
     async scope() {
       if (!isCurrentUser()) throw Error('draft_identity_changed');
       return `uid:${uid}`;

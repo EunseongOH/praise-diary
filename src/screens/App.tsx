@@ -13,7 +13,7 @@ import { DiaryContent } from '../components/DiaryContent';
 import { JarArtwork } from '../components/JarArtwork';
 import { stackCount } from '../graphics/rediscover-motion.mjs';
 import { ArtworkSlot, artworkActive } from '../graphics/ArtworkSlot';
-import { activeArtworkFor, clearArtworkCaches } from '../graphics/artworkRegistry';
+import { activeArtworkFor, choosableThemes, clearArtworkCaches } from '../graphics/artworkRegistry';
 import { SandboxSnowflakeQA } from './SandboxSnowflakeQA';
 import { HomeShell, type HomeMode, type HomeSaveFeedback } from './HomeShell';
 import { EntryExperience, markEntrySeen, reviewEntryMonth, reviewEntryScenario, type EntryScenario } from './EntryExperience';
@@ -34,19 +34,20 @@ import { LegalDraftScreen } from './LegalDraftScreen';
 import { TrashScreen } from './TrashScreen';
 import { WithdrawScreen } from './WithdrawScreen';
 import { CollectionScreen, MonthlyGraphicDetail, LockedMonthDetail, GraphicIdeaForm } from './CollectionScreen';
-import { COPY, artworkPreparing, deleteImpact, savedMessage } from '../content/copy';
+import { ArtworkChoiceScreen, ChooseBeforeSave } from './ArtworkChoice';
+import { CHOICE, COPY, artworkPreparing, deleteImpact, savedMessage } from '../content/copy';
 import { selectSavedCopy } from '../content/savedCopy';
 import { SNOWFLAKE_REVIEW } from '../graphics/snowflake/flags';
 import { findPrompt, pickPrompts, type Prompt, type PromptDay } from '../data/prompts';
 import { JOURNEY, JOURNEYS, journeyDraftScope, journeyVisitStore } from '../data/journeyReview';
 import { FULL_FLOW_DEMO, initialState, loadState, saveState, writtenDays, artworkEntries, artworkFields, monthEntries, chooseDifferentEntry, reflectionsFor, upsertReflection, removeReflection, removeDiary, reflectionCounts } from '../data/store';
-import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor } from '../data/themes';
-import type { DiaryEntry, MonthId, PrototypeState } from '../data/types';
+import { MONTH_THEMES, UPCOMING_MONTHS, shiftMonth, themeFor, themesFor } from '../data/themes';
+import type { DiaryEntry, MonthId, MonthTheme, PrototypeState } from '../data/types';
 import { makeId } from '../lib/id';
 import { currentWriteCountBand, reminderChoice, shortDurationBucket, track } from '../analytics/events';
 import { SERVICE_START, currentPreviewTime, defaultEntryDate, formatDay, formatMonth, isMonthClosed, isWritable, koreanClock, monthOf, relativeDay, serviceDate, shortDay, todayAndYesterday, type EntryWindow } from '../lib/date';
 
-type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'saved' | 'settings' | 'boundary' | 'reminder' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
+type Screen = 'home' | 'rediscover' | 'memory' | 'collection' | 'month' | 'graphic' | 'list' | 'detail' | 'write' | 'choose' | 'saved' | 'settings' | 'boundary' | 'reminder' | 'locked-month' | 'idea' | 'records' | 'trash' | 'withdraw' | 'support' | 'legal';
 /** On the saved screen, no `mode` means the diary's month had already closed: its artwork did not change and is not drawn. */
 type Page = { screen: Screen; month?: MonthId; entryId?: string; editId?: string; mode?: 'growth' | 'addition' | 'complete'; previousWrittenDays?: number; day?: string; from?: Screen; savedText?: string; legal?: 'terms' | 'privacy'; fromNotice?: boolean };
 const mainScreens: Screen[] = ['home','rediscover','collection'];
@@ -54,7 +55,8 @@ const mainScreens: Screen[] = ['home','rediscover','collection'];
 const REMINDER_UI_PREVIEW = import.meta.env.VITE_REMINDER_UI_PREVIEW === '1' && import.meta.env.VITE_LIVE_TEST !== '1';
 // Sandbox first-run markers are device-local and never used as authentication or proof of consent.
 /** review builds only: the January options panel (src/dev), never part of a release bundle */
-const JanuaryReviewPanel = JOURNEY === 'january' ? lazy(() => import('../dev/JanuaryReviewPanel')) : null;
+const ReviewPanel = JOURNEY === 'january' ? lazy(() => import('../dev/JanuaryReviewPanel'))
+  : JOURNEY === 'february' ? lazy(() => import('../dev/FebruaryReviewPanel')) : null;
 const visitStore = JOURNEY ? journeyVisitStore : {
   getItem: (key: string) => window.localStorage.getItem(key),
   setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
@@ -94,8 +96,15 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
       boundaryHour: backend.preferences.boundaryHour, reducedMotion: backend.preferences.reducedMotion,
       // Ten diaries saved before the unlock was recorded: recorded now (below). It is permanent.
       letterDrawUnlockedAt: backend.preferences.rediscoverUnlockedAt ?? (backend.entryTotal >= 10 ? new Date(backend.now()).toISOString() : null),
-      postGoalCopyCounter: backend.preferences.postGoalCopyCounter }
+      postGoalCopyCounter: backend.preferences.postGoalCopyCounter, artworkChoices: backend.artworkChoices }
     : loadState());
+  // A month may offer several artworks (February 2027). Which one is this person's is part of the state; the ref lets a save
+  // that has just chosen one continue with it.
+  const choicesRef = useRef(state.artworkChoices ?? {});
+  const themeOf = (month: string) => themeFor(month, choicesRef.current);
+  /** The artworks this month still waits to be chosen from (empty: nothing to choose). */
+  const openChoice = (month: string): MonthTheme[] => themeOf(month) ? [] : choosableThemes(month);
+  const [choosingToSave, setChoosingToSave] = useState(false);
   // ---- Real server: what has been read so far. The demo keeps every diary in memory, so everything is loaded there. ----
   const [entryTotal, setEntryTotal] = useState(() => backend?.entryTotal ?? 0);
   const total = backend ? entryTotal : state.entries.length;
@@ -416,7 +425,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
   const isUnlocked = Boolean(state.letterDrawUnlockedAt);
   const currentEntry = page.entryId ? state.entries.find(e => e.id === page.entryId) : undefined;
   const currentMonth = page.month ?? todayMonth;
-  const monthTheme = themeFor(currentMonth);
+  const monthTheme = themeOf(currentMonth);
   const activeMainTab: MainTab = mainScreens.includes(page.screen) ? page.screen as MainTab : 'home';
   useEffect(() => {
     // The home React shell exists behind onboarding; it is not a visible home visit until onboarding ends.
@@ -424,10 +433,24 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
       track('dj_screen_viewed',{screen:page.screen as 'home'|'write'|'rediscover'|'collection'|'list'|'month'|'graphic'|'legal'});
   },[backend,page.screen,entryScenario]);
 
-  const persist = (next: PrototypeState) => {
+  const persist = (value: PrototypeState) => {
+    const next = { ...value, artworkChoices: choicesRef.current };
     if (!backend && !saveState(next)) { setToast('저장하지 못했어요. 다시 시도해 주세요.'); return false; }
     forgetSearches(searchCache);
     setState(next); return true;
+  };
+  /** Saved first, shown afterwards. A choice is never changed: if another device chose before, that one is used. */
+  const chooseArtwork = async (month: MonthId, theme: MonthTheme): Promise<boolean> => {
+    let key = theme.artworkKey!;
+    if (backend) { try { key = await backend.chooseArtwork(month, key); } catch { return false; } }
+    const kept = choosableThemes(month).find(item => item.artworkKey === key);
+    if (!kept) return false;
+    const next = { ...choicesRef.current, [month]: key };
+    if (!backend && !saveState({ ...state, artworkChoices: next })) return false;
+    choicesRef.current = next;
+    setState(current => ({ ...current, artworkChoices: next }));
+    if (kept !== theme) setToast(CHOICE.kept(kept.title));
+    return true;
   };
   /** One server write at a time from the buttons below; a second tap is ignored instead of racing the first. */
   const busyRef = useRef(false);
@@ -500,6 +523,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     if (confirmDelete) { setConfirmDelete(null); return; }
     if (deleteAllStage !== 0) { setDeleteAllStage(0); return; }
     if (noticeOpen) { setNoticeOpen(false); return; }
+    if (choosingToSave) { setChoosingToSave(false); return; }
     if (dateOpen) { setDateOpen(false); return; }
     if (leaveWriting) { setLeaveWriting(false); return; }
     if (draftToRestore) { setDraftToRestore(null); return; }
@@ -632,16 +656,20 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     // The other device's version is offered next. Only the draft in this popup was discarded.
     if (keptOther) void discarded.then(() => openOrAsk(edit)); else openWriter(edit);
   };
-  const saveEntry = async (afterNotice = false) => {
+  /** choice: 'ask' = a month waiting for its artwork asks first; 'settled' = chosen just now, or left for later. */
+  const saveEntry = async (afterNotice = false, choice: 'ask' | 'settled' = 'ask') => {
     const writer = draftWriter.current;
     if (!writerBody.trim() || savingRef.current) return;
     setWriteSaveError(null);
     const now = readClock(), { entryWindow } = datesAt(now);
     if (!page.editId && !isWritable(writerDate, entryWindow)) { setToast(windowText(entryWindow)); return; }
     // A user tap, NOT the automatic retry after accepting first-save privacy/terms.
-    if (backend && !afterNotice) track('dj_writer_save_attempted',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',entry_context:writerOrigin.current});
+    if (backend && !afterNotice && choice === 'ask') track('dj_writer_save_attempted',{mode:page.editId?'edit':'new',first_record:!page.editId&&total===0?'yes':'no',entry_context:writerOrigin.current});
     // The privacy notice comes before the first save on the server. The text on screen stays as it is.
     if (backend?.notice.required && backend.notice.confirmed !== backend.notice.required) { setNoticeOpen(true); return; }
+    // Only a diary that will be part of the artwork asks: not an edit, and not a month that has closed.
+    const willClose = isMonthClosed(writerDate, serviceDate(now, state.boundaryHour)) || monthOf(writerDate) < (state.artworkClosedBefore ?? '');
+    if (choice === 'ask' && !page.editId && !willClose && openChoice(monthOf(writerDate)).length) { setChoosingToSave(true); return; }
     let receipt: CommitReceipt | undefined;
     if (writer?.commit) {
       // Locked until the answer arrives: nothing typed or tapped now could be lost or cancel the save.
@@ -668,8 +696,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
       } finally { savingRef.current = false; setSaving(false); }
     }
     // With a backend, only the server decides this. The demo copies its rule.
-    const closed = receipt ? receipt.artworkClosed
-      : isMonthClosed(writerDate, serviceDate(now, state.boundaryHour)) || monthOf(writerDate) < (state.artworkClosedBefore ?? '');
+    const closed = receipt ? receipt.artworkClosed : willClose;
     if (receipt) changed();
     if (page.editId) {
       const edited = state.entries.find(entry => entry.id === page.editId);
@@ -685,7 +712,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
       setToast('수정한 내용을 저장했어요.'); return;
     }
     const month = monthOf(writerDate);
-    const theme = themeFor(month);
+    const theme = themeOf(month);
     // A diary can be saved independently of the monthly renderer/theme availability.
     const next: DiaryEntry = { id: receipt?.entryId ?? writer?.current().draftId ?? makeId(), createdAt: receipt?.createdAt ?? readClock().toISOString(), entryDate: writerDate, title: writerTitle.trim() || undefined, body: writerBody.trim(), referencePrompt: selectedPromptText, ...artworkFields(undefined, closed), ...(receipt ? { revision: receipt.revision } : {}) };
     // The first confirmed new diary may invite one optional reminder, after the month's actual artwork settles.
@@ -1012,7 +1039,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     home: COPY.appName, rediscover: '꺼내보기', memory: '꺼내보기', collection: '도감',
     month: formatMonth(currentMonth), graphic: formatMonth(currentMonth), list: page.day ? `${formatDay(page.day)}의 칭찬` : page.month ? `${formatMonth(page.month)}의 칭찬` : '내가 남긴 칭찬',
     detail: '칭찬일기', write: page.editId ? '칭찬 수정하기' : COPY.write.title, saved: '칭찬 남기기',
-    settings: '설정', boundary: '하루가 바뀌는 시간', reminder: '칭찬 기록 알림', 'locked-month': formatMonth(currentMonth),
+    settings: '설정', boundary: '하루가 바뀌는 시간', reminder: '칭찬 기록 알림', choose: CHOICE.homeTitle(currentMonth), 'locked-month': formatMonth(currentMonth),
     idea: '그래픽 제안하기', records: '기록 관리', trash: COPY.trash.title, support: '문의하기', legal: page.legal === 'privacy' ? '개인정보 처리방침' : '이용약관',
   };
   const isTabPage = mainScreens.includes(page.screen);
@@ -1048,7 +1075,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
   const readerId = page.screen==='memory'?drawnId:page.screen==='detail'?page.entryId:pendingDraw?.id;
   /** Collection tiles need text only for months whose artwork exists (December snowflake, January sheep); every other tile is drawn
    * from the index, which has no text. */
-  const textMonths = allMonths.filter(month => month <= newestMonth && artworkActive(themeFor(month)));
+  const textMonths = allMonths.filter(month => month <= newestMonth && artworkActive(themeOf(month)));
   const collectionKeys = ['index', ...textMonths.map(month => `month:${month}`)];
   // ponytail: text for every month that has artwork. Once later months get their own artwork, read lightweight monthly
   // snapshots instead (docs/spec/41), never text for every tile.
@@ -1100,7 +1127,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
   // Only log a real, registered artwork in a fully loaded visible home (never a loading placeholder).
   useEffect(() => {
     if (backend && !entryScenario && page.screen==='home' && homeMode==='art' && homeStatus===undefined &&
-        recordedDays.size>0 && activeArtworkFor(themeFor(viewMonth)))
+        recordedDays.size>0 && activeArtworkFor(themeOf(viewMonth)))
       track('dj_artwork_viewed',{artwork_surface:'home',month_relation:viewMonth===newestMonth?'current':'past'});
   },[backend,entryScenario,page.screen,homeMode,homeStatus,recordedDays.size,viewMonth,newestMonth]);
   /** All diaries, newest first, as far as they have been read: nothing older is skipped. */
@@ -1146,7 +1173,7 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
       <ReminderOfferDialog onChoose={()=>{setReminderOfferVisible(false);navigate({screen:'reminder'});}}
         onDismiss={()=>setReminderOfferVisible(false)}/>}
 
-    {entryScenario && <EntryExperience scenario={entryScenario} theme={themeFor(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
+    {entryScenario && <EntryExperience scenario={entryScenario} choosesNext={openChoice(todayMonth).length > 0} theme={themeOf(reviewEntryMonth(window.location.search, viewMonth))} reducedMotion={window.matchMedia('(prefers-reduced-motion: reduce)').matches}
       artworkReducedMotion={state.reducedMotion}
       onStageFinished={(stage, elapsedMs) => { if (backend) track('dj_onboarding_stage_finished',{
         entry_scenario:entryScenario ?? undefined,onboarding_stage:stage,duration_bucket:shortDurationBucket(elapsedMs)}); }}
@@ -1159,22 +1186,26 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
       onFinish={(artworkIntroduced, method, variant, endingStage) => {
         if (backend) track('dj_onboarding_finished',{entry_scenario:entryScenario ?? undefined,completion_method:method,flow_variant:variant,onboarding_stage:endingStage});
         if (!new URLSearchParams(window.location.search).has('entryScenario')) markEntrySeen(todayMonth, artworkIntroduced);
+        // A month with several artworks opens with the choice instead of an introduction, once.
+        const choose = (entryScenario === 'first' || entryScenario === 'new-month') && openChoice(todayMonth).length > 0;
+        const introduced = artworkIntroduced || choose;
         if (backend) {
           void backend.visit.mark('first').catch(() => {});
           // Unsupported future artworks must remain eligible for a real introduction later.
-          if (artworkIntroduced) void backend.visit.mark('month').catch(() => {});
-        } else if (sandboxEntryEnabled) markDeviceEntrySeen(visitStore, todayMonth, artworkIntroduced);
+          if (introduced) void backend.visit.mark('month').catch(() => {});
+        } else if (sandboxEntryEnabled) markDeviceEntrySeen(visitStore, todayMonth, introduced);
         setEntryScenario(null);
+        if (choose) { setStack([{ screen: 'home' }]); setPage({ screen: 'choose', month: todayMonth }); }
       }} />}
-    {page.screen !== 'home' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
-    {JanuaryReviewPanel ? <Suspense fallback={null}><JanuaryReviewPanel /></Suspense> : JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
+    {page.screen !== 'home' && page.screen !== 'choose' && !isReader && !isArchiveF && <AppBar title={pageTitle[page.screen]} onBack={showBack && !nativeNav ? back : undefined}/>}
+    {ReviewPanel ? <Suspense fallback={null}><ReviewPanel /></Suspense> : JOURNEY && <p className="journey-review-badge" role="note">검수 · {JOURNEYS[JOURNEY].label}</p>}
     {FULL_FLOW_DEMO && !JOURNEY && <aside className="full-flow-demo-banner">
       검수용 가상 기록 10건을 사용 중이에요. 기존 일기와 초안은 분리되어 있어요.
     </aside>}
     <main className={`app-content ${!isTabPage ? 'app-content--no-tabs' : ''} ${page.screen === 'home' ? 'app-content--home-integrated' : ''} ${page.screen==='write'?'app-content--writer':''} ${isArchiveF?'app-content--archive-f':''}`} id="main-content">
       {page.screen === 'home' && <HomeShell month={viewMonth} months={homeMonths} mode={homeMode} today={today} window={entryWindow}
         selectedDay={homeDay} onSelectDay={setSelectedDay}
-        theme={themeFor(viewMonth)} recordedDays={recordedDays} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
+        theme={themeOf(viewMonth)} planned={themesFor(viewMonth).length > 0} choices={openChoice(viewMonth)} onChoose={() => navigate({screen:'choose',month:viewMonth})} recordedDays={recordedDays} artwork={artworkEntries(state.entries, viewMonth)} reducedMotion={state.reducedMotion}
         status={homeStatus} onRetry={() => retry(homeKey)}
         saveFeedback={homeFeedback?.month === viewMonth ? homeFeedback : null}
         onSavePlaybackState={phase => setArtworkPhase(current => current === phase ? current : phase)}
@@ -1187,6 +1218,13 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
         onAllEntries={() => navigate({screen:'list'})}
         onArt={() => navigate({screen:'graphic',month:viewMonth})}
         onIdea={() => {setMonthIdea(''); setIdeaError(false); navigate({screen:'idea',month:viewMonth});}}/>}
+
+      {page.screen === 'choose' && <ArtworkChoiceScreen month={currentMonth} themes={choosableThemes(currentMonth)} reducedMotion={state.reducedMotion} onLater={back}
+        onChoose={async theme => {
+          if (!await chooseArtwork(currentMonth, theme)) return false;
+          setStack([]); setHomeMonth(currentMonth === todayMonth ? null : currentMonth); setHomeMode('art'); setPage({ screen: 'home' }); window.scrollTo(0, 0);
+          return true;
+        }}/>}
 
       {page.screen === 'write' && <WriterLayout saving={saving} saveError={writeSaveError} editing={Boolean(page.editId)} date={writerDate} today={today} window={entryWindow} dateOpen={dateOpen} onDateOpen={setDateOpen} onDate={value=>{setWriteSaveError(null);setWriterDate(value);setPromptDay(relativeDay(value,today));}}
         title={writerTitle} titleOpen={writerTitleOpen} onTitle={value=>{setWriteSaveError(null);setWriterTitle(value);}} onTitleOpen={setWriterTitleOpen} body={writerBody} onBody={value=>{setWriteSaveError(null);setWriterBody(value);}}
@@ -1228,8 +1266,9 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
             onMore:()=>void loadArchivePage(),onRetry:()=>{retry('all');retry('page');if(!archiveCursor.floor||loads.page==='failed')void loadArchivePage();}}:{})}/>)
           :page.day&&statusOf(`day:${page.day}`)?loadingView(`day:${page.day}`):<DiaryList variant={listVariant==='F'?'A':listVariant} reflectionCounts={noteCounts} entries={page.day ? state.entries.filter(e => e.entryDate === page.day) : page.month ? monthEntries(state.entries,page.month) : state.entries} onOpen={entry => navigate({ screen:'detail', entryId:entry.id })} emptyContent={<EmptyState title="아직 남긴 칭찬이 없어요." description="오늘의 작은 칭찬부터 시작해 볼까요?" action={<Button onClick={() => startWrite()}>칭찬일기 남기러 가기</Button>} />} />}
       </Stack>}
-      {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} onOpen={openMonth}/>)}
+      {page.screen === 'collection' && (collectionWait ? loadingView(collectionWait) : <CollectionScreen months={allMonths} current={newestMonth} entries={collectionEntries} reducedMotion={state.reducedMotion} choices={state.artworkChoices} onOpen={openMonth}/>)}
       {(page.screen === 'month'||page.screen === 'graphic') && (statusOf(`month:${currentMonth}`) ? loadingView(`month:${currentMonth}`) : <MonthlyGraphicDetail month={currentMonth} entries={state.entries} reducedMotion={state.reducedMotion}
+        choices={state.artworkChoices} onChoose={() => navigate({screen:'choose',month:currentMonth})}
         onViewed={()=>{ if (backend) track('dj_artwork_viewed',{artwork_surface:'detail',month_relation:currentMonth===newestMonth?'current':'past'}); }}
         onList={()=>navigate({screen:'list',month:currentMonth})}/>)}
       {page.screen === 'locked-month' && <LockedMonthDetail month={currentMonth} onIdea={()=>{setMonthIdea('');setIdeaError(false);navigate({screen:'idea',month:currentMonth})}}/>}
@@ -1275,7 +1314,13 @@ export default function App({ backend, initialIntent = null }: { backend?: Diary
     </div>}
     {isTabPage && <BottomNavigation active={activeMainTab} onChange={toTab} />}
     {toast && <Toast message={toast} />}
-    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeFor(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} ${backend ? COPY.trash.deleteNote : '덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.'}`} confirmLabel="삭제하기" danger onConfirm={() => void deleteOne()} onCancel={() => setConfirmDelete(null)} />}
+    {confirmDelete && <Dialog title="이 일기를 삭제할까요?" description={`${deleteImpact(themeOf(monthOf(entryToDelete?.entryDate ?? today)),lastOnDate,!entryToDelete?.artworkExcluded)} ${backend ? COPY.trash.deleteNote : '덧붙인 마음도 함께 삭제되며, 되돌릴 수 없어요.'}`} confirmLabel="삭제하기" danger onConfirm={() => void deleteOne()} onCancel={() => setConfirmDelete(null)} />}
+    {choosingToSave && page.screen === 'write' && <ChooseBeforeSave themes={openChoice(monthOf(writerDate))} onBack={() => setChoosingToSave(false)}
+      onWithout={() => { setChoosingToSave(false); void saveEntry(true, 'settled'); }}
+      onChoose={async theme => {
+        if (!await chooseArtwork(monthOf(writerDate), theme)) return false;
+        setChoosingToSave(false); void saveEntry(true, 'settled'); return true;
+      }}/>}
     {leaveWriting && <Dialog title="작성을 그만할까요?" description="아직 저장하지 않은 내용이 사라질 수 있어요." confirmLabel="작성 그만하기" danger onConfirm={confirmLeave} onCancel={() => setLeaveWriting(false)} />}
     {draftToRestore && <Dialog {...restoreCopy(draftToRestore)} onConfirm={resumeDraft}
       onCancel={startNewAfterDraft} onDismiss={() => setDraftToRestore(null)} />}

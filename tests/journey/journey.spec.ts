@@ -318,3 +318,18 @@ test('1월 검수 패널: 주소를 치지 않고 날 수를 골라 그 상태�
   await expect(page.getByText('14일의 칭찬')).toBeVisible();
   expect(new URL(page.url()).searchParams.get('host')).toBe('toss');
 });
+
+test('2월 검수 패널: 주소를 치지 않고 날 수와 작품을 골라 그 상태를 연다', async ({ page }) => {
+  await page.goto('/?journey=february&days=0&reset=1&host=toss');
+  await page.getByRole('button', { name: '2월 검수' }).click();
+  const pick = async (label: string, option: string) => {
+    await page.getByRole('combobox', { name: label }).click();
+    await page.getByRole('option', { name: option }).click();
+  };
+  await pick('이미 쓴 날', '14일 · 다음 저장 = 15일째 완성 연출');
+  await pick('고른 작품', '달토끼');
+  await page.getByRole('button', { name: '이 상태로 열기' }).click();
+  await expect(page.locator('.home-artwork-stage [data-february="moon-rabbit"] canvas').first()).toBeAttached({ timeout: 20_000 });
+  await expect(page.getByText('14일의 칭찬')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('host')).toBe('toss');
+});

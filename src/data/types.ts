@@ -23,6 +23,9 @@ export type DiaryReflection = {
 
 export type GraphicIdea = { id: string; month: MonthId; text: string; createdAt: string };
 
+/** month → artworkKey, for months that offer several artworks. A choice is made once and never changes. */
+export type ArtworkChoices = Readonly<Partial<Record<MonthId, string>>>;
+
 export type PrototypeState = {
   entries: DiaryEntry[];
   reflections: DiaryReflection[];
@@ -33,6 +36,7 @@ export type PrototypeState = {
   /** Months before this one were closed by an earlier day boundary. A later boundary never reopens them. */
   artworkClosedBefore?: MonthId;
   reducedMotion: boolean;
+  artworkChoices?: ArtworkChoices;
   ideas: GraphicIdea[];
 };
 

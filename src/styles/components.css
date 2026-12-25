@@ -651,3 +651,33 @@
 /* Legal help references are real in-app navigation actions, not inert text. */
 .legal-document__support-link{display:inline-flex;align-items:center;min-height:var(--touch);padding:0 var(--space-1);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .legal-document__support-link:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:2px}
+
+/* A month with several artworks: choosing one (ArtworkChoice.tsx). Selection = brighter, thicker border + heavier name, no icon. */
+.artwork-choice{display:flex;flex-direction:column;align-items:center;text-align:center;word-break:keep-all;min-height:calc(100dvh - 2 * var(--space-6));padding-top:var(--space-2)}
+.artwork-choice__title,.artwork-choice__name{margin:0;font:400 var(--type-page)/var(--leading-display) var(--font-artwork)}
+.artwork-choice__name{font-size:1.375rem}
+.artwork-choice__note{margin:var(--gap-text) 0 0;color:var(--muted);font:400 .875rem/1.6 var(--font-body)}
+.artwork-choice__stage{width:min(100%,350px,42dvh);margin-top:var(--space-2)}
+.artwork-choice__stage .entry-experience__preview{width:100%;aspect-ratio:1}
+.artwork-choice__stage .artwork-slot{width:100%}
+.artwork-choice__options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);width:100%;margin-top:var(--space-5)}
+.artwork-choice__option{display:flex;align-items:center;gap:var(--space-2);min-height:72px;padding:9px 13px 9px 9px;border:1px solid var(--line);border-radius:var(--radius-md);background:transparent;color:var(--muted);font:500 1rem/1.5 var(--font-body);cursor:pointer;text-align:start}
+.artwork-choice__option[aria-pressed=true]{padding:8px 12px 8px 8px;border:2px solid var(--accent);background:var(--surface);color:var(--ink);font-weight:var(--weight-emphasis)}
+.artwork-choice__option:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:2px}
+.artwork-choice__picture{display:block;flex:none;width:54px;aspect-ratio:1}
+.artwork-choice__picture .artwork-slot{width:100%}
+.artwork-choice__end{display:flex;flex-direction:column;align-items:center;width:100%;margin-top:auto;padding-top:var(--space-4)}
+.artwork-choice__end>.ui-button--full{margin-top:var(--space-3)}
+.artwork-choice__error{margin:0;text-wrap:balance;color:var(--danger);font:400 .875rem/1.5 var(--font-body)}
+.dialog .artwork-choice__error{color:var(--danger);font-size:.875rem}
+.dialog .artwork-choice__options{gap:var(--space-2);margin-top:var(--space-2)}
+.dialog .artwork-choice__option{flex-direction:column;gap:var(--gap-text);padding:9px 9px 11px;border-color:var(--menu-border);border-radius:var(--space-3);background:var(--background);text-align:center}
+.dialog .artwork-choice__option[aria-pressed=true]{padding:8px 8px 10px;border-color:var(--accent)}
+.dialog .artwork-choice__picture{width:100%;max-width:150px}
+.artwork-not-chosen{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-3);min-width:0;width:100%;text-align:center;word-break:keep-all}
+.artwork-not-chosen p{margin:0}
+.artwork-not-chosen__pictures{display:flex;justify-content:center;gap:var(--space-3);width:100%}
+.artwork-not-chosen__pictures .artwork-choice__picture{flex:0 1 auto;width:min(168px,45%,max(64px,calc(var(--home-stage-size,400px) - 112px)))}
+.artwork-not-chosen__action{min-height:var(--touch);padding:0 var(--space-5);border:1px solid var(--accent);border-radius:var(--radius-md);background:transparent;color:var(--accent);font:500 1rem/1.5 var(--font-body);cursor:pointer}
+.artwork-not-chosen__action:focus-visible{outline:var(--focus-width) solid var(--focus);outline-offset:2px}
+.artwork-choice .dialog{text-align:start}

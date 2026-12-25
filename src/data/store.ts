@@ -1,4 +1,5 @@
 import type { DiaryEntry, DiaryReflection, MonthId, PrototypeState } from './types';
+import { validChoices } from './themes';
 import { currentPreviewTime, monthOf, todayAndYesterday } from '../lib/date';
 import { reviewEntries } from '../graphics/snowflake/reviewScenario';
 import { JOURNEY, journeyState, journeyStorageKey } from './journeyReview';
@@ -88,6 +89,7 @@ export function loadState(): PrototypeState {
           boundaryHour: [0, 1, 2, 3, 4].includes(Number(value.boundaryHour)) ? Number(value.boundaryHour) : 0,
           ...(/^\d{4}-\d{2}$/.test(String(value.artworkClosedBefore)) ? { artworkClosedBefore: value.artworkClosedBefore } : {}),
           reducedMotion: Boolean(value.reducedMotion),
+          artworkChoices: validChoices(value.artworkChoices),
           ideas: value.ideas,
         });
       }

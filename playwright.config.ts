@@ -6,9 +6,9 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({testDir:'./tests/e2e',workers:1,reporter:'line',use:{browserName:'chromium',reducedMotion:'reduce'},
  ...(process.argv.includes('@shots')?{}:{grepInvert:/@shots/}),
  projects:[
-  {name:'app',testIgnore:/(^|[\\/])(snowflake|january)-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4173'}},
+  {name:'app',testIgnore:/(^|[\\/])(snowflake|january|february)-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4173'}},
   {name:'snowflake',testMatch:/(^|[\\/])snowflake-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4175',reducedMotion:'no-preference'}},
-  {name:'january',testMatch:/(^|[\\/])january-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4177',reducedMotion:'no-preference'}},
+  {name:'january',testMatch:/(^|[\\/])(january|february)-[^\\/]*\.spec\.ts$/,use:{baseURL:'http://127.0.0.1:4177',reducedMotion:'no-preference'}},
  ],
  webServer:[
   // Its own build in dist-e2e/, so the result never depends on what last wrote dist/ (bundle:ait:review rewrites it).

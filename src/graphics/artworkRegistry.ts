@@ -1,7 +1,8 @@
 import { lazy } from 'react';
 import type { ComponentType } from 'react';
 import type { DiaryEntry, MonthTheme } from '../data/types';
-import { DECEMBER_PREVIEW_ENTRIES, JANUARY_PREVIEW_ENTRIES } from '../data/brandPreviewFixtures';
+import { DECEMBER_PREVIEW_ENTRIES, FEBRUARY_PREVIEW_ENTRIES, JANUARY_PREVIEW_ENTRIES } from '../data/brandPreviewFixtures';
+import { themesFor } from '../data/themes';
 import { SNOWFLAKE_ARTWORK } from './snowflake/flags';
 import type { SnowflakeVariant, SnowflakePlayback, SnowflakePreviewGrowth } from './snowflake/SnowflakeArtwork';
 
@@ -50,6 +51,14 @@ const SheepRenderer: ArtworkRenderer | null = SNOWFLAKE_ARTWORK
   ? lazy(() => import('./sheep/SheepArtwork').then(module => ({ default: module.SheepArtwork })))
   : null;
 
+const ForgetMeNotRenderer: ArtworkRenderer | null = SNOWFLAKE_ARTWORK
+  ? lazy(() => import('./february/ForgetMeNot').then(module => ({ default: module.ForgetMeNot })))
+  : null;
+const MoonRabbitRenderer: ArtworkRenderer | null = SNOWFLAKE_ARTWORK
+  ? lazy(() => import('./february/MoonRabbit').then(module => ({ default: module.MoonRabbit })))
+  : null;
+const FEBRUARY_WORDS = ['작은 것을 돌본 하루', '먼저 안부를 물은 나', '솔직하게 물어본 용기', '나를 위해 떼어 둔 시간', '쉬어 준 것도 잘한 일', '나에게도 다정했다'];
+
 async function prefetchSnowflakePreview(reducedMotion: boolean): Promise<void> {
   const [{ requestState }, { toEngine }] = await Promise.all([
     import('./snowflake/snapshots'),
@@ -91,6 +100,15 @@ const artworkRegistry: Readonly<Record<string, ArtworkRegistration>> = Object.fr
       prefetch: async () => { await import('./sheep/SheepArtwork'); }, // nothing to precompute: the engine lays out 15 days in a few ms
     },
   },
+  // February has two artworks. Each person keeps one of them (themes.ts, artworkChoices).
+  '2027-02/forget-me-not-v1': {
+    id: '2027-02/forget-me-not-v1', kind: 'forget-me-not', version: 1, release: 'ready', renderer: ForgetMeNotRenderer,
+    preview: { entries: FEBRUARY_PREVIEW_ENTRIES, days: FEBRUARY_PREVIEW_ENTRIES.length, words: FEBRUARY_WORDS, prefetch: async () => { await import('./february/ForgetMeNot'); } },
+  },
+  '2027-02/moon-rabbit-v1': {
+    id: '2027-02/moon-rabbit-v1', kind: 'moon-rabbit', version: 1, release: 'ready', renderer: MoonRabbitRenderer,
+    preview: { entries: FEBRUARY_PREVIEW_ENTRIES, days: FEBRUARY_PREVIEW_ENTRIES.length, words: FEBRUARY_WORDS, prefetch: async () => { await import('./february/MoonRabbit'); } },
+  },
 });
 
 /** A legacy snowflake theme with no artworkKey can still resolve its original December artwork. */
@@ -116,4 +134,10 @@ export function previewFor(theme?: MonthTheme): { artwork: ArtworkRegistration; 
   if (!artwork || !preview || preview.days <= 0 ||
     new Set(preview.entries.map(entry => entry.entryDate)).size !== preview.days) return null;
   return { artwork, preview };
+}
+
+/** The artworks a person can really choose from this month: at least two, all of them drawable in this build. Else empty. */
+export function choosableThemes(month: string): MonthTheme[] {
+  const themes = themesFor(month);
+  return themes.length > 1 && themes.every(activeArtworkFor) ? themes : [];
 }

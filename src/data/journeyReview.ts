@@ -8,6 +8,7 @@
 import type { DiaryEntry, DiaryReflection, PrototypeState } from './types';
 import { currentPreviewTime, monthOf, setPreviewClock, todayAndYesterday } from '../lib/date';
 import { JANUARY_LAB_ENTRIES } from '../dev/januaryLab/fixtures';
+import { FEBRUARY_REVIEW_ENTRIES } from '../dev/februaryEntries';
 
 export const JOURNEYS = {
   new: { label: '신규 사용자', entries: 0, seen: 'none' },
@@ -20,6 +21,7 @@ export const JOURNEYS = {
   reduce: { label: '움직임 줄이기', entries: 10, seen: 'none' },
   'new-month': { label: '새로운 달 첫 진입', entries: 6, seen: 'first' },
   january: { label: '1월 붉은 양과 해', entries: 0, seen: 'month' },
+  february: { label: '2월 작품 고르기', entries: 0, seen: 'month' },
 } as const;
 export type Journey = keyof typeof JOURNEYS;
 
@@ -36,6 +38,14 @@ export const JOURNEY_NO_GPU = JOURNEY === 'no-gpu';
  */
 export const JANUARY_DAYS = JOURNEY === 'january' ? Math.min(30, Math.max(0, Math.floor(Number(new URLSearchParams(location.search).get('days')) || 0))) : 0;
 if (JOURNEY === 'january') setPreviewClock(new Date(JANUARY_DAYS ? `2027-01-${String(JANUARY_DAYS + 1).padStart(2, '0')}T10:00:00+09:00` : '2027-01-01T09:00:00+09:00'));
+
+/**
+ * `?journey=february&days=N` (0–27) `&art=forget-me-not|moon-rabbit`: the clock is February 2027, N dates are written and the next
+ * save is day N + 1. Without `art` nothing is chosen yet; days=0 is the 1st: the choice opens by itself.
+ */
+export const FEBRUARY_DAYS = JOURNEY === 'february' ? Math.min(27, Math.max(0, Math.floor(Number(new URLSearchParams(location.search).get('days')) || 0))) : 0;
+if (JOURNEY === 'february') setPreviewClock(new Date(`2027-02-${String(FEBRUARY_DAYS + 1).padStart(2, '0')}T10:00:00+09:00`));
+const februaryChoice = () => { const art = new URLSearchParams(location.search).get('art'); return art === 'forget-me-not' || art === 'moon-rabbit' ? { '2027-02': `2027-02/${art}-v1` } as const : {}; };
 
 const prefix = `praise-diary:journey:${JOURNEY}:`;
 export const journeyStorageKey = prefix + 'state:v1';
@@ -82,8 +92,9 @@ function journeyReflections(entries: DiaryEntry[]): DiaryReflection[] {
 /** The scenario's starting state; after that, the tab keeps whatever the reviewer does in its own key. */
 export function journeyState(base: PrototypeState, today: string): PrototypeState {
   const spec = JOURNEYS[JOURNEY ?? 'new'];
-  const entries = JOURNEY === 'january' ? [...journeyEntries(6, '2026-12-24'), ...JANUARY_LAB_ENTRIES.slice(0, JANUARY_DAYS)] : journeyEntries(spec.entries, today);
-  return { ...base, entries, reflections: journeyReflections(entries), reducedMotion: JOURNEY === 'reduce' };
+  const entries = JOURNEY === 'january' ? [...journeyEntries(6, '2026-12-24'), ...JANUARY_LAB_ENTRIES.slice(0, JANUARY_DAYS)]
+    : JOURNEY === 'february' ? [...JANUARY_LAB_ENTRIES.slice(0, 6), ...FEBRUARY_REVIEW_ENTRIES.slice(0, FEBRUARY_DAYS)] : journeyEntries(spec.entries, today);
+  return { ...base, entries, reflections: journeyReflections(entries), reducedMotion: JOURNEY === 'reduce', ...(JOURNEY === 'february' ? { artworkChoices: februaryChoice() } : {}) };
 }
 
 /** Before the app reads anything: `&reset=1` starts the scenario again; a first open pre-sets the visit markers. */
@@ -104,7 +115,8 @@ if (JOURNEY) {
         const month = monthOf(todayAndYesterday(currentPreviewTime(), 0).today);
         // January on its 1st: December was seen, January not yet (the new-month introduction)
         if (JOURNEY === 'january') journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:month:2026-12', '1');
-        if (JOURNEY !== 'january' || JANUARY_DAYS > 0) journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:month:' + month, '1');
+        if (JOURNEY === 'february') journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:month:2027-01', '1');
+        if ((JOURNEY !== 'january' || JANUARY_DAYS > 0) && (JOURNEY !== 'february' || FEBRUARY_DAYS > 0)) journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:month:' + month, '1');
       }
       if (seen !== 'none') journeyVisitStore.setItem('dajeongrok:sandbox-visit:v1:home-hint', '1');
     }

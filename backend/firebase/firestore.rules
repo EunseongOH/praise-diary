@@ -102,6 +102,18 @@ service cloud.firestore {
           && key == request.resource.data.artworkKey.replace('/', '__')
           && text(request.resource.data.seenAt, 40);
       }
+
+      // The artwork chosen for a month that offers several. Created once: no update and no delete, also for the owner.
+      match /artworkChoices/{month} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && shape(request.resource.data, ['ownerId', 'month', 'artworkKey', 'chosenAt'], [])
+          && request.resource.data.ownerId == uid && request.resource.data.month == month
+          && month.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
+          && text(request.resource.data.artworkKey, 100)
+          && request.resource.data.artworkKey.matches('^20[0-9]{2}-[0-9]{2}/[a-z0-9-]+$')
+          && request.resource.data.artworkKey[0:7] == month
+          && text(request.resource.data.chosenAt, 40);
+      }
     }
   }
 }

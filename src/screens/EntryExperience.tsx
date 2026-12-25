@@ -50,8 +50,10 @@ export function reviewEntryMonth(search: string, actualMonth: string): string {
   return requested && /^20\d{2}-(0[1-9]|1[0-2])$/.test(requested) ? requested : actualMonth;
 }
 
-export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, theme, onFinish, onStage, onStageFinished, onArtworkPrepared }: {
+export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion = false, choosesNext = false, theme, onFinish, onStage, onStageFinished, onArtworkPrepared }: {
   scenario: EntryScenario; reducedMotion: boolean; artworkReducedMotion?: boolean;
+  /** The month's artwork is chosen right after this: a new visitor still reads what the app is, then chooses. */
+  choosesNext?: boolean;
   theme?: MonthTheme; onFinish: (artworkIntroduced: boolean, method: 'automatic' | 'skip' | 'escape', variant: 'short' | 'full', endingStage: Phase) => void;
   onStage?: (phase: Phase, variant: 'short' | 'full') => void;
   onStageFinished?: (phase: Phase, elapsedMs: number) => void;
@@ -61,7 +63,8 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
   // The user's setting affects only monthly artwork, not the introductory copy or the 3D jar.
   const artworkStill = reducedMotion || artworkReducedMotion;
   // A month without a live artwork gets the short greeting: never misrepresent an unavailable preview as finished.
-  const short = scenario === 'return' || scenario === 'empty-return' || !supportedArtwork;
+  const introOnly = choosesNext && scenario === 'first';
+  const short = scenario === 'return' || scenario === 'empty-return' || (!supportedArtwork && !introOnly);
   const [phase, setPhase] = useState<Phase>('brand');
   const [growthReady, setGrowthReady] = useState(false);
   const [growthFailed, setGrowthFailed] = useState(false);
@@ -142,17 +145,17 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
       return () => window.clearTimeout(safety);
     }
     const wait = index ? durations[index]! : Math.max(0, durations[0]! - brandShown);
-    const next = phases[index + 1];
+    const next = introOnly && phase === 'intro' ? undefined : phases[index + 1];
     const t = window.setTimeout(() => next ? advanceTo(next) : finishRef.current(), wait);
     return () => window.clearTimeout(t);
-  }, [scenario, reducedMotion, artworkStill, theme?.artworkKey, supportedArtwork, short, phase, growthReady, growthFailed]);
+  }, [scenario, reducedMotion, artworkStill, theme?.artworkKey, supportedArtwork, short, phase, growthReady, growthFailed, introOnly]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); finishRef.current('escape'); } };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
   }, []);
   const advance = () => {
-    if (reducedMotion && !short && phase === 'brand') { advanceTo('hold'); return; }
+    if (reducedMotion && !short && phase === 'brand') { advanceTo(introOnly ? 'intro' : 'hold'); return; }
     finish('skip');
   };
   const newMonth = scenario === 'new-month';
@@ -201,7 +204,7 @@ export function EntryExperience({ scenario, reducedMotion, artworkReducedMotion 
       </div>}
     </div>
     <button ref={skipRef} type="button" className="entry-experience__skip" onClick={advance}>
-      {reducedMotion ? (!short && phase === 'brand' ? '다음' : '홈으로') : '건너뛰기'}
+      {reducedMotion ? (!short && phase === 'brand' ? '다음' : introOnly ? '작품 고르기' : '홈으로') : '건너뛰기'}
     </button>
   </section>, document.body);
 }

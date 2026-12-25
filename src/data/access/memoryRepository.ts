@@ -1,6 +1,6 @@
 import type { DiaryReflection, MonthId } from '../types.ts';
 import { DiaryAccessError, makeEntryIndex } from './contract.ts';
-import { DEFAULT_PREFERENCES, assertArtworkKey, assertDate, assertId, assertText, assertYear, compareEntries, cursorAfter, editReflection, isSameCreate, nextPreferences, parsePage } from './validation.ts';
+import { DEFAULT_PREFERENCES, assertArtworkChoice, assertArtworkKey, assertDate, assertId, assertText, assertYear, compareEntries, cursorAfter, editReflection, isSameCreate, nextPreferences, parsePage } from './validation.ts';
 import type { CursorPage, DiaryRepository, EntryDraft, EntryEdit, EntryRecord, PageRequest, PreferencesEdit, ReflectionRecord, UserPreferences } from './contract.ts';
 
 /** TEST/REVIEW ONLY. This is not real authentication or a production persistence engine.
@@ -11,10 +11,11 @@ type UserBucket = {
   reflections: Map<string, ReflectionRecord>;
   preferences: UserPreferences;
   seenArtwork: Set<string>;
+  artworkChoices: Map<string, string>;
 };
 function freshBucket(): UserBucket {
   return {
-    entries: new Map(), reflections: new Map(), seenArtwork: new Set(),
+    entries: new Map(), reflections: new Map(), seenArtwork: new Set(), artworkChoices: new Map(),
     preferences: { ...DEFAULT_PREFERENCES },
   };
 }
@@ -106,6 +107,12 @@ class ScopedMemoryRepository implements DiaryRepository {
   async markArtworkSeen(artworkKey: string) {
     assertArtworkKey(artworkKey);
     this.bucket.seenArtwork.add(artworkKey);
+  }
+  async listArtworkChoices() { return Object.fromEntries(this.bucket.artworkChoices); }
+  async chooseArtwork(month: MonthId, artworkKey: string) {
+    assertArtworkChoice(month, artworkKey);
+    if (!this.bucket.artworkChoices.has(month)) this.bucket.artworkChoices.set(month, artworkKey);
+    return this.bucket.artworkChoices.get(month)!;
   }
 }
 export class MemoryRepositoryTestDatabase {
