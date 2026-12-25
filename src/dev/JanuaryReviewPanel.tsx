@@ -1,4 +1,5 @@
-/** Review builds only (`?journey=january`): open January in the real app with any number of dates already written. */
+/** Review builds only (`?journey=january`): open January in the real app with any number of dates already written.
+ *  This is how a phone in the Toss app reaches these states (`npm run bundle:ait:january-qa`). */
 import { useState } from 'react';
 import { CompactSelect } from '../components/ui';
 import { JANUARY_DAYS } from '../data/journeyReview';
@@ -12,7 +13,11 @@ const dayLabel = (n: number) => n === 0 ? '0일 · 1월 1일 첫 방문 (새 달
 export default function JanuaryReviewPanel() {
   const [open, setOpen] = useState(false);
   const [days, setDays] = useState(String(JANUARY_DAYS));
-  const go = () => location.assign(`${location.pathname}?${new URLSearchParams({ journey: 'january', days, reset: '1' })}`);
+  const go = () => {
+    const q = new URLSearchParams(location.search); // whatever the host app put in the address stays
+    q.set('journey', 'january'); q.set('days', days); q.set('reset', '1');
+    location.assign(`${location.pathname}?${q}`);
+  };
   return <aside className="january-review" aria-label="1월 작품 검수">
     <button type="button" className="january-review__toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
       1월 검수
@@ -25,7 +30,7 @@ export default function JanuaryReviewPanel() {
           options={Array.from({ length: 31 }, (_, n) => ({ value: String(n), label: dayLabel(n) }))} />
       </div>
       <p className="january-review__note">가상 일기만 쓰고 서버에 보내지 않아요. 고른 상태로 처음부터 열려요.</p>
-      <button type="button" className="ui-button ui-button--primary" onClick={go}>이대로 보기</button>
+      <button type="button" className="ui-button ui-button--primary" onClick={go}>이 상태로 열기</button>
     </div>}
   </aside>;
 }
