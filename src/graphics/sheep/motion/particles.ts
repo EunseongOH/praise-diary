@@ -4,12 +4,11 @@
  * a soft pull home beyond it, separation between neighbours, and the silhouette distance field as the only wall. There is no
  * closed track, so there is no loop seam, and the wall redirects velocity instead of resetting the position.
  */
-import { CELL, DRAWN, GRID, TAU, clamp, fields, hash, sample, smooth, type Slot } from '../geometry';
+import { CELL, GRID, SLOTS, TAU, clamp, fields, hash, sample, smooth, type Slot } from '../geometry';
 import type { MotionParams } from './frame';
 
 export const STEP = 1 / 30;
 const MODES = Array.from({ length: 6 }, (_, i) => { const a = i * 1.07 + 0.35, k = [0.016, 0.021, 0.028, 0.037, 0.05, 0.066][i]!; return { kx: Math.cos(a) * k, ky: Math.sin(a) * k, w: [0.21, -0.27, 0.33, -0.24, 0.39, -0.31][i]!, a: [1, 0.95, 0.8, 0.65, 0.5, 0.35][i]! / k, p: hash(i, 51) * TAU }; });
-/** fastest a particle may swim, units per second (about four times the average of the liveliest motion) */ const TOP = 48;
 const SEPARATE = 15, CELLS = Math.ceil(720 / SEPARATE);
 
 /** Distance to the nearest structural glyph at rest: lines only (`bands` false), or lines and the bands winding around them. */
@@ -18,7 +17,7 @@ export function railField(bands = false) {
   let r = rails.get(bands);
   if (r) return r;
   r = new Float32Array(GRID * GRID).fill(26); rails.set(bands, r);
-  for (const s of DRAWN) if ((s.layer === 2 || (bands && s.side)) && !s.particle && s.kind !== 'sun') {
+  for (const s of SLOTS) if ((s.layer === 2 || (bands && s.side)) && !s.particle && s.kind !== 'sun') {
     const X = s.x / CELL, Y = s.y / CELL, R = 13;
     for (let y = Math.max(0, Math.floor(Y - R)); y <= Math.min(GRID - 1, Y + R); y++) for (let x = Math.max(0, Math.floor(X - R)); x <= Math.min(GRID - 1, X + R); x++) {
       const d = Math.hypot(x + 0.5 - X, y + 0.5 - Y) * CELL; if (d < r[y * GRID + x]!) r[y * GRID + x] = d;
@@ -84,7 +83,6 @@ export class Particles {
       const R = railField(true), rail = sample(R, X, Y), clear = s.size * 0.55 + 6;
       if (rail < clear) { const rx = sample(R, X + 2, Y) - sample(R, X - 2, Y), ry = sample(R, X, Y + 2) - sample(R, X, Y - 2), g = Math.sqrt(rx * rx + ry * ry) || 1, k = 60 * (1 - rail / clear); ax += (rx / g) * k; ay += (ry / g) * k; }
       let wx = (vx[i]! + ax * 1.5 * STEP) * damp, wy = (vy[i]! + ay * 1.5 * STEP) * damp;
-      const fast = Math.sqrt(wx * wx + wy * wy); if (fast > TOP) { wx *= TOP / fast; wy *= TOP / fast; } // squeezed between two curls: never a visible hop
       let nx = X + wx * STEP * start, ny = Y + wy * STEP * start;
       const margin = Math.min(c.margin, c.rest), dist = sample(c.field, nx, ny);
       if (dist < margin + 7) {

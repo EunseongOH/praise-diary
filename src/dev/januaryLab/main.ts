@@ -8,8 +8,9 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './lab.css';
 import type { DiaryEntry } from '../../data/types';
 import { assign, glyphKey, graphemesOf, type LatePolicy } from '../../graphics/sheep/assign';
-import { DRAWN, EYE_SLOT, SLOTS, fields, sample } from '../../graphics/sheep/geometry';
+import { SLOTS, fields, sample } from '../../graphics/sheep/geometry';
 import { Sculpture } from '../../graphics/sheep/sculpture';
+import { EYE_SLOT } from '../../graphics/sheep/refine';
 import { ArtworkHost, type HostOptions } from '../../graphics/sheep/host';
 import type { PaletteId } from '../../graphics/sheep/lighting';
 import { PRESETS, type PresetId } from '../../graphics/sheep/motion/frame';
@@ -107,4 +108,4 @@ if (q.get('surfaces') === '1') for (const [variant, width] of surfaces) {
 content(); sync(); if (q.has('t')) seek(Number(q.get('t')));
 declare global { interface Window { __january: unknown } }
 // for tests/january-lab
-window.__january = { hosts, seek, pause, assign, entries: () => entries, studyEntries: STUDY_ENTRIES, EYE_SLOT, ArtworkHost, SheepArtwork, sheepOptions, Sculpture, PRESETS, legacyCompose, fields, sample, SLOTS, DRAWN, graphemesOf, glyphKey, createElement, createRoot, set: (id: string, v: string | boolean) => { const x = el(id); if (typeof v === 'boolean') x.checked = v; else x.value = v; x.dispatchEvent(new Event('input')); } };
+window.__january = { hosts, seek, pause, assign, entries: () => entries, studyEntries: STUDY_ENTRIES, EYE_SLOT, ArtworkHost, SheepArtwork, sheepOptions, Sculpture, PRESETS, legacyCompose, fields, sample, SLOTS, graphemesOf, glyphKey, createElement, createRoot, set: (id: string, v: string | boolean) => { const x = el(id); if (typeof v === 'boolean') x.checked = v; else x.value = v; x.dispatchEvent(new Event('input')); } };

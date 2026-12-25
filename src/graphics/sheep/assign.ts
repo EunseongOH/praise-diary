@@ -7,7 +7,8 @@
  * instead of renumbering every region after it.
  */
 import type { DiaryEntry } from '../../data/types';
-import { AIR_BASE, AIR_DAYS, AIR_PER, DRAWN, EYE_SLOT, SLOTS, STAGES, hash, type Slot } from './geometry';
+import { AIR_BASE, AIR_DAYS, AIR_PER, SLOTS, STAGES, hash, type Slot } from './geometry';
+import { EYE_SLOT, stageOf } from './refine';
 
 export type SheepEntry = Pick<DiaryEntry, 'id' | 'entryDate' | 'createdAt' | 'body' | 'artworkExcluded'>;
 export type Glyph = { slot: number; glyph: string; entryId: string; offset: number };
@@ -39,8 +40,8 @@ export type Assignment = { days: number; stages: number; dates: string[]; glyphs
 /** study: the v0.9 / v0.9.1 comparison — punctuation kept and the study's glyph order (the M4–M6 ports must match those files) */
 export type AssignOptions = { late?: LatePolicy; study?: boolean };
 
-const byStage = (slots: readonly Slot[]) => { const m = Array.from({ length: STAGES + 1 }, () => [] as Slot[]); for (const s of slots) m[s.stage]!.push(s); return m.map(list => [...list.filter(s => !s.ghost), ...list.filter(s => s.ghost)]); };
-const stageSlots = byStage(SLOTS.filter(s => !s.fleece));
+const byStage = (stage: (s: Slot) => number) => { const m = Array.from({ length: STAGES + 1 }, () => [] as Slot[]); for (const s of SLOTS) m[stage(s)]!.push(s); return m.map(list => [...list.filter(s => !s.ghost), ...list.filter(s => s.ghost)]); };
+const stageSlots = byStage(s => s.stage);
 /** New engine: lines, rings, rays and bands take the diary's sentences first, in order; fill and particles take what follows. */
 const reading = (s: Slot) => (s.ghost ? 3 : s.particle ? 2 : s.layer === 2 || s.side ? 0 : 1);
 /**
@@ -63,7 +64,7 @@ function readingOrder(list: Slot[]) {
   }
   return [...out, ...rest];
 }
-const stageLines = byStage(DRAWN).map(readingOrder);
+const stageLines = byStage(stageOf).map(readingOrder);
 /** How much a grapheme looks like an open round eye: ㅇ above and below, a flat vowel between (응 5, 옹 5, 오 3), 0/o 5. */
 function roundness(g: string) {
   if (/^[0oOㅇ○●◯⭕]$/u.test(g)) return 5;
@@ -103,7 +104,7 @@ export function assign(entries: readonly SheepEntry[], { late = 'hold', study = 
   if (late !== 'hold') for (let d = STAGES; d < dates.length; d++) {
     const chars = text.get(dates[d]!)!.flat(), share = d - STAGES;
     if (late === 'flurry') { if (share < AIR_DAYS) chars.slice(0, AIR_PER).forEach((c, j) => glyphs.push({ slot: AIR_BASE + share * AIR_PER + j, ...c })); }
-    else if (late === 'density') DRAWN.filter(s => s.reserve && lateShare(s) && shareOf(s) === share).sort(byPriority).slice(0, chars.length).forEach((s, i) => glyphs.push({ slot: s.i, ...chars[i]! }));
+    else if (late === 'density') SLOTS.filter(s => s.reserve && lateShare(s) && shareOf(s) === share).sort(byPriority).slice(0, chars.length).forEach((s, i) => glyphs.push({ slot: s.i, ...chars[i]! }));
     else repeated.filter(g => shareOf(SLOTS[glyphs[g]!.slot]!) === share).slice(0, chars.length).forEach((g, i) => { glyphs[g] = { slot: glyphs[g]!.slot, ...chars[i]! }; });
   }
   return { days: dates.length, stages, dates, glyphs };
