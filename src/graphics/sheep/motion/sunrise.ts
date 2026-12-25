@@ -6,7 +6,7 @@
 import { RINGS, STAGES, clamp, mix, smooth, type Slot } from '../geometry';
 import { ringOf } from './solar';
 
-const FIRST = 10, LIFT = [74, 56, 39, 24, 11, 0]; // world units below the final place, days 10 … 15
+const FIRST = 10, LIFT = [66, 53, 39, 24, 11, 0]; // world units below the final place, days 10 … 15
 /** how far below its final place the sun rests on a day (before day 10: just under the back) */
 export const sunkAt = (stages: number) => (stages < FIRST ? 118 : LIFT[Math.min(stages, STAGES) - FIRST]!);
 

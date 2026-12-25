@@ -11,8 +11,8 @@ import { sunkAt } from './motion/sunrise';
 export const MATERIALS = ['wool', 'curl', 'band', 'drift', 'face', 'horn', 'ring', 'ringBand', 'ray'] as const;
 export type Material = (typeof MATERIALS)[number];
 export function materialOf(s: Slot): number {
-  const m: Material = s.kind === 'sun' ? (s.role === 'ray' ? 'ray' : s.side ? 'ringBand' : 'ring') : s.particle ? 'drift' : s.kind === 'horn' ? 'horn'
-    : s.kind === 'face' || s.kind === 'ear' ? 'face' : s.side ? 'band' : s.layer < 2 ? 'drift' : s.role === 'curl' ? 'curl' : 'wool';
+  const m: Material = s.kind === 'sun' ? (s.role === 'ray' ? 'ray' : s.side ? 'ringBand' : 'ring') : s.particle ? 'drift' : s.kind === 'horn' || (s.fleece && s.kind === 'leg' && s.role === 'detail') ? 'horn'
+    : s.kind === 'face' || s.kind === 'ear' || (s.fleece && s.kind === 'leg') ? 'face' : s.side ? 'band' : s.layer < 2 ? 'drift' : s.role === 'curl' ? 'curl' : 'wool';
   return MATERIALS.indexOf(m);
 }
 

@@ -3,12 +3,12 @@
  * frame, so old and new motion can be compared on the same renderer at the same time. tests/january-lab checks every glyph against
  * the original files. Not imported by src/graphics/sheep. C1–C4 keep the v0.9 material; C5+ are lit by the new lighting.
  */
-import { OUTLINES, SLOTS, SUN_X, SUN_Y, TAU, clamp, hash, mix, slotAt, smooth, type Kind, type Slot } from '../../graphics/sheep/geometry';
+import { SLOTS, STUDY_OUTLINES as OUTLINES, SUN_X, SUN_Y, TAU, clamp, hash, mix, slotAt, smooth, type Kind, type Slot } from '../../graphics/sheep/geometry';
 import { V9, hexLab, labRgb, lightFrame, materialOf, paletteTable } from '../../graphics/sheep/lighting';
 import { sortFrame, type Frame } from '../../graphics/sheep/motion/frame';
 import type { Sculpture, View } from '../../graphics/sheep/sculpture';
 
-/** the studies' own slots: the new engine's reshaped legs (refine.ts) are not part of them */
+/** the studies' own slots */
 const raws = new WeakMap<Sculpture, Slot[]>();
 const rawOf = (sc: Sculpture) => { let r = raws.get(sc); if (!r) raws.set(sc, (r = sc.glyphs.map(g => slotAt(g.slot)))); return r; };
 
@@ -145,4 +145,4 @@ export function legacyCompose(id: LegacyId) {
     sortFrame(f, sc.sun); return f;
   };
 }
-export const LEGACY_SLOTS = SLOTS.filter(s => !s.ghost).length;
+export const LEGACY_SLOTS = SLOTS.filter(s => !s.fleece && !s.ghost).length;

@@ -1,9 +1,11 @@
 /**
  * January "red sheep and sun" — sculpture data. Pure (no DOM), so it runs in Node tests and gives the same result on every device.
- * The slots are the v0.9.1 sculpture, baked by scripts/bake-january-slots.mjs; nothing here is ever painted as an outline.
+ * Two baked tables, one index space: slots.json (v0.9.1 study: the sun of every engine, and the old sheep that only the M4–M6
+ * ports still draw) and sheep.json (the fleece of curled tufts, scripts/bake-january-sheep.mjs). Nothing here is painted as an outline.
  * World units: the 720 × 720 design square of the study.
  */
-import table from './slots.json';
+import study from './slots.json';
+import fleece from './sheep.json';
 
 export const WORLD = 720, SUN_X = 484, SUN_Y = 198, RINGS = [45, 63, 82, 103, 124] as const;
 export const TAU = Math.PI * 2;
@@ -22,22 +24,30 @@ export type Slot = {
   /** auxiliary band: which side of its centre line it rests on (0 = not a band) and how far */ side: number; radius: number;
   reserve: boolean; particle: boolean; ring: boolean; ghost: boolean;
   /** free-flying glyph of a record date after the 15th (AIR), never part of the form */ air: boolean;
+  /** the sheep in use (false: the sun and the old study sheep) */ fleece: boolean;
+  /** the day a tuft in front covers this letter (0 = never) */ until: number;
   /** resting depth and the surface normal of the rounded body */ z: number; snx: number; sny: number; snz: number;
 };
 
-export const SLOTS: readonly Slot[] = table.id.map((id, i) => {
-  const at = (k: 'x' | 'y' | 'rot' | 'size' | 'alpha' | 'layer' | 'group' | 'stage' | 'nx' | 'ny' | 't' | 'len' | 'side' | 'radius' | 'flags') => table[k][i]!;
+type Table = Omit<typeof study, 'id' | 'source' | 'count'>;
+const read = (table: Table, i: number, index: number, id: number, until: number, own: boolean): Slot => {
+  const at = (k: Exclude<keyof Table, 'kinds' | 'roles' | 'kind' | 'role'>) => table[k][i]!;
   const kind = table.kinds[table.kind[i]!] as Kind, flags = at('flags'), layer = at('layer'), x = at('x'), y = at('y');
   const u = (x - 375) / 242, v = (y - 405) / 150, dome = Math.sqrt(Math.max(0, 1 - u * u - v * v));
   const surface = kind === 'sun' ? -25 : kind === 'body' ? 8 + 32 * dome : kind === 'cap' ? 24 : kind === 'horn' ? 21 : kind === 'face' ? 18 : kind === 'ear' ? 22 : 6;
   const snx = kind === 'body' ? u * 0.72 : 0, sny = kind === 'body' ? v * 0.72 : 0;
   return {
-    i, id, x, y, rot: at('rot'), size: at('size'), alpha: at('alpha'), kind, role: table.roles[table.role[i]!] as Role, layer, group: at('group'), stage: at('stage'),
+    i: index, id, x, y, rot: at('rot'), size: at('size'), alpha: at('alpha'), kind, role: table.roles[table.role[i]!] as Role, layer, group: at('group'), stage: at('stage'),
     nx: at('nx'), ny: at('ny'), t: at('t'), len: at('len'), side: at('side'), radius: at('radius'),
-    reserve: !!(flags & 1), particle: !!(flags & 2), ring: !!(flags & 4), ghost: !!(flags & 8), air: false,
+    reserve: !!(flags & 1), particle: !!(flags & 2), ring: !!(flags & 4), ghost: !!(flags & 8), air: false, fleece: own, until,
     z: surface + (layer === 2 ? 4 : layer === 3 ? 5 : layer === 1 ? -3 : -8), snx, sny, snz: Math.sqrt(Math.max(0.1, 1 - snx * snx - sny * sny)),
   };
-});
+};
+const OLD = study.id.length;
+export const SLOTS: readonly Slot[] = [...study.id.map((id, i) => read(study, i, i, id, 0, false)), ...fleece.x.map((_, i) => read(fleece, i, OLD + i, 20001 + i, fleece.until[i]!, true))];
+/** drawn by the engine in use: the fleece and the sun */
+export const DRAWN: readonly Slot[] = SLOTS.filter(s => s.fleece || s.kind === 'sun');
+export const EYE_SLOT = OLD + fleece.eye;
 export const STAGES = Math.max(...SLOTS.map(s => s.stage));
 
 /**
@@ -52,7 +62,7 @@ export const AIR: readonly Slot[] = Array.from({ length: AIR_DAYS * AIR_PER }, (
   return {
     i: AIR_BASE + k, id, x: cx + ax * Math.cos(a), y: cy + ay * Math.sin(a), rot: (hash(id, 3) - 0.5) * 0.9, size: 10 + 3.5 * hash(id, 4), alpha: 0.62 + 0.3 * hash(id, 5),
     kind: sun ? 'sun' : 'body', role: sun ? 'ray' : '', layer: 1, group: id, stage: 0, nx: 0, ny: 0, t: j / AIR_PER, len: phase, side: 0, radius: 0,
-    reserve: false, particle: false, ring: false, ghost: false, air: true, z: depth * Math.sin(a), snx: 0, sny: 0, snz: 1,
+    reserve: false, particle: false, ring: false, ghost: false, air: true, fleece: false, until: 0, z: depth * Math.sin(a), snx: 0, sny: 0, snz: 1,
   };
 });
 /** orbit of an AIR glyph: centre, radii, depth reach. Later dates fly a little wider. */
@@ -62,8 +72,10 @@ export function orbitOf(sun: boolean, d: number, id: number) {
 }
 export const slotAt = (i: number) => (i < AIR_BASE ? SLOTS[i]! : AIR[i - AIR_BASE]!);
 
-/** Silhouettes, back to front. Constraints for motion and occlusion only. */
-export const OUTLINES: readonly (readonly [Kind, string])[] = [
+/** Silhouettes, back to front (several shapes may share a kind). Constraints for motion and occlusion only. */
+export const OUTLINES = fleece.outlines as unknown as readonly (readonly [Kind, string])[];
+/** the study sheep's, for its ports */
+export const STUDY_OUTLINES: readonly (readonly [Kind, string])[] = [
   ['leg', 'M219 515 Q220 539 207 601 L238 601 Q252 564 253 527 Z M275 535 Q276 566 264 610 L294 610 Q309 570 307 536 Z M477 529 Q480 568 466 609 L496 609 Q512 572 510 531 Z M530 509 Q539 554 520 600 L550 600 Q565 565 559 515 Z'],
   ['body', 'M183 326 C162 300 179 275 212 283 C217 256 250 249 274 272 C290 248 325 251 342 278 C365 256 397 262 412 285 C442 265 474 277 483 300 C513 283 548 301 552 325 C582 323 604 350 591 375 C621 390 620 423 601 438 C620 463 603 492 575 496 C577 525 550 542 526 534 C515 562 479 568 459 548 C438 570 406 568 390 550 C368 573 333 568 318 550 C293 570 265 557 253 541 C224 552 197 535 192 512 C160 509 145 482 156 457 C127 439 128 405 153 390 C133 365 151 337 183 326 Z'],
   ['face', 'M192 290 Q150 281 130 306 Q111 332 88 348 Q71 366 90 386 Q110 406 139 402 Q168 399 180 375 Q192 357 209 337 Z'],
@@ -131,9 +143,9 @@ let cache: Record<'sheep' | Kind, Field> | null = null;
 /** 'sheep' = the whole silhouette; a kind = its visible part (minus whatever lies in front of it). Built once. */
 export function fields() {
   if (cache) return cache;
-  const own = (k: number) => field(m => { fill(m, OUTLINES[k]![1], 1); for (const [, d] of OUTLINES.slice(k + 1)) fill(m, d, 0); });
+  const last = (kind: Kind) => OUTLINES.map(([k]) => k).lastIndexOf(kind), own = (kind: Kind) => field(m => { for (const [k, d] of OUTLINES) if (k === kind) fill(m, d, 1); for (const [, d] of OUTLINES.slice(last(kind) + 1)) fill(m, d, 0); });
   const sheep = field(m => { for (const [, d] of OUTLINES) fill(m, d, 1); });
-  return (cache = { sheep, leg: own(0), body: own(1), face: own(2), ear: own(3), cap: own(4), horn: own(5), sun: sheep.map(v => -v) });
+  return (cache = { sheep, leg: own('leg'), body: own('body'), face: own('face'), ear: own('ear'), cap: own('cap'), horn: own('horn'), sun: sheep.map(v => -v) });
 }
 /** bilinear lookup on a GRID × GRID field */
 export function sample(f: Float32Array, x: number, y: number) {

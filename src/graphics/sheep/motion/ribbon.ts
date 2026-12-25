@@ -5,7 +5,7 @@
  *     where front and back do not overlap, which is what a 340 px screen needs;
  *   - the reach to each side is measured once against the silhouette, so a glyph turns inside its room instead of hitting an edge.
  */
-import { SLOTS, TAU, clamp, fields, hash, sample, smooth, type Slot } from '../geometry';
+import { DRAWN, TAU, clamp, fields, hash, sample, smooth, type Slot } from '../geometry';
 import type { Beat, MotionParams } from './frame';
 import { fibreAt, type Pose } from './structure';
 
@@ -17,7 +17,7 @@ function room(s: Slot): Room {
   if (!rooms) {
     rooms = new Map();
     const F = fields(), groups = new Map<number, Slot[]>();
-    for (const b of SLOTS) if (b.side && !b.ring) groups.set(b.group, [...(groups.get(b.group) ?? []), b]);
+    for (const b of DRAWN) if (b.side && !b.ring) groups.set(b.group, [...(groups.get(b.group) ?? []), b]);
     for (const list of groups.values()) {
       list.sort((a, b) => a.t - b.t);
       const raw = list.map(b => {
@@ -43,7 +43,7 @@ function room(s: Slot): Room {
   return rooms.get(s.i)!;
 }
 
-const turning = new Map(SLOTS.filter(s => s.side).map(s => [s.group, (hash(s.group, 72) > 0.5 ? 1 : -1) * (0.8 + 0.4 * hash(s.group, 73))]));
+const turning = new Map(DRAWN.filter(s => s.side).map(s => [s.group, (hash(s.group, 72) > 0.5 ? 1 : -1) * (0.8 + 0.4 * hash(s.group, 73))]));
 /** front: −1 far side … 1 near side · cross: 1 while the band glyph lies on its line's glyphs, 0 once clear of them */
 export type Band = { front: number; squash: number; cross: number };
 /** a band glyph this far from its line's centre (world units) touches the line's glyphs */

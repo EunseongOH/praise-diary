@@ -2,7 +2,7 @@
  * One diary month as a sculpture: which glyph sits in which slot, when it was born, and how it looks at time t.
  * Built when the diary changes; `compose` only rewrites the frame. It knows nothing about Canvas or WebGL.
  */
-import { AIR_BASE as SLOT_COUNT, AIR_PER, STAGES, SUN_X, SUN_Y, WORLD, clamp, hash, mix, orbitOf, smooth, type Slot } from './geometry';
+import { AIR_BASE as SLOT_COUNT, AIR_PER, EYE_SLOT, STAGES, SUN_X, SUN_Y, WORLD, clamp, hash, mix, orbitOf, smooth, slotAt, type Slot } from './geometry';
 import type { AirStyle } from './draft';
 import { glyphKey, type Assignment, type Glyph } from './assign';
 import { createFrame, sortFrame, type Beat, type Frame, type MotionParams } from './motion/frame';
@@ -12,7 +12,6 @@ import { Particles, clampSpread } from './motion/particles';
 import { sky, solarAt } from './motion/solar';
 import { Sunrise, opening } from './motion/sunrise';
 import type { Pose } from './motion/structure';
-import { EYE_SLOT, LOOK, shaped } from './refine';
 import { lightFrame, materialOf, paletteTable, type PaletteId } from './lighting';
 
 export const RAMP_S = 2.4, BIRTH_S = 1.15;
@@ -34,7 +33,7 @@ export class Sculpture {
   readonly particles: Particles;
   /** height of the sun (days 10–15) */ readonly sunrise: Sunrise;
   private material: Uint8Array;
-  /** new-engine size factor (refine.ts); 0 = not shown */ private look: Float32Array;
+  /** when each day opened (−∞ = already there) */ private openedAt: Float64Array;
   private particleAt: Int16Array;
   /** index of the eye glyph, −1 before day 7 */ private eye: number;
   /** phase and speed of each particle's slow rise and fall */ private bob: Float32Array;
@@ -45,9 +44,9 @@ export class Sculpture {
   /** `prev` keeps unchanged glyphs exactly where they are; `now` is the birth time of new ones (omit to show them at once). */
   constructor(a: Assignment, prev?: Sculpture | null, now?: number, tempo = 1) {
     this.glyphs = a.glyphs; this.days = a.days; this.stages = a.stages;
-    const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => shaped(g.slot));
+    const n = (this.n = a.glyphs.length); this.slots = a.glyphs.map(g => slotAt(g.slot));
     this.heavy = Uint8Array.from(this.slots, s => (s.layer === 2 ? 1 : 0)); this.sun = Uint8Array.from(this.slots, s => (s.kind === 'sun' ? 1 : 0)); this.material = Uint8Array.from(this.slots, materialOf);
-    this.look = Float32Array.from(this.slots, s => (s.air ? 1 : LOOK.hidden[s.i] ? 0 : LOOK.scale[s.i]!));
+    this.openedAt = Float64Array.from({ length: STAGES + 1 }, (_, d) => (prev && d <= prev.stages ? prev.openedAt[d]! : now ?? -Infinity));
     this.keys = new Map(a.glyphs.map((g, i) => [glyphKey(g), i])); this.eye = a.glyphs.findIndex(g => g.slot === EYE_SLOT);
     this.born = Float64Array.from(a.glyphs, g => { const o = prev?.keys.get(glyphKey(g)); return o != null ? prev!.born[o]! : now ?? -Infinity; });
     const drift = this.slots.filter(s => s.particle); let k = 0;
@@ -66,7 +65,7 @@ export class Sculpture {
     const blend = still || !p.particles ? 0 : this.particles.seek(t, p), swim = Math.min(1, p.particles * 2) * ramp;
     const sunPower = clamp((this.stages - 9) / 5), tempo = v.tempo ?? 1, sunk = still ? this.sunrise.to : this.sunrise.sunk(t, tempo);
     for (let i = 0; i < this.n; i++) {
-      const s = slots[i]!, look = this.look[i]!; let alpha = look ? s.alpha : 0, size = s.size * (look || 1), squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
+      const s = slots[i]!; let alpha = s.alpha, size = s.size, squash = 1, nx = s.snx, ny = s.sny, nz = s.snz;
       if (s.air) { squash = airAt(o, s, beat, ramp, v.air); alpha *= o.glow; o.glow = 0.25 * ramp * squash; }
       else if (s.kind === 'sun') {
         solarAt(o, band, s, beat, p, spin);
@@ -92,6 +91,7 @@ export class Sculpture {
         nx += s.nx * o.tilt; ny += s.ny * o.tilt;
       } else { fibreAt(o, s, s.x, s.y, beat, p); nx += Math.cos(s.rot) * o.tilt * 0.6; ny += Math.sin(s.rot) * o.tilt * 0.6; }
       if (i === this.eye) o.glow += 1; // the eye catches the light: the brightest point of the face
+      if (s.until && s.until <= this.stages) alpha *= still ? 0 : 1 - smooth(((t - this.openedAt[s.until]!) * tempo - 0.35) / 0.7); // the tuft in front has grown over it
       let X = o.x, Y = o.y, Z = o.z;
       if (!still && (s.kind !== 'sun' || s.air) && (t - this.born[i]!) * tempo < BIRTH_S + 1.4) { // a curve is written from its first glyph to its last
         const q = clamp(((t - this.born[i]!) * tempo - s.t * 0.85 - hash(s.particle ? s.id : s.group, 90) * 0.5) / BIRTH_S), ease = 1 - (1 - q) ** 3, back = (1 - ease) * (s.particle ? 0 : 13);

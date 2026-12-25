@@ -3,13 +3,13 @@
  * trembles on its own; the wool curls also wind and unwind a little around their own eye. The head is a rigid group (a small
  * nod), so the expression cannot break. `fibreAt` also carries the ribbons, which is why a band never leaves its fibre.
  */
-import { SLOTS, SUN_X, SUN_Y, TAU, clamp, hash, type Kind, type Role, type Slot } from '../geometry';
+import { DRAWN, SUN_X, SUN_Y, TAU, clamp, hash, type Kind, type Role, type Slot } from '../geometry';
 import { waveAt, type Beat, type MotionParams } from './frame';
 
 type Fibre = { phase: number; speed: number; k: number; eyeX: number; eyeY: number };
 const fibres = new Map<number, Fibre>();
-for (const s of SLOTS) if (s.len > 0 && !s.side && !s.ring && !fibres.has(s.group)) {
-  const own = SLOTS.filter(o => o.group === s.group && !o.side), inner = own.filter(o => o.t > 0.45), eye = inner.length ? inner : own;
+for (const s of DRAWN) if (s.len > 0 && !s.side && !s.ring && !fibres.has(s.group)) {
+  const own = DRAWN.filter(o => o.group === s.group && !o.side), inner = own.filter(o => o.t > 0.45), eye = inner.length ? inner : own;
   // whole waves on every curve: a closed contour has no step where it meets itself
   fibres.set(s.group, { phase: hash(s.group, 41) * TAU, speed: 0.8 + hash(s.group, 42) * 0.45, k: (TAU * Math.max(1, Math.round(s.len / 84))) / s.len,
     eyeX: eye.reduce((a, o) => a + o.x, 0) / eye.length, eyeY: eye.reduce((a, o) => a + o.y, 0) / eye.length });
