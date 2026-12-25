@@ -307,3 +307,14 @@ for (const width of [320, 390, 430]) {
     }
   });
 }
+
+test('1월 검수 패널: 주소를 치지 않고 날 수를 골라 그 상태를 연다', async ({ page }) => {
+  await page.goto('/?journey=january&days=0&reset=1&host=toss');
+  await page.getByRole('button', { name: '1월 검수' }).click();
+  await page.getByRole('combobox', { name: '이미 쓴 날' }).click();
+  await page.getByRole('option', { name: '14일 · 다음 저장 = 15일째 완성 연출' }).click();
+  await page.getByRole('button', { name: '이 상태로 열기' }).click();
+  await expect(page.locator('.home-artwork-stage canvas').first()).toBeAttached({ timeout: 20_000 });
+  await expect(page.getByText('14일의 칭찬')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('host')).toBe('toss');
+});

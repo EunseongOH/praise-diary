@@ -25,8 +25,10 @@ export type Journey = keyof typeof JOURNEYS;
 
 const isJourney = (value: string | null): value is Journey => value !== null && Object.hasOwn(JOURNEYS, value);
 const requested = () => typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('journey');
+/** The .ait for phones opens without an address of its own: which scenario it starts in is set when it is built. */
+const FALLBACK: string | null = import.meta.env.VITE_JOURNEY_DEFAULT ?? null;
 export const JOURNEY: Journey | null = import.meta.env.VITE_JOURNEY_REVIEW === '1' && import.meta.env.VITE_BACKEND !== 'firebase'
-  ? ((value: string | null) => isJourney(value) ? value : 'new')(requested()) : null;
+  ? ((value: string | null) => isJourney(value) ? value : isJourney(FALLBACK) ? FALLBACK : 'new')(requested()) : null;
 export const JOURNEY_NO_GPU = JOURNEY === 'no-gpu';
 /**
  * `?journey=january&days=N` (0–30): the clock is January 2027, N dates of the lab's fictional January diaries are written
